@@ -181,11 +181,13 @@ func apply_vocation(p_vocation: String) -> void:
 		if sheet_tex != null:
 			_visual.texture = sheet_tex
 			_visual.hframes = 4
-			_visual.frame = 0
+			_visual.vframes = 3
+			_visual.frame_coords = Vector2i(0, 0)
 		else:
 			_visual.hframes = 1
+			_visual.vframes = 1
 			TextureLoader.ensure_texture(_visual, cfg["texture"])
-		_visual.position = Vector2(0, -3)
+		_visual.position = Vector2(0, -4)
 	if _health != null:
 		_health.max_hp = cfg["max_hp"]
 		_health.reset_health()
@@ -511,18 +513,36 @@ func _update_visuals() -> void:
 			_visual.self_modulate = COLOR_HELP
 		else:
 			_visual.self_modulate = COLOR_NORMAL
-		if _visual.hframes == 4:
-			if state == State.DOWN:
-				_visual.frame = 0
-			elif velocity.length() > 14.0:
-				var step_idx := int(floor(_anim_time * 0.9)) % 4
-				_visual.frame = 1 if step_idx == 1 else (3 if step_idx == 3 else 0)
-			else:
-				_visual.frame = 2 if fmod(_anim_time, 9.0) > 8.6 else 0
+		var anim_frame := 0
+		if state == State.DOWN:
+			anim_frame = 0
+		elif velocity.length() > 14.0:
+			var step_idx := int(floor(_anim_time * 0.9)) % 4
+			anim_frame = 1 if step_idx == 1 else (3 if step_idx == 3 else 0)
+		else:
+			anim_frame = 2 if fmod(_anim_time, 9.0) > 8.6 else 0
+
+		var dir_row := 0
+		var face_flip := false
+		if absf(dir.x) > absf(dir.y) * 0.85:
+			dir_row = 1
+			face_flip = (dir.x < 0.0)
+		elif dir.y < 0.0:
+			dir_row = 2
+			face_flip = false
+		else:
+			dir_row = 0
+			face_flip = false
+
+		if _visual.hframes == 4 and _visual.vframes == 3:
+			_visual.frame_coords = Vector2i(anim_frame, dir_row)
+			_visual.flip_h = face_flip
+		elif _visual.hframes == 4:
+			_visual.frame = anim_frame
+			if absf(dir.x) > 0.1:
+				_visual.flip_h = dir.x < 0.0
 		if state != State.DOWN:
-			_visual.position.y = -3.0 - (absf(sin(_anim_time)) * 1.1 if velocity.length() > 14.0 else 0.0)
-		if absf(dir.x) > 0.1:
-			_visual.flip_h = dir.x < 0.0
+			_visual.position.y = -4.0 - (absf(sin(_anim_time)) * 1.1 if velocity.length() > 14.0 else 0.0)
 	if _facing_indicator != null:
 		var offset := dir * 6.0
 		_facing_indicator.position = offset - (_facing_indicator.size * 0.5)

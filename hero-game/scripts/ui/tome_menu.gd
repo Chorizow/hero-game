@@ -686,9 +686,9 @@ func _refresh_active_tab() -> void:
 	_header_sub.text = "LV %d   |   COINS: %s   |   [Q] SWAP WEAPON" % [lv, coins_str]
 
 	for i in range(_tab_buttons.size()):
-		var is_act := (i == _active_tab)
-		_tab_buttons[i].add_theme_stylebox_override("normal", UiTheme.get_bookmark_tab_style(tab_colors[i], is_act))
-		_tab_buttons[i].add_theme_stylebox_override("hover", UiTheme.get_bookmark_tab_style(tab_colors[i].lightened(0.12), is_act))
+		var is_act: bool = (i == _active_tab)
+		_tab_buttons[i].add_theme_stylebox_override("normal", UiTheme.get_bookmark_tab_style(is_act, tab_colors[i]))
+		_tab_buttons[i].add_theme_stylebox_override("hover", UiTheme.get_bookmark_tab_style(is_act, tab_colors[i].lightened(0.12)))
 	for i in range(_tab_pages.size()):
 		_tab_pages[i].visible = (i == _active_tab)
 

@@ -512,8 +512,42 @@ const ACTIVE_SKILLS: Dictionary = {
 }
 
 
+const HELD_TEXTURES: Dictionary = {
+	"iron_longsword": "res://assets/textures/held/held_longsword.png",
+	"claymore_greatsword": "res://assets/textures/held/held_claymore.png",
+	"battle_axe": "res://assets/textures/held/held_battle_axe.png",
+	"executioner_greataxe": "res://assets/textures/held/held_greataxe.png",
+	"crag_hammer": "res://assets/textures/held/held_hammer.png",
+	"earthbreaker_maul": "res://assets/textures/held/held_maul.png",
+	"vanguard_spear": "res://assets/textures/held/held_spear.png",
+	"twin_fang_blades": "res://assets/textures/held/held_dual_blades.png",
+	"berserker_axes": "res://assets/textures/held/held_dual_axes.png",
+	"astral_staff": "res://assets/textures/held/held_staff.png",
+	"ember_wand": "res://assets/textures/held/held_wand.png",
+	"yew_longbow": "res://assets/textures/held/held_bow.png",
+	"arbalest_crossbow": "res://assets/textures/held/held_crossbow.png",
+	"iron_kite_shield": "res://assets/textures/held/held_kite_shield.png",
+}
+
+
 static func get_item(item_id: String) -> Dictionary:
 	return ITEMS.get(item_id, {})
+
+
+static func get_held_texture(item_id: String) -> String:
+	return String(HELD_TEXTURES.get(item_id, ""))
+
+
+static func get_armor_body_sheet(set_id: String) -> String:
+	if set_id == "":
+		return ""
+	return "res://assets/textures/armor/body_%s_sheet.png" % set_id
+
+
+static func get_armor_head_sheet(set_id: String) -> String:
+	if set_id == "":
+		return ""
+	return "res://assets/textures/armor/head_%s_sheet.png" % set_id
 
 
 static func get_active_skill(skill_id: String) -> Dictionary:

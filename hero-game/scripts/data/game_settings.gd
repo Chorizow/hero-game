@@ -118,9 +118,9 @@ static func get_action_key_label(action_name: String) -> String:
 	for ev in InputMap.action_get_events(action_name):
 		if ev is InputEventKey:
 			var ke := ev as InputEventKey
-			var code: int = ke.physical_keycode if ke.physical_keycode != 0 else ke.keycode
+			var code: int = int(ke.physical_keycode) if ke.physical_keycode != KEY_NONE else int(ke.keycode)
 			if code != 0:
-				return OS.get_keycode_string(code).to_upper()
+				return OS.get_keycode_string(code as Key).to_upper()
 	return "-"
 
 
@@ -136,8 +136,8 @@ static func rebind_action_key(action_name: String, keycode: int) -> void:
 	for ev in kept:
 		InputMap.action_add_event(action_name, ev)
 	var new_ev := InputEventKey.new()
-	new_ev.physical_keycode = keycode
-	new_ev.keycode = keycode
+	new_ev.physical_keycode = keycode as Key
+	new_ev.keycode = keycode as Key
 	InputMap.action_add_event(action_name, new_ev)
 	save_settings()
 

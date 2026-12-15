@@ -168,18 +168,33 @@ func _build_ui() -> void:
 	foot.add_child(resume_btn)
 
 
+func _step_zoom(delta_val: float) -> void:
+	GameSettings.adjust_zoom(delta_val)
+	_on_setting_changed()
+
+
+func _step_ui_scale(delta_val: float) -> void:
+	GameSettings.adjust_ui_scale(delta_val)
+	_on_setting_changed()
+
+
+func _step_volume(delta_val: float) -> void:
+	GameSettings.adjust_volume(delta_val)
+	_on_setting_changed()
+
+
 func _build_general_tab() -> void:
 	_zoom_label = _add_stepper_row(_general_box, "CAMERA ZOOM",
-		func() -> void: GameSettings.adjust_zoom(-GameSettings.ZOOM_STEP); _on_setting_changed(),
-		func() -> void: GameSettings.adjust_zoom(GameSettings.ZOOM_STEP); _on_setting_changed())
+		_step_zoom.bind(-GameSettings.ZOOM_STEP),
+		_step_zoom.bind(GameSettings.ZOOM_STEP))
 
 	_ui_scale_label = _add_stepper_row(_general_box, "HUD UI SCALE",
-		func() -> void: GameSettings.adjust_ui_scale(-GameSettings.UI_SCALE_STEP); _on_setting_changed(),
-		func() -> void: GameSettings.adjust_ui_scale(GameSettings.UI_SCALE_STEP); _on_setting_changed())
+		_step_ui_scale.bind(-GameSettings.UI_SCALE_STEP),
+		_step_ui_scale.bind(GameSettings.UI_SCALE_STEP))
 
 	_vol_label = _add_stepper_row(_general_box, "MASTER SFX VOLUME",
-		func() -> void: GameSettings.adjust_volume(-0.1); _on_setting_changed(),
-		func() -> void: GameSettings.adjust_volume(0.1); _on_setting_changed())
+		_step_volume.bind(-0.1),
+		_step_volume.bind(0.1))
 
 	_headgear_btn = Button.new()
 	_headgear_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT

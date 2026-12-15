@@ -16,7 +16,7 @@ static func play(host: Node, sfx_id: String, pitch_jitter: float = 0.06, volume_
 		return
 	var player := AudioStreamPlayer.new()
 	player.stream = stream
-	player.volume_db = linear_to_db(clampf(GameSettings.master_volume, 0.02, 1.0)) - 6.0 + volume_offset_db
+	player.volume_db = linear_to_db(clampf(GameSettings.master_volume, 0.02, 1.0)) - 5.0 + volume_offset_db
 	if pitch_jitter > 0.0:
 		player.pitch_scale = randf_range(1.0 - pitch_jitter, 1.0 + pitch_jitter)
 	player.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -35,135 +35,172 @@ static func _get_stream(sfx_id: String) -> AudioStreamWAV:
 
 
 static func _synth(sfx_id: String) -> AudioStreamWAV:
+	# Gritty, grounded combat acoustics using filtered noise whooshes, sub-bass thuds,
+	# and inharmonic steel ring harmonics (no cartoony chiptune square beeps).
 	var dur := 0.14
 	match sfx_id:
 		"slash":
-			dur = 0.12
-		"heavy":
-			dur = 0.24
-		"hit":
-			dur = 0.11
-		"parry":
-			dur = 0.30
-		"block":
-			dur = 0.13
-		"roll":
 			dur = 0.15
+		"heavy":
+			dur = 0.28
+		"hit":
+			dur = 0.14
+		"parry":
+			dur = 0.36
+		"block":
+			dur = 0.16
+		"roll":
+			dur = 0.18
 		"skill":
-			dur = 0.26
+			dur = 0.28
 		"flask":
 			dur = 0.32
 		"chest":
-			dur = 0.36
-		"quest":
 			dur = 0.34
-		"click":
-			dur = 0.045
-		"hover":
-			dur = 0.028
-		"boss_slam":
+		"quest":
 			dur = 0.36
+		"click":
+			dur = 0.04
+		"hover":
+			dur = 0.025
+		"boss_slam":
+			dur = 0.42
 		"wood_break":
-			dur = 0.18
+			dur = 0.20
 		"coin":
 			dur = 0.14
 		"step_grass":
-			dur = 0.055
+			dur = 0.06
 		"step_stone":
-			dur = 0.048
+			dur = 0.05
 		_:
 			dur = 0.10
 
 	var count := int(dur * SAMPLE_RATE)
 	var data := PackedByteArray()
 	data.resize(count * 2)
-	var phase := 0.0
-	var phase2 := 0.0
+
+	var p1 := 0.0
+	var p2 := 0.0
+	var p3 := 0.0
+	var lp := 0.0
+	var lp2 := 0.0
 	var rng := RandomNumberGenerator.new()
-	rng.seed = sfx_id.hash()
+	rng.seed = sfx_id.hash() + 64
 
 	for i in range(count):
 		var t := float(i) / float(SAMPLE_RATE)
 		var norm := float(i) / float(maxi(1, count))
 		var env := 1.0 - norm
+		var noise := rng.randf_range(-1.0, 1.0)
 		var sample := 0.0
 
 		match sfx_id:
 			"slash":
-				var freq := lerpf(580.0, 130.0, norm)
-				phase += TAU * freq / SAMPLE_RATE
-				sample = (rng.randf_range(-0.62, 0.62) * 0.62 + sin(phase) * 0.38) * env * env
+				# Crisp blade-through-air whoosh (swept bandpass noise + faint steel edge)
+				var cut := lerpf(0.38, 0.06, norm)
+				lp = lerpf(lp, noise, cut)
+				var band := lp - lp2
+				lp2 = lerpf(lp2, lp, cut * 0.45)
+				p1 += TAU * lerpf(1650.0, 620.0, norm) / SAMPLE_RATE
+				var arch := sin(PI * pow(norm, 0.72))
+				sample = (band * 1.45 + sin(p1) * 0.08 * env) * arch * 0.92
 			"heavy":
-				var freq := lerpf(260.0, 52.0, norm)
-				phase += TAU * freq / SAMPLE_RATE
-				phase2 += TAU * (freq * 0.5) / SAMPLE_RATE
-				sample = (sin(phase) * 0.55 + sin(phase2) * 0.25 + rng.randf_range(-0.45, 0.45) * 0.35) * env
+				# Deep, weighty greatsword/greataxe air cleave + low air displacement
+				var cut := lerpf(0.24, 0.035, norm)
+				lp = lerpf(lp, noise, cut)
+				p1 += TAU * lerpf(135.0, 42.0, norm) / SAMPLE_RATE
+				p2 += TAU * lerpf(980.0, 290.0, norm) / SAMPLE_RATE
+				var arch := sin(PI * pow(norm, 0.65))
+				sample = (lp * 1.15 + sin(p1) * 0.45 + sin(p2) * 0.09 * env) * arch * 0.95
 			"hit":
-				var freq := lerpf(210.0, 58.0, norm)
-				phase += TAU * freq / SAMPLE_RATE
-				var sq := 1.0 if sin(phase) >= 0.0 else -1.0
-				sample = (sq * 0.42 + rng.randf_range(-0.58, 0.58) * 0.58) * env * env
+				# Meaty impact thud + short armor crunch (zero square-wave beep)
+				p1 += TAU * lerpf(118.0, 38.0, pow(norm, 0.55)) / SAMPLE_RATE
+				lp = lerpf(lp, noise, lerpf(0.55, 0.08, norm))
+				var crunch := lp * pow(env, 2.2) * 0.85
+				var thud := sin(p1) * pow(env, 1.4) * 0.78
+				p2 += TAU * 1840.0 / SAMPLE_RATE
+				var steel_tick := sin(p2) * maxf(0.0, 1.0 - t * 38.0) * 0.16
+				sample = thud + crunch + steel_tick
 			"parry":
-				phase += TAU * 1120.0 / SAMPLE_RATE
-				phase2 += TAU * 1680.0 / SAMPLE_RATE
-				sample = (sin(phase) * 0.55 + sin(phase2) * 0.42 + rng.randf_range(-0.25, 0.25) * maxf(0.0, 1.0 - t * 20.0)) * pow(env, 1.35)
+				# Resonant inharmonic steel-on-steel clash!
+				p1 += TAU * 1140.0 / SAMPLE_RATE
+				p2 += TAU * 1790.0 / SAMPLE_RATE
+				p3 += TAU * 2680.0 / SAMPLE_RATE
+				var clank := (sin(p1) * 0.46 + sin(p2) * 0.34 + sin(p3) * 0.22) * pow(env, 1.45)
+				var spark := noise * maxf(0.0, 1.0 - t * 28.0) * 0.42
+				sample = clank + spark
 			"block":
-				var freq := lerpf(240.0, 92.0, norm)
-				phase += TAU * freq / SAMPLE_RATE
-				sample = (sin(phase) * 0.7 + rng.randf_range(-0.3, 0.3) * 0.3) * env * env
+				# Heavy shield thump + dull metallic clang
+				p1 += TAU * lerpf(175.0, 68.0, norm) / SAMPLE_RATE
+				p2 += TAU * 790.0 / SAMPLE_RATE
+				p3 += TAU * 1210.0 / SAMPLE_RATE
+				lp = lerpf(lp, noise, 0.28)
+				sample = (sin(p1) * 0.52 + (sin(p2) * 0.22 + sin(p3) * 0.14) * pow(env, 2.0) + lp * 0.35) * pow(env, 1.5)
 			"roll":
-				var freq := lerpf(190.0, 88.0, norm)
-				phase += TAU * freq / SAMPLE_RATE
-				sample = (rng.randf_range(-0.48, 0.48) * 0.72 + sin(phase) * 0.28) * sin(PI * norm)
+				# Soft cloth/leather tumble & foot scuff
+				lp = lerpf(lp, noise, 0.14)
+				p1 += TAU * lerpf(92.0, 48.0, norm) / SAMPLE_RATE
+				sample = (lp * 0.72 + sin(p1) * 0.22) * sin(PI * norm)
 			"skill":
-				var freq := lerpf(320.0, 880.0, norm)
-				phase += TAU * freq / SAMPLE_RATE
-				phase2 += TAU * (freq * 1.5) / SAMPLE_RATE
-				sample = (sin(phase) * 0.5 + sin(phase2) * 0.32 + rng.randf_range(-0.22, 0.22) * 0.18) * env
+				# Deep kinetic wind burst + resonant steel hum
+				lp = lerpf(lp, noise, lerpf(0.32, 0.06, norm))
+				p1 += TAU * lerpf(180.0, 68.0, norm) / SAMPLE_RATE
+				p2 += TAU * lerpf(540.0, 820.0, norm) / SAMPLE_RATE
+				sample = (lp * 0.82 + sin(p1) * 0.38 + sin(p2) * 0.18 * env) * sin(PI * pow(norm, 0.6))
 			"flask":
-				var step_f := 523.0 if t < 0.10 else (659.0 if t < 0.20 else 784.0)
-				phase += TAU * step_f / SAMPLE_RATE
-				sample = sin(phase) * 0.65 * env
+				# Soft liquid shimmer + warm low chime
+				lp = lerpf(lp, noise, 0.22)
+				var f := 440.0 if t < 0.12 else 587.0
+				p1 += TAU * f / SAMPLE_RATE
+				sample = (sin(p1) * 0.38 + lp * 0.24 * sin(PI * norm)) * env
 			"chest":
-				var step_f := 440.0 if t < 0.09 else (554.0 if t < 0.18 else (659.0 if t < 0.26 else 880.0))
-				phase += TAU * step_f / SAMPLE_RATE
-				sample = (sin(phase) * 0.6 + (0.22 if sin(phase * 2.0) > 0.0 else -0.22)) * env
+				# Wooden creak + metallic latch + warm chord
+				var f := 330.0 if t < 0.14 else 495.0
+				p1 += TAU * f / SAMPLE_RATE
+				p2 += TAU * (f * 1.5) / SAMPLE_RATE
+				lp = lerpf(lp, noise, 0.18)
+				sample = (sin(p1) * 0.38 + sin(p2) * 0.26 + lp * maxf(0.0, 1.0 - t * 14.0) * 0.3) * env
 			"quest":
-				var step_f := 392.0 if t < 0.12 else 587.0
-				phase += TAU * step_f / SAMPLE_RATE
-				phase2 += TAU * (step_f * 1.25) / SAMPLE_RATE
-				sample = (sin(phase) * 0.5 + sin(phase2) * 0.35) * env
+				var f := 330.0 if t < 0.14 else 440.0
+				p1 += TAU * f / SAMPLE_RATE
+				p2 += TAU * (f * 1.5) / SAMPLE_RATE
+				sample = (sin(p1) * 0.42 + sin(p2) * 0.28) * env
 			"click":
-				phase += TAU * 960.0 / SAMPLE_RATE
-				sample = sin(phase) * 0.48 * env * env
+				# Crisp parchment/wood UI tap
+				lp = lerpf(lp, noise, 0.42)
+				p1 += TAU * 520.0 / SAMPLE_RATE
+				sample = (lp * 0.48 + sin(p1) * 0.24) * env * env
 			"hover":
-				phase += TAU * 1240.0 / SAMPLE_RATE
-				sample = sin(phase) * 0.24 * env * env
+				lp = lerpf(lp, noise, 0.35)
+				sample = lp * 0.22 * env * env
 			"boss_slam":
-				var freq := lerpf(125.0, 30.0, norm)
-				phase += TAU * freq / SAMPLE_RATE
-				phase2 += TAU * (freq * 0.5) / SAMPLE_RATE
-				sample = (sin(phase) * 0.55 + sin(phase2) * 0.35 + rng.randf_range(-0.55, 0.55) * 0.42) * env
+				# Seismic ground impact
+				p1 += TAU * lerpf(110.0, 26.0, pow(norm, 0.6)) / SAMPLE_RATE
+				lp = lerpf(lp, noise, lerpf(0.28, 0.04, norm))
+				sample = (sin(p1) * 0.68 + lp * 0.72) * pow(env, 1.15)
 			"wood_break":
-				var freq := lerpf(280.0, 75.0, norm)
-				phase += TAU * freq / SAMPLE_RATE
-				var crack := rng.randf_range(-0.85, 0.85) * (1.0 if int(i / 40) % 2 == 0 else 0.45)
-				sample = (crack * 0.65 + sin(phase) * 0.35) * pow(env, 1.3)
+				p1 += TAU * lerpf(210.0, 58.0, norm) / SAMPLE_RATE
+				var crack := noise * (1.0 if int(i / 45) % 2 == 0 else 0.35)
+				lp = lerpf(lp, crack, 0.45)
+				sample = (lp * 0.72 + sin(p1) * 0.30) * pow(env, 1.35)
 			"coin":
-				var freq := 1320.0 if t < 0.055 else 1760.0
-				phase += TAU * freq / SAMPLE_RATE
-				sample = sin(phase) * 0.55 * pow(env, 1.2)
+				# Metallic silver/gold clink
+				p1 += TAU * (2180.0 if t < 0.045 else 2740.0) / SAMPLE_RATE
+				p2 += TAU * 3620.0 / SAMPLE_RATE
+				sample = (sin(p1) * 0.38 + sin(p2) * 0.18) * pow(env, 1.4)
 			"step_grass":
-				sample = rng.randf_range(-0.22, 0.22) * sin(PI * norm) * 0.65
+				lp = lerpf(lp, noise, 0.18)
+				sample = lp * sin(PI * norm) * 0.38
 			"step_stone":
-				var freq := lerpf(340.0, 140.0, norm)
-				phase += TAU * freq / SAMPLE_RATE
-				sample = (sin(phase) * 0.25 + rng.randf_range(-0.18, 0.18) * 0.35) * env * env
+				lp = lerpf(lp, noise, 0.36)
+				p1 += TAU * lerpf(260.0, 110.0, norm) / SAMPLE_RATE
+				sample = (lp * 0.32 + sin(p1) * 0.18) * env * env
 			_:
-				phase += TAU * 440.0 / SAMPLE_RATE
-				sample = sin(phase) * 0.4 * env
+				lp = lerpf(lp, noise, 0.25)
+				sample = lp * 0.35 * env
 
-		var pcm := clampi(int(sample * 24000.0), -32767, 32767)
+		var pcm := clampi(int(clampf(sample, -1.0, 1.0) * 26000.0), -32767, 32767)
 		data[i * 2] = pcm & 0xFF
 		data[i * 2 + 1] = (pcm >> 8) & 0xFF
 

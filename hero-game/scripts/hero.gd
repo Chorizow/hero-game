@@ -144,6 +144,14 @@ var _active_hitstop: float = 0.03
 var _active_shake: float = 1.5
 var _active_impact_frame: bool = false
 var _active_slash_color: Color = Color(0.98, 0.95, 0.72, 1.0)
+var _swing_windup_timer: float = 0.0
+var _swing_active_timer: float = 0.0
+var _swing_recovery_timer: float = 0.0
+var _swing_start_rot: float = -1.25
+var _swing_end_rot: float = 1.25
+var _swing_active_dur: float = 0.14
+var _swing_is_spear: bool = false
+var _swing_combo_idx: int = 0
 
 var _knockback_velocity: Vector2 = Vector2.ZERO
 var _hit_flash_timer: float = 0.0
@@ -157,7 +165,9 @@ var _squash_scale: Vector2 = Vector2.ONE
 var _buffered_action: String = ""
 var _buffer_timer: float = 0.0
 var _weapon_tint: Color = Color(1.0, 1.0, 1.0, 1.0)
-var _weapon_scale: Vector2 = Vector2.ONE
+var _weapon_scale: Vector2 = Vector2(0.92, 0.92)
+var _armor_body_sprite: Sprite2D = null
+var _headgear_sprite: Sprite2D = null
 
 @onready var _visual: Sprite2D = $Visual
 @onready var _facing_indicator: ColorRect = $FacingIndicator
@@ -182,15 +192,39 @@ func _ready() -> void:
 	if hero_sheet != null:
 		_visual.texture = hero_sheet
 		_visual.hframes = 4
-		_visual.frame = 0
+		_visual.vframes = 3
+		_visual.frame_coords = Vector2i(0, 0)
 	else:
 		TextureLoader.ensure_texture(_visual, "res://assets/textures/hero.png")
-	_visual.position = Vector2(0, -3)
+	_visual.position = Vector2(0, -4)
+
+	_armor_body_sprite = Sprite2D.new()
+	_armor_body_sprite.hframes = 4
+	_armor_body_sprite.vframes = 3
+	_armor_body_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_armor_body_sprite.z_index = 1
+	_visual.add_child(_armor_body_sprite)
+
+	_headgear_sprite = Sprite2D.new()
+	_headgear_sprite.hframes = 4
+	_headgear_sprite.vframes = 3
+	_headgear_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_headgear_sprite.z_index = 2
+	_visual.add_child(_headgear_sprite)
+
 	if _camera != null:
 		_camera.position_smoothing_enabled = true
 		_camera.position_smoothing_speed = 10.0
-	TextureLoader.ensure_texture(_sword_visual, "res://assets/textures/sword.png")
-	TextureLoader.ensure_texture(_shield_visual, "res://assets/textures/shield.png")
+	var def_wpn := TextureLoader.load_tex(ItemData.get_held_texture("iron_longsword"))
+	if def_wpn != null:
+		_sword_visual.texture = def_wpn
+	else:
+		TextureLoader.ensure_texture(_sword_visual, "res://assets/textures/sword.png")
+	var def_shd := TextureLoader.load_tex(ItemData.get_held_texture("iron_kite_shield"))
+	if def_shd != null:
+		_shield_visual.texture = def_shd
+	else:
+		TextureLoader.ensure_texture(_shield_visual, "res://assets/textures/shield.png")
 	TextureLoader.ensure_texture(_slash_visual, "res://assets/textures/slash_arc.png")
 
 	current_stamina = max_stamina
@@ -414,14 +448,31 @@ func _physics_process(delta: float) -> void:
 		elif input_dir != Vector2.ZERO:
 			facing_direction = input_dir.normalized()
 
-	if _guard_break_timer <= 0.0 and Input.is_action_just_pressed("dash") and not _is_rolling and not _is_dash_stabbing and _roll_cooldown_timer <= 0.0:
+	if _guard_break_timer <= 0.0 and Input.is_action_just_pressed("dash") and not _is_rolling and not _is_dash_stabbing and _roll_cooldown_timer <= 0.0 and _can_roll_cancel():
 		if _consume_stamina(roll_stamina_cost):
 			_start_roll(input_dir)
 
 	if _is_attacking:
-		_attack_timer -= delta
-		if _attack_timer <= 0.0:
-			_end_attack()
+		if _swing_windup_timer > 0.0:
+			_swing_windup_timer -= delta
+			if _swing_windup_timer <= 0.0:
+				_begin_swing_active()
+		elif _swing_active_timer > 0.0:
+			_swing_active_timer -= delta
+			if _swing_active_timer <= 0.0:
+				_sword_hitbox.deactivate()
+				_heavy_hitbox.deactivate()
+				_slash_visual.visible = false
+				if _swing_recovery_timer <= 0.0:
+					_end_attack()
+		elif _swing_recovery_timer > 0.0:
+			_swing_recovery_timer -= delta
+			if _swing_recovery_timer <= 0.0:
+				_end_attack()
+		else:
+			_attack_timer -= delta
+			if _attack_timer <= 0.0:
+				_end_attack()
 
 	if _is_dash_stabbing:
 		velocity = _dash_stab_dir * _dash_stab_speed
@@ -629,6 +680,16 @@ func _buffer_input(action_name: String) -> void:
 	_buffer_timer = 0.13
 
 
+func _can_roll_cancel() -> bool:
+	if not _is_attacking:
+		return true
+	if _swing_windup_timer > 0.0:
+		return false
+	if _swing_active_timer > 0.04:
+		return false
+	return true
+
+
 func _consume_buffered_input(input_dir: Vector2) -> void:
 	if _buffered_action == "" or _guard_break_timer > 0.0:
 		return
@@ -636,7 +697,7 @@ func _consume_buffered_input(input_dir: Vector2) -> void:
 	var fired := false
 	match act:
 		"dash":
-			if not _is_rolling and not _is_dash_stabbing and _roll_cooldown_timer <= 0.0:
+			if not _is_rolling and not _is_dash_stabbing and _roll_cooldown_timer <= 0.0 and _can_roll_cancel():
 				if _consume_stamina(roll_stamina_cost):
 					_start_roll(input_dir)
 					fired = true
@@ -972,13 +1033,23 @@ func _try_light_attack() -> bool:
 		add_screen_shake(2.2 if weapon_style == "crossbow" else 1.1)
 		return true
 
-	# Melee weapon styles: 1H, 2H heavy, Spear thrust, Dual flurry
+	# Melee weapon styles: Elden Ring 3-phase weighty cadence (Windup -> Active Swing -> Recovery)
 	var idx := clampi(_combo_step, 0, COMBO_DAMAGES.size() - 1)
 	var spd_m := maxf(0.45, weapon_speed_mult * float(_tree_mods.get("atk_speed_mult", 1.0)))
 	_is_attacking = true
 	_is_heavy_thrusting = false
-	_attack_timer = (COMBO_DURATIONS[idx] + 0.03) / spd_m
-	_attack_cooldown_timer = (COMBO_COOLDOWNS[idx] + 0.07) / spd_m
+	_swing_combo_idx = idx
+	_swing_is_spear = (weapon_style == "spear")
+
+	var base_windup := (0.15 if weapon_two_handed else 0.10) + (0.04 if idx == 2 else 0.0)
+	var base_active := (0.17 if weapon_two_handed else 0.13) + (0.02 if idx == 2 else 0.0)
+	var base_recov := (0.24 if weapon_two_handed else 0.16) + (0.06 if idx == 2 else 0.0)
+	_swing_windup_timer = base_windup / spd_m
+	_swing_active_dur = base_active / spd_m
+	_swing_active_timer = 0.0
+	_swing_recovery_timer = base_recov / spd_m
+	_attack_cooldown_timer = 0.05 / spd_m
+
 	_active_hitstop = COMBO_HITSTOPS[idx] * (1.45 if weapon_two_handed else 1.05)
 	_active_shake = COMBO_SHAKES[idx] * (1.4 if weapon_two_handed else 1.0)
 	_active_impact_frame = (idx == 2) or (weapon_style == "melee_2h" and idx >= 1)
@@ -994,39 +1065,60 @@ func _try_light_attack() -> bool:
 	_attack_pivot.scale = Vector2(scale_mult, scale_mult)
 	_attack_pivot.rotation = facing_direction.angle()
 
-	var start_angle := -1.25
-	var end_angle := 1.25
-	if weapon_style == "spear":
-		start_angle = -0.18
-		end_angle = 0.18
-		_thrust_lunge_velocity = facing_direction * 115.0
+	_swing_start_rot = -1.35
+	_swing_end_rot = 1.35
+	if _swing_is_spear:
+		_swing_start_rot = -0.16
+		_swing_end_rot = 0.16
 		_active_slash_color = Color(1.15, 1.55, 1.75, 0.96)
-		CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, weapon_reach + 10.0, 6.0, _active_slash_color, 0.14)
 	elif idx == 0:
 		_active_slash_color = Color(1.45, 1.38, 0.82, 0.95)
 		_slash_visual.flip_v = false
 	elif idx == 1:
 		_active_slash_color = Color(0.95, 1.45, 1.75, 0.95)
 		_slash_visual.flip_v = true
-		start_angle = 1.25
-		end_angle = -1.25
+		_swing_start_rot = 1.35
+		_swing_end_rot = -1.35
 	else:
 		_active_slash_color = Color(1.68, 1.15, 0.42, 1.0)
 		_slash_visual.flip_v = false
-		start_angle = -1.65
-		end_angle = 1.75
-		_thrust_lunge_velocity = facing_direction * (110.0 if weapon_two_handed else 85.0)
-		if weapon_style == "melee_2h":
-			CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 18.0, _active_slash_color, 8.0, 40.0, 0.22)
+		_swing_start_rot = -1.72
+		_swing_end_rot = 1.82
 
-	SfxPlayer.play(self, "heavy" if weapon_two_handed else "slash", 0.08)
-	_play_sword_swing(start_angle, end_angle, _attack_timer, _active_slash_color)
-	_sword_hitbox.activate()
+	# Windup telegraph: draw weapon back before releasing the strike
+	if _sword_tween != null and _sword_tween.is_running():
+		_sword_tween.kill()
+	_sword_tween = create_tween()
+	_sword_tween.set_parallel(true)
+	var pull_pos := Vector2(5.0, 0.0) if _swing_is_spear else Vector2(10.0, 0.0)
+	_sword_tween.tween_property(_sword_visual, "position", pull_pos, _swing_windup_timer).set_ease(Tween.EASE_OUT)
+	_sword_tween.tween_property(_sword_visual, "rotation", _swing_start_rot, _swing_windup_timer).set_ease(Tween.EASE_OUT)
+	_squash_scale = Vector2(0.92, 1.08)
 
 	_combo_step = (idx + 1) % COMBO_DAMAGES.size()
-	_combo_reset_timer = combo_window + 0.15
-	_squash_scale = Vector2(1.16, 0.84) if weapon_two_handed else Vector2(1.10, 0.90)
+	_combo_reset_timer = combo_window + base_windup + base_active + base_recov
 	return true
+
+
+func _begin_swing_active() -> void:
+	if not _is_attacking:
+		return
+	_swing_active_timer = _swing_active_dur
+	_attack_pivot.rotation = facing_direction.angle()
+	if _swing_is_spear:
+		_thrust_lunge_velocity = facing_direction * 115.0
+		CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, weapon_reach + 10.0, 6.0, _active_slash_color, _swing_active_dur)
+	elif _swing_combo_idx == 2:
+		_thrust_lunge_velocity = facing_direction * (115.0 if weapon_two_handed else 85.0)
+		if weapon_style == "melee_2h":
+			CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 18.0, _active_slash_color, 8.0, 40.0, 0.22)
+	else:
+		_thrust_lunge_velocity = facing_direction * (42.0 if weapon_two_handed else 28.0)
+
+	SfxPlayer.play(self, "heavy" if weapon_two_handed else "slash", 0.08)
+	_play_sword_swing(_swing_start_rot, _swing_end_rot, _swing_active_dur, _active_slash_color)
+	_sword_hitbox.activate()
+	_squash_scale = Vector2(1.18, 0.82) if weapon_two_handed else Vector2(1.12, 0.88)
 
 
 func _start_heavy_charge() -> void:
@@ -1124,6 +1216,9 @@ func _play_sword_swing(start_rot: float, end_rot: float, duration: float, slash_
 func _end_attack() -> void:
 	_is_attacking = false
 	_is_heavy_thrusting = false
+	_swing_windup_timer = 0.0
+	_swing_active_timer = 0.0
+	_swing_recovery_timer = 0.0
 	_slash_visual.visible = false
 	_attack_pivot.scale = Vector2.ONE
 	_sword_hitbox.deactivate()
@@ -1287,7 +1382,8 @@ func _spawn_roll_ghost() -> void:
 	var ghost := Sprite2D.new()
 	ghost.texture = _visual.texture
 	ghost.hframes = _visual.hframes
-	ghost.frame = _visual.frame
+	ghost.vframes = _visual.vframes
+	ghost.frame_coords = _visual.frame_coords
 	ghost.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	ghost.flip_h = _visual.flip_h
 	ghost.global_position = global_position + _visual.position
@@ -1337,6 +1433,7 @@ func _apply_hitstop(duration: float) -> void:
 
 
 func _update_visuals() -> void:
+	var look_dir := guard_direction if _is_guarding else facing_direction
 	if _visual != null:
 		if _hit_flash_timer > 0.0:
 			_visual.self_modulate = COLOR_HIT
@@ -1355,23 +1452,54 @@ func _update_visuals() -> void:
 			_visual.self_modulate = COLOR_SPRINT
 		else:
 			_visual.self_modulate = COLOR_NORMAL
-		if _visual.hframes == 4:
-			if velocity.length() > 15.0 and not _is_rolling:
-				var step_idx := int(floor(_anim_time * 0.9)) % 4
-				_visual.frame = 1 if step_idx == 1 else (3 if step_idx == 3 else 0)
-			else:
-				_visual.frame = 2 if fmod(_anim_time, 9.0) > 8.6 else 0
+
+		var anim_frame := 0
+		if velocity.length() > 15.0 and not _is_rolling:
+			var step_idx := int(floor(_anim_time * 0.9)) % 4
+			anim_frame = 1 if step_idx == 1 else (3 if step_idx == 3 else 0)
+		else:
+			anim_frame = 2 if fmod(_anim_time, 9.0) > 8.6 else 0
+
+		var dir_row := 0
+		var face_flip := false
+		if absf(look_dir.x) > absf(look_dir.y) * 0.85:
+			dir_row = 1
+			face_flip = (look_dir.x < 0.0)
+		elif look_dir.y < 0.0:
+			dir_row = 2
+			face_flip = false
+		else:
+			dir_row = 0
+			face_flip = false
+
+		if _visual.hframes == 4 and _visual.vframes == 3:
+			_visual.frame_coords = Vector2i(anim_frame, dir_row)
+			_visual.flip_h = face_flip
+		elif _visual.hframes == 4:
+			_visual.frame = anim_frame
+			if absf(look_dir.x) > 0.1:
+				_visual.flip_h = look_dir.x < 0.0
+
 		if not _is_rolling:
 			_visual.rotation = 0.0
 			if velocity.length() > 15.0:
-				_visual.position.y = -3.0 - absf(sin(_anim_time)) * 1.4
+				_visual.position.y = -4.0 - absf(sin(_anim_time)) * 1.4
 				_visual.scale = _squash_scale
 			else:
-				_visual.position.y = -3.0
+				_visual.position.y = -4.0
 				var breath := sin(_anim_time) * 0.03
 				_visual.scale = Vector2((1.0 - breath * 0.5) * _squash_scale.x, (1.0 + breath) * _squash_scale.y)
-		if absf(facing_direction.x) > 0.1:
-			_visual.flip_h = facing_direction.x < 0.0
+
+		if _armor_body_sprite != null:
+			_armor_body_sprite.visible = (_armor_body_sprite.texture != null)
+			if _armor_body_sprite.visible:
+				_armor_body_sprite.frame_coords = _visual.frame_coords
+				_armor_body_sprite.flip_h = _visual.flip_h
+		if _headgear_sprite != null:
+			_headgear_sprite.visible = (_headgear_sprite.texture != null) and (not GameSettings.hide_headgear)
+			if _headgear_sprite.visible:
+				_headgear_sprite.frame_coords = _visual.frame_coords
+				_headgear_sprite.flip_h = _visual.flip_h
 
 	if _is_charging_heavy:
 		_attack_pivot.rotation = facing_direction.angle()
@@ -1379,13 +1507,17 @@ func _update_visuals() -> void:
 		_sword_visual.position = Vector2(1.0 + jitter, jitter)
 		_sword_visual.rotation = 0.0
 		_sword_visual.scale = _weapon_scale
+		_sword_visual.flip_v = (facing_direction.x < 0.0)
 		_sword_visual.self_modulate = Color(1.6, 1.4, 0.7, 1.0) if _heavy_full_notified else Color(1.25, 1.15, 0.85, 1.0)
 	elif not _is_attacking and not _is_dash_stabbing:
 		_attack_pivot.rotation = facing_direction.angle()
 		_sword_visual.position = Vector2(9, 4)
 		_sword_visual.rotation = 0.0
 		_sword_visual.scale = _weapon_scale
+		_sword_visual.flip_v = (facing_direction.x < 0.0)
 		_sword_visual.self_modulate = _weapon_tint
+	else:
+		_sword_visual.flip_v = (facing_direction.x < 0.0)
 
 	if _is_guarding:
 		_shield_pivot.rotation = guard_direction.angle()
@@ -1446,15 +1578,49 @@ func apply_equipment_from_inventory(inv: Node) -> void:
 		weapon_ammo_type = String(wcfg.get("ammo_type", ""))
 		attack_power = int(wcfg.get("damage", 24))
 		weapon_reach = float(wcfg.get("reach", 26.0))
-		_weapon_tint = wcfg.get("tint", Color.WHITE)
-		_weapon_scale = wcfg.get("scale", Vector2.ONE)
+		_weapon_tint = Color.WHITE
+		_weapon_scale = Vector2(1.0, 1.0) if weapon_two_handed else Vector2(0.92, 0.92)
 		if _reach_cursor != null:
 			_reach_cursor.reach_radius = minf(weapon_reach, 52.0)
 		if _sword_visual != null:
+			var held_path := ItemData.get_held_texture(equipped_weapon_id)
+			var held_tex: Texture2D = TextureLoader.load_tex(held_path) if held_path != "" else null
+			if held_tex != null:
+				_sword_visual.texture = held_tex
 			_sword_visual.scale = _weapon_scale
 			_sword_visual.self_modulate = _weapon_tint
-		if _shield_visual != null:
-			_shield_visual.visible = not weapon_two_handed
+
+	if _shield_visual != null:
+		var off_slot: Dictionary = inv.hero_equip.get("offhand", {})
+		var off_id := String(off_slot.get("id", ""))
+		if off_id != "" and not weapon_two_handed:
+			var off_path := ItemData.get_held_texture(off_id)
+			var off_tex: Texture2D = TextureLoader.load_tex(off_path) if off_path != "" else null
+			if off_tex != null:
+				_shield_visual.texture = off_tex
+			_shield_visual.visible = true
+		else:
+			_shield_visual.visible = false
+
+	# Visible equipped armor overlays (defaults to unarmored white tunic & pants when empty)
+	if _armor_body_sprite != null:
+		var body_set := ""
+		var chest_slot: Dictionary = inv.hero_equip.get("chest", {})
+		var legs_slot: Dictionary = inv.hero_equip.get("legs", {})
+		if not chest_slot.is_empty():
+			body_set = String(ItemData.get_item(String(chest_slot.get("id", ""))).get("set_id", ""))
+		elif not legs_slot.is_empty():
+			body_set = String(ItemData.get_item(String(legs_slot.get("id", ""))).get("set_id", ""))
+		var body_path := ItemData.get_armor_body_sheet(body_set)
+		_armor_body_sprite.texture = TextureLoader.load_tex(body_path) if body_path != "" else null
+
+	if _headgear_sprite != null:
+		var head_set := ""
+		var head_slot: Dictionary = inv.hero_equip.get("head", {})
+		if not head_slot.is_empty():
+			head_set = String(ItemData.get_item(String(head_slot.get("id", ""))).get("set_id", ""))
+		var head_path := ItemData.get_armor_head_sheet(head_set)
+		_headgear_sprite.texture = TextureLoader.load_tex(head_path) if head_path != "" else null
 
 	var arm: Dictionary = inv.get_armor_totals(true)
 	_armor_damage_reduction = clampf(float(arm.get("armor", 0)) * 0.012, 0.0, 0.55)
