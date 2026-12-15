@@ -1444,7 +1444,7 @@ func _on_sword_hit_landed(hurtbox_hit: Area2D) -> void:
 	CombatVfx.spawn_ring(get_parent(), impact_pos, _active_slash_color, 6.0, 26.0 if _active_impact_frame else 16.0, 0.16)
 	if hurtbox_hit != null and hurtbox_hit.get_parent() is Node2D:
 		var enemy_node := hurtbox_hit.get_parent() as Node2D
-		var base_dmg := _heavy_hitbox.damage if _is_heavy_thrusting else _sword_hitbox.damage
+		var base_dmg: int = int(_heavy_hitbox.damage) if _is_heavy_thrusting else int(_sword_hitbox.damage)
 		_apply_posture_and_execution(enemy_node, base_dmg, _active_posture_dmg)
 
 
