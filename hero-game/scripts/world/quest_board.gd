@@ -40,7 +40,7 @@ func _refresh_marker() -> void:
 	if _marker == null:
 		return
 	var world := get_parent()
-	var qm := world.get_node_or_null("QuestManager") if world != null else null
+	var qm: Node = world.get_node_or_null("QuestManager") if world != null else null
 	if qm == null:
 		_marker.visible = false
 		return

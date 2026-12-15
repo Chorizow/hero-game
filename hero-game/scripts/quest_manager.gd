@@ -100,7 +100,7 @@ func record_kill(tag: String) -> void:
 
 func claim_quest(quest_id: String) -> String:
 	var world := get_parent()
-	var pm := world.get_node_or_null("ProgressionManager") if world != null else null
+	var pm: Node = world.get_node_or_null("ProgressionManager") if world != null else null
 	for q in quests:
 		if q["id"] == quest_id and q["status"] == "ready":
 			q["status"] = "claimed"

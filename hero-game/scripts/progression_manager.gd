@@ -3,6 +3,7 @@ extends Node
 signal progression_changed
 
 const RpgData = preload("res://scripts/data/rpg_data.gd")
+const SkillTreeData = preload("res://scripts/data/skill_tree_data.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 
@@ -11,10 +12,11 @@ var level: int = 1
 var xp: int = 0
 var xp_to_next: int = 100
 var stat_points: int = 2
-var skill_points: int = 1
+var skill_points: int = 3
 
 var stats: Dictionary = {"str": 12, "dex": 9, "int": 6, "vit": 12, "end": 11}
 var unlocked_nodes: Dictionary = {}
+var tree_ranks: Dictionary = {}
 
 var equipped_weapon_id: String = "iron_longsword"
 var owned_weapons: Dictionary = {"iron_longsword": 0}
@@ -48,7 +50,7 @@ func grant_rewards(xp_amount: int, gold_amount: int, ore_drop: int = 0, ember_dr
 	resources["ember_shard"] = int(resources.get("ember_shard", 0)) + ember_drop
 
 	var arena := get_parent()
-	var hud := arena.get_node_or_null("Hud") if arena != null else null
+	var hud: Node = arena.get_node_or_null("Hud") if arena != null else null
 	var msg := "+%dXP +%dG" % [xp_amount, gold_amount]
 	if ore_drop > 0:
 		msg += " +%d ORE" % ore_drop
@@ -255,6 +257,8 @@ func apply_to_hero() -> void:
 		)
 	if hero.has_method("set_weapon_appearance"):
 		hero.set_weapon_appearance(equipped_weapon_id)
+	if hero.has_method("apply_skill_tree_passives"):
+		hero.apply_skill_tree_passives(SkillTreeData.compute_modifiers(tree_ranks))
 
 
 func _find_hero() -> Node:

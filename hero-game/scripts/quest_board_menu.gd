@@ -19,10 +19,11 @@ func _ready() -> void:
 	_close_btn.pressed.connect(close_menu)
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
 	if not visible:
 		return
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("interact"):
+	var is_esc := event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE))
+	if is_esc or event.is_action_pressed("interact"):
 		close_menu()
 		get_viewport().set_input_as_handled()
 
@@ -47,7 +48,7 @@ func _rebuild() -> void:
 
 	_status_label.text = _status_msg
 	var world := get_parent()
-	var qm := world.get_node_or_null("QuestManager") if world != null else null
+	var qm: Node = world.get_node_or_null("QuestManager") if world != null else null
 	if qm == null:
 		return
 

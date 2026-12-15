@@ -40,14 +40,16 @@ func _ready() -> void:
 	_close_btn.pressed.connect(close_menu)
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("toggle_menu"):
+func _input(event: InputEvent) -> void:
+	var is_tab := event.is_action_pressed("toggle_menu") or (event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_TAB or event.physical_keycode == KEY_TAB))
+	var is_esc := event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE))
+	if is_tab:
 		if visible:
 			close_menu()
-		else:
+		elif not get_tree().paused:
 			open_menu(0)
 		get_viewport().set_input_as_handled()
-	elif visible and event.is_action_pressed("ui_cancel"):
+	elif visible and is_esc:
 		close_menu()
 		get_viewport().set_input_as_handled()
 
@@ -155,6 +157,19 @@ func _build_stats_tab(pm: Node) -> void:
 
 
 func _build_skills_tab(pm: Node) -> void:
+	var tree_btn := Button.new()
+	tree_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	UiTheme.apply_button_icon(tree_btn, "res://assets/textures/icons/icon_skills.png")
+	tree_btn.text = "OPEN VISUAL PASSIVE SKILL TREE (%d PTS) [K]" % int(pm.skill_points)
+	tree_btn.pressed.connect(func() -> void:
+		close_menu()
+		var world := get_parent()
+		var stm: Node = world.get_node_or_null("SkillTreeMenu") if world != null else null
+		if stm != null and stm.has_method("open_menu"):
+			stm.open_menu()
+	)
+	_content_box.add_child(tree_btn)
+
 	for node_id in RpgData.SKILL_TREE_ORDER:
 		var cfg: Dictionary = RpgData.SKILL_TREE[node_id]
 		var owned: bool = pm.unlocked_nodes.has(node_id)

@@ -8,9 +8,15 @@ const ArcherScene = preload("res://scenes/entities/enemy_archer.tscn")
 const ChargerScene = preload("res://scenes/entities/enemy_charger.tscn")
 const BossScene = preload("res://scenes/entities/boss_enemy.tscn")
 const ChestScene = preload("res://scenes/world/loot_chest.tscn")
+const CampfireScene = preload("res://scenes/world/campfire.tscn")
 const DestructibleScript = preload("res://scripts/world/destructible_prop.gd")
 const InventoryManagerScript = preload("res://scripts/inventory_manager.gd")
 const InventoryMenuScript = preload("res://scripts/ui/inventory_menu.gd")
+const SkillTreeMenuScript = preload("res://scripts/ui/skill_tree_menu.gd")
+const NpcDialogMenuScript = preload("res://scripts/ui/npc_dialog_menu.gd")
+const HubNpcScript = preload("res://scripts/world/hub_npc.gd")
+const EnemySpecialScript = preload("res://scripts/entities/enemy_special.gd")
+const GiantBossScript = preload("res://scripts/entities/giant_boss.gd")
 const StorageChestScript = preload("res://scripts/world/storage_chest.gd")
 const WorldDropScript = preload("res://scripts/world/world_drop.gd")
 
@@ -91,33 +97,110 @@ func _get_biome_at(pos: Vector2) -> String:
 		return "Ashen Wastes"
 	if pos.x < -240.0 and pos.y < -180.0:
 		return "Sunken Crypt"
+	if pos.y > 270.0 and absf(pos.x) < 220.0:
+		return "Mossbound Glade"
 	return "Verdant Crossing"
 
 
 func _populate_world() -> void:
+	_setup_bonfires_and_hub_npcs()
 	_populate_scenery()
 	_spawn_destructibles()
 
-	# --- VERDANT CROSSING (Starter Biome) ---
+	# Spawn all 5 varied enemy types (respawnable at bonfires, Elden Ring style)
+	respawn_overworld_enemies()
+
+	# --- LOOT CHESTS ---
+	_spawn_chest(Vector2(-150, 110), 60, 2, 1, "")
+	_spawn_chest(Vector2(660, -210), 85, 3, 1, "claymore")
+	_spawn_chest(Vector2(-680, -280), 95, 2, 2, "runed_blade")
+
+	# --- MINI-BOSS (Eastern Crossroads Ruins) ---
+	_spawn_special_enemy("miniboss", Vector2(215, 165), "miniboss", 145, 110, 1.0, 0.85, false)
+
+	# --- BOSSES ---
+	# 1) Custom Boss: Bram, the Mossbound Giant (Southern Glade Ruins)
+	var giant := CharacterBody2D.new()
+	giant.name = "MossboundGiant"
+	giant.set_script(GiantBossScript)
+	giant.global_position = Vector2(-60, 390)
+	add_child(giant)
+
+	# 2) Ashen Wastes Field Boss: Cinder Knight
+	_spawn_boss(Vector2(590, 130), "Cinder Knight", "boss_cinder", "res://assets/textures/boss_cinder.png", Color(1.0, 0.48, 0.2, 1.0), 380, 240, 175)
+
+	# 3) Sunken Crypt Dungeon Boss: Dread Warden
+	_spawn_boss(Vector2(-520, -470), "Dread Warden", "boss_warden", "res://assets/textures/boss_warden.png", Color(0.35, 0.88, 1.0, 1.0), 440, 300, 220)
+
+	_refresh_enemy_quest_markers()
+
+
+func _setup_bonfires_and_hub_npcs() -> void:
+	var haven_cf: Node = get_node_or_null("HavenCampfire")
+	if haven_cf != null and "bonfire_name" in haven_cf:
+		haven_cf.bonfire_name = "Haven Hamlet"
+
+	var ashen_cf: Node = get_node_or_null("AshenCampfire")
+	if ashen_cf != null and "bonfire_name" in ashen_cf:
+		ashen_cf.bonfire_name = "Ashen Outpost"
+
+	# 3rd Bonfire at Sunken Crypt Gate
+	var crypt_cf := CampfireScene.instantiate()
+	crypt_cf.name = "CryptCampfire"
+	crypt_cf.global_position = Vector2(-430, -165)
+	if "bonfire_name" in crypt_cf:
+		crypt_cf.bonfire_name = "Sunken Crypt Gate"
+	add_child(crypt_cf)
+
+	# Firekeeper (Leveling & Skill Tree NPC) stationed at EVERY bonfire
+	_spawn_hub_npc("Lyraen", "firekeeper", "FIREKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(-32, -32))
+	_spawn_hub_npc("Lyraen", "firekeeper", "FIREKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(384, -8))
+	_spawn_hub_npc("Lyraen", "firekeeper", "FIREKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(-406, -172))
+
+	# Haven Hamlet Hub-Only NPCs (Blacksmith, Merchant, Guildmaster)
+	_spawn_hub_npc("Torin", "blacksmith", "BLACKSMITH", "res://assets/textures/npc_blacksmith.png", Vector2(-106, 20))
+	_spawn_hub_npc("Bramwell", "merchant", "MERCHANT", "res://assets/textures/npc_merchant.png", Vector2(106, 20))
+	_spawn_hub_npc("Cmdr. Vael", "guildmaster", "GUILDMASTER", "res://assets/textures/npc_guildmaster.png", Vector2(76, -24))
+
+
+func _spawn_hub_npc(p_name: String, p_role: String, p_title: String, p_tex: String, pos: Vector2) -> void:
+	var npc := Node2D.new()
+	npc.set_script(HubNpcScript)
+	npc.npc_name = p_name
+	npc.npc_role = p_role
+	npc.role_title = p_title
+	npc.texture_path = p_tex
+	npc.global_position = pos
+	add_child(npc)
+
+
+func respawn_overworld_enemies() -> void:
+	# Elden Ring-style bonfire respawn: clear surviving non-boss foes and repopulate all 5 enemy archetypes
+	for old_e in get_tree().get_nodes_in_group("respawnable_enemy"):
+		if is_instance_valid(old_e):
+			old_e.queue_free()
+
+	# --- 1) VERDANT CROSSING (Starter Biome) ---
 	_spawn_enemy(MarauderScene, Vector2(-130, 175), "raider", 35, 20, 0.6, 0.15)
 	_spawn_enemy(MarauderScene, Vector2(45, 210), "raider", 35, 20, 0.6, 0.15)
 	_spawn_enemy(ArcherScene, Vector2(140, 145), "raider", 40, 24, 0.3, 0.45)
 	_spawn_enemy(MarauderScene, Vector2(-210, 40), "raider", 35, 20, 0.6, 0.15)
-	_spawn_chest(Vector2(-150, 110), 60, 2, 1, "")
+	_spawn_special_enemy("pyromancer", Vector2(-240, 195), "raider", 52, 32, 0.35, 0.65, true)
+	_spawn_special_enemy("shieldbearer", Vector2(170, 55), "raider", 60, 36, 0.75, 0.3, true)
 
-	# --- ASHEN WASTES (East Biome + Field Boss) ---
+	# --- 2) ASHEN WASTES (East Biome) ---
 	_spawn_enemy(ChargerScene, Vector2(440, -140), "charger", 65, 38, 0.85, 0.6)
 	_spawn_enemy(ChargerScene, Vector2(470, 210), "charger", 65, 38, 0.85, 0.6)
 	_spawn_enemy(ArcherScene, Vector2(540, -40), "raider", 45, 28, 0.3, 0.65)
-	_spawn_chest(Vector2(660, -210), 85, 3, 1, "claymore")
-	_spawn_boss(Vector2(590, 130), "Cinder Knight", "boss_cinder", "res://assets/textures/boss_cinder.png", Color(1.0, 0.48, 0.2, 1.0), 380, 240, 175)
+	_spawn_special_enemy("pyromancer", Vector2(480, -20), "charger", 62, 40, 0.4, 0.8, true)
+	_spawn_special_enemy("shieldbearer", Vector2(420, 80), "charger", 70, 42, 0.85, 0.45, true)
 
-	# --- SUNKEN CRYPT (North-West Side Dungeon + Dungeon Boss) ---
+	# --- 3) SUNKEN CRYPT (North-West Side Dungeon) ---
 	_spawn_enemy(MarauderScene, Vector2(-430, -270), "raider", 45, 28, 0.7, 0.3)
 	_spawn_enemy(ArcherScene, Vector2(-590, -270), "raider", 45, 28, 0.35, 0.6)
 	_spawn_enemy(ChargerScene, Vector2(-470, -360), "charger", 70, 42, 0.85, 0.7)
-	_spawn_chest(Vector2(-680, -280), 95, 2, 2, "runed_blade")
-	_spawn_boss(Vector2(-520, -470), "Dread Warden", "boss_warden", "res://assets/textures/boss_warden.png", Color(0.35, 0.88, 1.0, 1.0), 440, 300, 220)
+	_spawn_special_enemy("shieldbearer", Vector2(-525, -245), "raider", 75, 45, 0.85, 0.5, true)
+	_spawn_special_enemy("pyromancer", Vector2(-565, -365), "raider", 68, 42, 0.4, 0.85, true)
 
 	_refresh_enemy_quest_markers()
 
@@ -128,7 +211,25 @@ func _populate_scenery() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2026
 
-	# Crossroads signpost at Haven edge
+	# --- HAVEN HAMLET HUB STRUCTURES & PROPS ---
+	_ambient.spawn_static_prop(self, Vector2(-132, -88), "res://assets/textures/house_cottage.png", 18.0, -16.0, 14.0)
+	_ambient.spawn_static_prop(self, Vector2(138, -88), "res://assets/textures/house_cottage.png", 18.0, -16.0, 14.0)
+	_ambient.spawn_static_prop(self, Vector2(-128, 12), "res://assets/textures/forge_smithy.png", 14.0, -10.0, 10.0)
+	_ambient.spawn_static_prop(self, Vector2(128, 12), "res://assets/textures/market_stall.png", 14.0, -10.0, 10.0)
+
+	# Wood fences framing Haven Hamlet
+	for fp in [Vector2(-152, -35), Vector2(152, -35), Vector2(-96, 58), Vector2(96, 58)]:
+		_ambient.spawn_static_prop(self, fp, "res://assets/textures/wood_fence.png", 8.0, -3.0, 4.0)
+
+	# Lantern posts along Haven Plaza, roads & bonfire outposts
+	for lp in [Vector2(-72, -16), Vector2(72, -16), Vector2(165, -24), Vector2(-395, -165), Vector2(335, -16)]:
+		_ambient.spawn_static_prop(self, lp, "res://assets/textures/lantern_post.png", 4.0, -8.0, 3.5)
+
+	# Ancient ruin arches framing Sunken Crypt & Southern Mossbound Glade
+	_ambient.spawn_static_prop(self, Vector2(-510, -195), "res://assets/textures/ruin_arch.png", 14.0, -12.0, 10.0)
+	_ambient.spawn_static_prop(self, Vector2(-60, 290), "res://assets/textures/ruin_arch.png", 14.0, -12.0, 10.0)
+
+	# Crossroads signpost & braziers at Haven edge
 	_ambient.spawn_static_prop(self, Vector2(96, -26), "res://assets/textures/signpost.png", 4.5, -5.0, 4.0)
 	_ambient.spawn_brazier(self, Vector2(-92, -48), 0.4)
 	_ambient.spawn_brazier(self, Vector2(92, -48), 2.1)
@@ -136,14 +237,16 @@ func _populate_scenery() -> void:
 	# Verdant Crossing oak trees & mossy boulders
 	var oak_positions := [
 		Vector2(-190, -110), Vector2(-120, -145), Vector2(40, -135), Vector2(185, -110),
-		Vector2(215, 75), Vector2(-240, 145), Vector2(-40, 290), Vector2(165, 270),
+		Vector2(215, 75), Vector2(-240, 145), Vector2(-170, 310), Vector2(165, 270),
 		Vector2(-320, 80), Vector2(-420, 140), Vector2(120, -240), Vector2(-90, -260),
+		Vector2(70, 355), Vector2(-195, 420),
 	]
 	for p in oak_positions:
 		_ambient.spawn_static_prop(self, p, "res://assets/textures/tree_oak.png", 9.0, -11.0, 7.0)
 
 	var moss_rocks := [
 		Vector2(-80, 105), Vector2(125, 65), Vector2(-180, 220), Vector2(210, -45), Vector2(-360, -60),
+		Vector2(-145, 365), Vector2(45, 425),
 	]
 	for p in moss_rocks:
 		_ambient.spawn_static_prop(self, p, "res://assets/textures/rock_moss.png", 6.0, -4.0, 5.5)
@@ -152,7 +255,7 @@ func _populate_scenery() -> void:
 	for i in range(44):
 		var gx := rng.randf_range(-340.0, 255.0)
 		var gy := rng.randf_range(-160.0, 420.0)
-		if absf(gx) < 105.0 and absf(gy) < 68.0:
+		if absf(gx) < 120.0 and absf(gy) < 76.0:
 			continue
 		if absf(gy) < 22.0:
 			continue
@@ -221,9 +324,26 @@ func _refresh_enemy_quest_markers() -> void:
 func _spawn_enemy(scene: PackedScene, pos: Vector2, tag: String, xp_val: int, gold_val: int, ore_ch: float, ember_ch: float) -> void:
 	var enemy := scene.instantiate()
 	enemy.global_position = pos
+	enemy.add_to_group("respawnable_enemy")
 	add_child(enemy)
 	_attach_enemy_quest_marker(enemy, tag)
-	var hc := enemy.get_node_or_null("HealthComponent")
+	_connect_enemy_drops(enemy, pos, tag, xp_val, gold_val, ore_ch, ember_ch)
+
+
+func _spawn_special_enemy(arch: String, pos: Vector2, tag: String, xp_val: int, gold_val: int, ore_ch: float, ember_ch: float, respawnable: bool) -> void:
+	var enemy := CharacterBody2D.new()
+	enemy.set_script(EnemySpecialScript)
+	enemy.archetype = arch
+	enemy.global_position = pos
+	if respawnable:
+		enemy.add_to_group("respawnable_enemy")
+	add_child(enemy)
+	_attach_enemy_quest_marker(enemy, tag)
+	_connect_enemy_drops(enemy, pos, tag, xp_val, gold_val, ore_ch, ember_ch)
+
+
+func _connect_enemy_drops(enemy: Node2D, pos: Vector2, tag: String, xp_val: int, gold_val: int, ore_ch: float, ember_ch: float) -> void:
+	var hc: Node = enemy.get_node_or_null("HealthComponent")
 	if hc != null and hc.has_signal("died"):
 		hc.died.connect(func() -> void:
 			var ore := 1 if randf() <= ore_ch else 0
@@ -311,6 +431,16 @@ func _setup_inventory_systems() -> void:
 		menu.name = "InventoryMenu"
 		menu.set_script(InventoryMenuScript)
 		add_child(menu)
+	if get_node_or_null("SkillTreeMenu") == null:
+		var stm := CanvasLayer.new()
+		stm.name = "SkillTreeMenu"
+		stm.set_script(SkillTreeMenuScript)
+		add_child(stm)
+	if get_node_or_null("NpcDialogMenu") == null:
+		var ndm := CanvasLayer.new()
+		ndm.name = "NpcDialogMenu"
+		ndm.set_script(NpcDialogMenuScript)
+		add_child(ndm)
 	# Haven Storage Chest pre-stocked with sample weapons, armor sets, ammo & coins
 	var hub_chest := Node2D.new()
 	hub_chest.name = "HavenStorageChest"

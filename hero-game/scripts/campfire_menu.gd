@@ -4,7 +4,16 @@ const VocationData = preload("res://scripts/data/vocation_data.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 
+const FAST_TRAVEL_DESTS: Array[Dictionary] = [
+	{"name": "HAVEN HAMLET", "pos": Vector2(-56, -4)},
+	{"name": "ASHEN OUTPOST", "pos": Vector2(360, 20)},
+	{"name": "SUNKEN CRYPT GATE", "pos": Vector2(-430, -145)},
+]
+
+var _active_campfire: Node2D = null
+
 @onready var _panel: PanelContainer = $CenterPanel
+@onready var _vbox: VBoxContainer = $CenterPanel/VBox
 @onready var _rest_btn: Button = $CenterPanel/VBox/RestButton
 @onready var _pawn_btn: Button = $CenterPanel/VBox/PawnVocationButton
 @onready var _npc1_btn: Button = $CenterPanel/VBox/NpcSlot1Button
@@ -22,6 +31,7 @@ func _ready() -> void:
 	UiTheme.apply_button_icon(_npc2_btn, "res://assets/textures/icons/icon_skills.png")
 	for b in [_rest_btn, _pawn_btn, _npc1_btn, _npc2_btn]:
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_build_fast_travel_buttons()
 	visible = false
 	_rest_btn.pressed.connect(_on_rest_pressed)
 	_pawn_btn.pressed.connect(_on_pawn_vocation_pressed)
@@ -30,19 +40,48 @@ func _ready() -> void:
 	_close_btn.pressed.connect(close_menu)
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _build_fast_travel_buttons() -> void:
+	if _vbox == null:
+		return
+	var close_idx := _close_btn.get_index()
+	var travel_lbl := Label.new()
+	travel_lbl.text = "BONFIRE FAST TRAVEL"
+	travel_lbl.add_theme_font_size_override("font_size", 5)
+	travel_lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45, 1.0))
+	_vbox.add_child(travel_lbl)
+	_vbox.move_child(travel_lbl, close_idx)
+	close_idx += 1
+
+	for dest in FAST_TRAVEL_DESTS:
+		var btn := Button.new()
+		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		btn.text = "TRAVEL: %s" % dest["name"]
+		var target_pos: Vector2 = dest["pos"]
+		var dest_name: String = dest["name"]
+		btn.pressed.connect(func() -> void: _fast_travel_to(dest_name, target_pos))
+		_vbox.add_child(btn)
+		_vbox.move_child(btn, close_idx)
+		close_idx += 1
+
+
+func _input(event: InputEvent) -> void:
 	if not visible:
 		return
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("interact"):
+	var is_esc := event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE))
+	if is_esc or event.is_action_pressed("interact"):
 		close_menu()
 		get_viewport().set_input_as_handled()
 
 
-func open_menu() -> void:
+func open_menu(campfire: Node2D = null) -> void:
+	_active_campfire = campfire
 	SfxPlayer.play(self, "click", 0.02)
 	visible = true
 	get_tree().paused = true
-	_status_label.text = "Rest, refill flasks, or swap party."
+	var bname := "BONFIRE"
+	if campfire != null and "bonfire_name" in campfire:
+		bname = String(campfire.bonfire_name).to_upper()
+	_status_label.text = "%s — Rest (respawns foes), manage party, or travel." % bname
 	_refresh_labels()
 	_rest_btn.grab_focus()
 
@@ -75,7 +114,40 @@ func _on_rest_pressed() -> void:
 	var pm := _get_party_manager()
 	if pm != null and pm.has_method("rest_party"):
 		pm.rest_party()
-	_status_label.text = "Party healed & flasks refilled!"
+
+	var world := get_parent()
+	if world != null:
+		var inv: Node = world.get_node_or_null("InventoryManager")
+		if inv != null and _active_campfire != null and "respawn_position" in inv:
+			inv.respawn_position = _active_campfire.global_position + Vector2(0, 18)
+		if world.has_method("respawn_overworld_enemies"):
+			world.respawn_overworld_enemies()
+
+	_status_label.text = "Rested! Party healed, flasks refilled & foes respawned."
+
+
+func _fast_travel_to(dest_name: String, target_pos: Vector2) -> void:
+	SfxPlayer.play(self, "quest", 0.03)
+	var players := get_tree().get_nodes_in_group("player")
+	if not players.is_empty():
+		var hero := players[0] as Node2D
+		if hero != null:
+			hero.global_position = target_pos
+	var idx := 0
+	for comp in get_tree().get_nodes_in_group("companion"):
+		var c2 := comp as Node2D
+		if c2 != null and is_instance_valid(c2):
+			c2.global_position = target_pos + Vector2(-18 + idx * 18, 14)
+			idx += 1
+	var world := get_parent()
+	if world != null:
+		var inv: Node = world.get_node_or_null("InventoryManager")
+		if inv != null and "respawn_position" in inv:
+			inv.respawn_position = target_pos
+		var hud: Node = world.get_node_or_null("Hud")
+		if hud != null and hud.has_method("show_biome_banner"):
+			hud.show_biome_banner(dest_name)
+	close_menu()
 
 
 func _on_pawn_vocation_pressed() -> void:

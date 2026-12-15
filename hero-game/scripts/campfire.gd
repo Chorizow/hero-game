@@ -6,6 +6,7 @@ const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 
 @export var interact_radius: float = 34.0
+@export var bonfire_name: String = "Haven Hamlet"
 
 var _flicker_time: float = 0.0
 var _ember_timer: float = 0.0
@@ -49,7 +50,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if arena != null:
 			var menu := arena.get_node_or_null("CampfireMenu")
 			if menu != null and menu.has_method("open_menu"):
-				menu.open_menu()
+				menu.open_menu(self)
 				get_viewport().set_input_as_handled()
 
 

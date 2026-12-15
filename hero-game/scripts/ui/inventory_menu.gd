@@ -112,17 +112,16 @@ func close_menu() -> void:
 	SfxPlayer.play(self, "click", 0.03)
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_I:
-			if visible:
-				close_menu()
-			elif not get_tree().paused:
-				open_inventory()
-			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_ESCAPE and visible:
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("open_inventory") or (event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_I or event.physical_keycode == KEY_I)):
+		if visible:
 			close_menu()
-			get_viewport().set_input_as_handled()
+		elif not get_tree().paused:
+			open_inventory()
+		get_viewport().set_input_as_handled()
+	elif visible and (event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE))):
+		close_menu()
+		get_viewport().set_input_as_handled()
 
 
 func _process(_delta: float) -> void:

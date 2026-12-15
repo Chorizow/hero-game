@@ -69,7 +69,7 @@ func _get_wave_roster(wave: int) -> Array[Dictionary]:
 
 func _on_enemy_died(enemy: Node2D, xp_reward: int, gold_reward: int, ore_chance: float, ember_chance: float) -> void:
 	var arena := get_parent()
-	var pm := arena.get_node_or_null("ProgressionManager") if arena != null else null
+	var pm: Node = arena.get_node_or_null("ProgressionManager") if arena != null else null
 	if pm != null and pm.has_method("grant_rewards"):
 		var ore := 1 if randf() <= ore_chance else 0
 		var ember := 1 if randf() <= ember_chance else 0

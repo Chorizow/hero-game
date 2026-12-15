@@ -63,6 +63,9 @@ var _minimap_root: Control = null
 var _minimap_ctrl: Control = null
 var _minimap_biome_lbl: Label = null
 var _minimap_rpg_lbl: Label = null
+var _pawn_bars_root: VBoxContainer = null
+var _pawn_bar_fills: Array[ColorRect] = []
+var _pawn_bar_bgs: Array[ColorRect] = []
 
 var _tracker_panel: PanelContainer = null
 var _tracker_label: Label = null
@@ -96,11 +99,8 @@ func _ready() -> void:
 		var n := _party_panel.get_node_or_null("VBox/" + child_name)
 		if n != null:
 			n.visible = false
-	_party_panel.offset_left = 8.0
-	_party_panel.offset_top = 8.0
-	_party_panel.offset_right = 112.0
-	_party_panel.offset_bottom = 48.0
-	_party_panel.modulate = Color(1.0, 1.0, 1.0, 0.88)
+	_party_panel.visible = false
+	_build_left_pawn_bars()
 
 	# Boss bar at top-center (wide, dramatic DD2/Souls style)
 	_boss_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -154,6 +154,44 @@ func _build_crypt_vignette() -> void:
 	_crypt_vignette.color = Color(0.03, 0.05, 0.10, 0.0)
 	add_child(_crypt_vignette)
 	move_child(_crypt_vignette, 0)
+
+
+func _build_left_pawn_bars() -> void:
+	_pawn_bars_root = VBoxContainer.new()
+	_pawn_bars_root.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	_pawn_bars_root.offset_left = 10.0
+	_pawn_bars_root.offset_right = 56.0
+	_pawn_bars_root.offset_top = -18.0
+	_pawn_bars_root.offset_bottom = 18.0
+	_pawn_bars_root.add_theme_constant_override("separation", 5)
+	_pawn_bars_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_pawn_bars_root)
+
+	_pawn_bar_bgs.clear()
+	_pawn_bar_fills.clear()
+	var bar_colors := [
+		Color(0.32, 0.86, 0.96, 0.96),
+		Color(0.45, 0.92, 0.56, 0.96),
+		Color(0.76, 0.58, 0.98, 0.96),
+	]
+	for i in range(3):
+		var frame := ColorRect.new()
+		frame.custom_minimum_size = Vector2(40, 5)
+		frame.size = Vector2(40, 5)
+		frame.color = Color(0.05, 0.06, 0.08, 0.88)
+		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame.visible = false
+		_pawn_bars_root.add_child(frame)
+
+		var fill := ColorRect.new()
+		fill.position = Vector2(1, 1)
+		fill.size = Vector2(38, 3)
+		fill.color = bar_colors[i]
+		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame.add_child(fill)
+
+		_pawn_bar_bgs.append(frame)
+		_pawn_bar_fills.append(fill)
 
 
 func _build_dd2_bottom_center_bars() -> void:
@@ -522,6 +560,8 @@ func _apply_settings() -> void:
 
 	_party_panel.pivot_offset = Vector2.ZERO
 	_party_panel.scale = sv
+	if _pawn_bars_root != null:
+		_pawn_bars_root.scale = sv
 	_bars_root.scale = sv
 	_cross_root.scale = sv
 	_tracker_panel.scale = sv
@@ -557,36 +597,37 @@ func _any_other_modal_open() -> bool:
 	var world := get_parent()
 	if world == null:
 		return false
-	for mname in ["RpgMenu", "CampfireMenu", "QuestBoardMenu", "InventoryMenu"]:
+	for mname in ["RpgMenu", "CampfireMenu", "QuestBoardMenu", "InventoryMenu", "SkillTreeMenu", "NpcDialogMenu"]:
 		var m := world.get_node_or_null(mname)
 		if m != null and "visible" in m and m.visible:
 			return true
 	return false
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_M:
-			if _settings_menu != null and _settings_menu.visible:
-				return
-			if not _full_map_layer.visible and _any_other_modal_open():
-				return
-			_set_full_map(not _full_map_layer.visible)
+func _input(event: InputEvent) -> void:
+	var is_map := event.is_action_pressed("open_map") or (event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_M or event.physical_keycode == KEY_M))
+	var is_esc := event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE)
+	if is_map:
+		if _settings_menu != null and _settings_menu.visible:
+			return
+		if not _full_map_layer.visible and _any_other_modal_open():
+			return
+		_set_full_map(not _full_map_layer.visible)
+		get_viewport().set_input_as_handled()
+		return
+	elif is_esc:
+		if _full_map_layer.visible:
+			_set_full_map(false)
 			get_viewport().set_input_as_handled()
 			return
-		elif event.keycode == KEY_ESCAPE:
-			if _full_map_layer.visible:
-				_set_full_map(false)
-				get_viewport().set_input_as_handled()
-				return
-			if _settings_menu != null and _settings_menu.visible:
-				_settings_menu.close_menu()
-				get_viewport().set_input_as_handled()
-				return
-			if not _any_other_modal_open():
-				_settings_menu.open_menu()
-				get_viewport().set_input_as_handled()
-				return
+		if _settings_menu != null and _settings_menu.visible:
+			_settings_menu.close_menu()
+			get_viewport().set_input_as_handled()
+			return
+		if not _any_other_modal_open():
+			_settings_menu.open_menu()
+			get_viewport().set_input_as_handled()
+			return
 
 	if event.is_action_pressed("toggle_legend"):
 		_legend_panel.visible = not _legend_panel.visible
@@ -815,7 +856,20 @@ func _refresh_companion_row(slot_idx: int) -> void:
 	var label := _comp_labels[slot_idx]
 	if comp == null or not is_instance_valid(comp):
 		label.visible = false
+		if slot_idx < _pawn_bar_bgs.size():
+			_pawn_bar_bgs[slot_idx].visible = false
 		return
+	if slot_idx < _pawn_bar_bgs.size():
+		_pawn_bar_bgs[slot_idx].visible = true
+		var bar_fill := _pawn_bar_fills[slot_idx]
+		if comp.has_method("is_down") and comp.is_down():
+			bar_fill.size.x = 38.0
+			bar_fill.color = Color(0.95, 0.24, 0.24, 0.75)
+		else:
+			var hc_p := comp.get_node_or_null("HealthComponent")
+			var r := clampf(float(hc_p.current_hp) / maxf(1.0, float(hc_p.max_hp)), 0.0, 1.0) if hc_p != null else 1.0
+			bar_fill.size.x = 38.0 * r
+			bar_fill.color = Color(0.32, 0.86, 0.96, 0.96) if slot_idx == 0 else (Color(0.45, 0.92, 0.56, 0.96) if slot_idx == 1 else Color(0.76, 0.58, 0.98, 0.96))
 
 	var m_name: String = comp.member_name if "member_name" in comp else "ALLY"
 	var voc: String = comp.get_vocation_label() if comp.has_method("get_vocation_label") else "PWN"

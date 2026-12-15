@@ -92,6 +92,8 @@ var weapon_two_handed: bool = false
 var weapon_ammo_type: String = ""
 var _armor_damage_reduction: float = 0.0
 var _armor_move_mult: float = 1.0
+var _tree_mods: Dictionary = {}
+var _tree_bonus_hp: int = 0
 var _bulwark_timer: float = 0.0
 var _phantom_timer: float = 0.0
 var equipped_skills: Array[String] = [
@@ -200,6 +202,9 @@ func _ready() -> void:
 	_slash_visual.visible = false
 	_shield_aura.visible = false
 	_charge_bar_bg.visible = false
+	var hp_bg := get_node_or_null("HpBarBg") as CanvasItem
+	if hp_bg != null:
+		hp_bg.visible = false
 
 	_sword_hitbox.owner_node = self
 	_sword_hitbox.hit_landed.connect(_on_sword_hit_landed)
@@ -663,7 +668,8 @@ func _try_cast_skill(slot_idx: int) -> bool:
 
 	_consume_stamina(stam_cost)
 	_consume_mana(mp_cost)
-	skill_cooldowns[slot_idx] = float(cfg.get("cooldown", 4.0))
+	var cd_mult := float(_tree_mods.get("skill_cd_mult", 1.0))
+	skill_cooldowns[slot_idx] = float(cfg.get("cooldown", 4.0)) * cd_mult
 
 	_is_sprinting = false
 	if _is_guarding:
@@ -673,7 +679,8 @@ func _try_cast_skill(slot_idx: int) -> bool:
 
 	var kind: String = String(cfg.get("kind", "aoe"))
 	var col: Color = cfg.get("color", Color(1.5, 1.35, 0.72, 1.0))
-	var dmg := int(roundf(float(cfg.get("damage", 40)) * skill_damage_mult))
+	var tree_skl_mult := float(_tree_mods.get("skill_dmg_mult", 1.0))
+	var dmg := int(roundf(float(cfg.get("damage", 40)) * skill_damage_mult * tree_skl_mult))
 	var kb := float(cfg.get("knockback", 180.0))
 	var stun := float(cfg.get("stun", 0.0))
 	var sname: String = String(cfg.get("name", "SKILL")).to_upper()
@@ -956,7 +963,7 @@ func _try_light_attack() -> bool:
 
 	# Melee weapon styles: 1H, 2H heavy, Spear thrust, Dual flurry
 	var idx := clampi(_combo_step, 0, COMBO_DAMAGES.size() - 1)
-	var spd_m := maxf(0.45, weapon_speed_mult)
+	var spd_m := maxf(0.45, weapon_speed_mult * float(_tree_mods.get("atk_speed_mult", 1.0)))
 	_is_attacking = true
 	_is_heavy_thrusting = false
 	_attack_timer = (COMBO_DURATIONS[idx] + 0.03) / spd_m
@@ -966,8 +973,10 @@ func _try_light_attack() -> bool:
 	_active_impact_frame = (idx == 2) or (weapon_style == "melee_2h" and idx >= 1)
 
 	var combo_mult := 1.0 if idx == 0 else (1.18 if idx == 1 else 1.65)
-	_sword_hitbox.damage = int(roundf(float(attack_power) * combo_mult))
-	_sword_hitbox.knockback_force = weapon_knockback * (1.35 if idx == 2 else 1.0)
+	var atk_mult := float(_tree_mods.get("atk_mult", 1.0))
+	var kb_mult := float(_tree_mods.get("kb_mult", 1.0))
+	_sword_hitbox.damage = int(roundf(float(attack_power) * combo_mult * atk_mult))
+	_sword_hitbox.knockback_force = weapon_knockback * (1.35 if idx == 2 else 1.0) * kb_mult
 
 	var reach_scale := clampf(weapon_reach / 24.0, 0.85, 1.75)
 	var scale_mult := (1.28 if idx == 2 else 1.0) * reach_scale
@@ -1048,8 +1057,10 @@ func _release_heavy_thrust() -> void:
 	_combo_step = 0
 	_combo_reset_timer = 0.0
 
-	var dmg := int(roundf(float(attack_power) * lerpf(1.75, 3.25, charge_ratio)))
-	var kb := lerpf(170.0, 255.0, charge_ratio)
+	var atk_mult := float(_tree_mods.get("atk_mult", 1.0)) * float(_tree_mods.get("heavy_dmg_mult", 1.0))
+	var kb_mult := float(_tree_mods.get("kb_mult", 1.0))
+	var dmg := int(roundf(float(attack_power) * lerpf(1.75, 3.25, charge_ratio) * atk_mult))
+	var kb := lerpf(170.0, 255.0, charge_ratio) * kb_mult
 	_active_hitstop = 0.085 if is_full else 0.055
 	_active_shake = 5.2 if is_full else 3.2
 	_active_impact_frame = true
@@ -1073,6 +1084,9 @@ func _release_heavy_thrust() -> void:
 	SfxPlayer.play(self, "heavy", 0.05)
 	CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, beam_len, beam_thick, _active_slash_color, 0.2)
 	CombatVfx.spawn_sparks(get_parent(), global_position + facing_direction * 14.0, facing_direction, _active_slash_color, 10 if is_full else 6, 0.55, 40.0, 95.0)
+	if bool(_tree_mods.get("heavy_shockwave", false)):
+		CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 18.0, Color(1.75, 1.25, 0.45, 0.92), 8.0, 56.0, 0.24)
+		_hit_enemies_in_circle(global_position + facing_direction * 18.0, 42.0, int(roundf(float(dmg) * 0.45)), kb * 0.8, 0.45, _active_slash_color)
 
 	_heavy_hitbox.activate()
 
@@ -1458,3 +1472,42 @@ func apply_equipment_from_inventory(inv: Node) -> void:
 		ask,
 	]
 	skill_cooldowns = [0.0, 0.0, 0.0]
+
+
+func apply_skill_tree_passives(mods: Dictionary) -> void:
+	_tree_mods = mods.duplicate()
+	move_speed = 74.0 * float(mods.get("move_mult", 1.0))
+	sprint_stamina_cost_per_sec = 18.0 * float(mods.get("sprint_cost_mult", 1.0))
+	roll_stamina_cost = 24.0 * float(mods.get("roll_cost_mult", 1.0))
+	roll_cooldown = maxf(0.24, 0.46 - float(mods.get("roll_cd_sub", 0.0)))
+	roll_duration = 0.30 + float(mods.get("roll_dur_add", 0.0))
+	parry_window = 0.22 + float(mods.get("parry_bonus", 0.0))
+	heavy_max_charge_time = 0.80 * float(mods.get("heavy_charge_mult", 1.0))
+	block_stamina_multiplier = 0.85 * float(mods.get("block_mult", 1.0))
+	stamina_regen_rate = 58.0 * float(mods.get("stam_regen_mult", 1.0))
+	mana_regen_rate = 12.0 * float(mods.get("mana_regen_mult", 1.0))
+
+	var new_max_mana := 100.0 + float(mods.get("bonus_mana", 0.0))
+	if new_max_mana != max_mana:
+		var mdiff := new_max_mana - max_mana
+		max_mana = new_max_mana
+		current_mana = clampf(current_mana + maxf(0.0, mdiff), 0.0, max_mana)
+		mana_changed.emit(current_mana, max_mana)
+
+	var new_flasks := 3 + int(mods.get("bonus_flasks", 0))
+	if new_flasks != max_flasks:
+		var fdiff := new_flasks - max_flasks
+		max_flasks = new_flasks
+		current_flasks = clampi(current_flasks + maxi(0, fdiff), 0, max_flasks)
+		flasks_changed.emit(current_flasks, max_flasks)
+	flask_heal_amount = 45 + int(mods.get("bonus_flask_heal", 0))
+
+	var new_bonus_hp := int(mods.get("bonus_hp", 0))
+	if _health != null and new_bonus_hp != _tree_bonus_hp:
+		var hp_diff := new_bonus_hp - _tree_bonus_hp
+		_tree_bonus_hp = new_bonus_hp
+		var cur_max := int(_health.max_hp)
+		var target_max := maxi(50, cur_max + hp_diff)
+		_health.max_hp = target_max
+		_health.current_hp = clampi(int(_health.current_hp) + maxi(0, hp_diff), 1, target_max)
+		_health.health_changed.emit(_health.current_hp, _health.max_hp)

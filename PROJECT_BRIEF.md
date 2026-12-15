@@ -26,11 +26,12 @@ A large, interconnected top-down 2D pixel-art Action-RPG blending:
   - `sprint` (Shift) — Sprint toggle while moving (auto-disables when stopped)
   - `attack` (Left Click / J) — weapon-driven light combo
   - `guard` (Right Click / F / L) — directional guard + opening-window Perfect Parry
-  - `heavy_attack` (Middle Click / K) — hold-to-charge heavy attack
-  - `skill_1/2/3/4` (1 / 2 / 3 / 4) — active weapon & armor skills
+  - `heavy_attack` (Middle Click) — hold-to-charge heavy attack
+  - `skill_1/2/3` (1 / 2 / 3) — 2 weapon skills + 1 armor active skill
   - `use_flask` (R) — rechargeable Healing Flask
   - `interact` (E) — interact with NPCs, chests, bonfires, quest board, revive
-  - `cmd_go` (Z), `cmd_come` (X), `cmd_help` (C), `command_toggle` (Q)
+  - `open_inventory` (I), `open_skill_tree` (K), `open_map` (M), `toggle_menu` (Tab), `ui_cancel` (Esc)
+  - `cmd_go` (Z), `cmd_come` (X), `cmd_help` (C), `command_toggle` (Q — quick-swap weapon)
 
 ## Full Roadmap
 
@@ -40,7 +41,7 @@ A large, interconnected top-down 2D pixel-art Action-RPG blending:
 ### Beta v0.6 — Vertical Slice & Core Systems Overhaul
 - [x] **v0.6.0 (Phase 1 — Feel, `640×360` Crispness, Gungeon Sprites & DD2 HUD):** `640×360` viewport + 2D Physics Interpolation smoothness fix, uniform `24×24` Gungeon-inspired character sprite sheets with visible faces & animations, richer `32×32` ground/road tiles, destructible crates & barrels, input buffering, stylized contextual mouse cursors, Dragon's Dogma 2 minimalist HUD (circular bottom-left minimap, bottom-center bars, bottom-right cross skill cluster, top-center boss bar) + UI Scale slider, and layered procedural SFX.
 - [x] **v0.6.1 (Phase 2 — Gungeon Bloom, Weighty Feel, Terraria Inventory, 13 Classless Weapons & 3-Piece Armor):** HDR Glow/Bloom (`WorldEnvironment`), distinct `28×28` Gungeon-style character sheets with unique silhouettes, weighty Elden Ring / Monster Hunter Wilds pacing, draggable 32-slot grid inventory, Money & Ammo slots, on-the-fly weapon swapping (`Q`), Haven Storage Chest (`LOOT ALL` / `DEPOSIT ALL` / `QUICK STACK` / `SORT`), magnetic world drops with hover tooltips, classless 13-weapon sandbox (each with distinct feel + 2 active skills), 3-piece Armor Sets with resistances, armor skill & set bonuses (for Hero & customizable Main Companion Aegis), and Souls-like XP + Gold death drop.
-- [ ] **v0.6.2 (Phase 3 — Node Skill Tree, Hub NPCs, 5 Enemy Types & Giant Boss):** Borderlands/Skyrim/Fallout-style visual node Skill Tree, Haven Hamlet hub with 4 NPCs (Merchant, Blacksmith, Firekeeper, Guildmaster) + bonfire NPC rules & enemy respawning, fleshed-out vertical-slice starter map (houses, ruins, forge, stalls), 5 varied enemy types + mini-boss + *Bram, the Mossbound Giant* boss, and Campfire Fast Travel.
+- [x] **v0.6.2 (Phase 3 — Node Skill Tree, Hub NPCs, 5 Enemy Types & Giant Boss):** Minimalist HUD cleanup (removed Hero overhead HP bar & top-left party box, replaced with 3 short left-edge pawn HP bars) + reliable global hotkeys (`I`/`K`/`M`/`Tab`/`Esc`), Borderlands/Skyrim/Fallout-style visual node passive Skill Tree (3 branches, 12 multi-rank nodes), Haven Hamlet hub with 4 NPCs (Merchant, Blacksmith, Firekeeper, Guildmaster) + Firekeeper at every bonfire & Elden Ring bonfire enemy respawning, fleshed-out vertical-slice starter map (cottages, forge, market stall, ruin arches, fences, lanterns, 3rd Bonfire), 5 varied enemy types + *Ironjaw Brute* mini-boss + *Bram, the Mossbound Giant* boss, and Campfire Fast Travel.
 
 ### Beta v0.7 — Persistence & Narrative Systems
 - [ ] **M17 — Save/Load & World State Persistence**
