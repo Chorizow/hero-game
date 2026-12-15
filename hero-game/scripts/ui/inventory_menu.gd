@@ -499,7 +499,7 @@ func _get_slot(container_kind: String, slot_key) -> Dictionary:
 		"chest":
 			return _active_chest_slots[int(slot_key)]
 		"equip":
-			var eq := _inv.hero_equip if _showing_hero else _inv.main_comp_equip
+			var eq: Dictionary = _inv.hero_equip if _showing_hero else _inv.main_comp_equip
 			return eq.get(String(slot_key), {})
 	return {}
 
@@ -515,7 +515,7 @@ func _set_slot(container_kind: String, slot_key, val: Dictionary) -> void:
 		"chest":
 			_active_chest_slots[int(slot_key)] = val
 		"equip":
-			var eq := _inv.hero_equip if _showing_hero else _inv.main_comp_equip
+			var eq: Dictionary = _inv.hero_equip if _showing_hero else _inv.main_comp_equip
 			eq[String(slot_key)] = val
 
 

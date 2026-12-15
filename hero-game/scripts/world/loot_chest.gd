@@ -44,9 +44,9 @@ func _open_chest() -> void:
 	SfxPlayer.play(self, "chest", 0.04)
 
 	var world := get_parent()
-	var pm := world.get_node_or_null("ProgressionManager") if world != null else null
-	var inv := world.get_node_or_null("InventoryManager") if world != null else null
-	var hud := world.get_node_or_null("Hud") if world != null else null
+	var pm: Node = world.get_node_or_null("ProgressionManager") if world != null else null
+	var inv: Node = world.get_node_or_null("InventoryManager") if world != null else null
+	var hud: Node = world.get_node_or_null("Hud") if world != null else null
 	if pm != null:
 		pm.grant_rewards(25, 0 if inv != null else gold_reward, ore_reward, ember_reward, global_position)
 		if weapon_reward_id != "" and not pm.owned_weapons.has(weapon_reward_id):

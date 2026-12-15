@@ -687,8 +687,8 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			CombatVfx.spawn_ring(get_parent(), global_position, col, 10.0, rad * 2.1, 0.24)
 			CombatVfx.spawn_sparks(get_parent(), global_position, facing_direction, col, 16, PI, 38.0, 88.0)
 			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
-			var hits := _hit_enemies_in_circle(global_position, rad, dmg, kb, stun, col)
-			if hits > 0:
+			var hits_aoe := _hit_enemies_in_circle(global_position, rad, dmg, kb, stun, col)
+			if hits_aoe > 0:
 				add_screen_shake(4.5)
 				_apply_hitstop(0.065)
 				CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.95, 0.78, 0.35), 0.05)
@@ -714,8 +714,8 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			CombatVfx.spawn_sparks(get_parent(), global_position + facing_direction * 20.0, facing_direction, col, 16, 1.3, 40.0, 96.0)
 			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
 			add_screen_shake(4.8)
-			var hits := _hit_enemies_in_box(global_position, facing_direction, length, width, dmg, kb, stun, col)
-			if hits > 0:
+			var hits_beam := _hit_enemies_in_box(global_position, facing_direction, length, width, dmg, kb, stun, col)
+			if hits_beam > 0:
 				_apply_hitstop(0.08)
 				CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.96, 0.72, 0.42), 0.055)
 		"proj_fan":
@@ -921,7 +921,7 @@ func _try_light_attack() -> bool:
 	# Ranged weapon styles: Bow, Crossbow, Staff, Wand
 	if weapon_style in ["bow", "crossbow", "staff", "wand"]:
 		var world := get_parent()
-		var inv := world.get_node_or_null("InventoryManager") if world != null else null
+		var inv: Node = world.get_node_or_null("InventoryManager") if world != null else null
 		var ammo_bonus := 0
 		if weapon_ammo_type != "":
 			if inv != null and inv.has_method("consume_ammo"):
@@ -1140,9 +1140,9 @@ func _on_health_changed(current_hp: int, max_hp: int) -> void:
 
 func _on_died() -> void:
 	var world := get_parent()
-	var inv := world.get_node_or_null("InventoryManager") if world != null else null
-	var prog := world.get_node_or_null("ProgressionManager") if world != null else null
-	var hud := world.get_node_or_null("Hud") if world != null else null
+	var inv: Node = world.get_node_or_null("InventoryManager") if world != null else null
+	var prog: Node = world.get_node_or_null("ProgressionManager") if world != null else null
+	var hud: Node = world.get_node_or_null("Hud") if world != null else null
 
 	# Souls-like Death Penalty: drop ALL unspent XP & ALL carried Coins (keep all inventory items!)
 	var drop_xp := 0
@@ -1399,7 +1399,7 @@ func _fire_hero_projectile(dir: Vector2, dmg: int, kb: float, tint_col: Color) -
 
 func _try_quick_swap_weapon() -> void:
 	var world := get_parent()
-	var inv := world.get_node_or_null("InventoryManager") if world != null else null
+	var inv: Node = world.get_node_or_null("InventoryManager") if world != null else null
 	if inv == null or not inv.has_method("cycle_quick_weapon"):
 		return
 	var new_id: String = inv.cycle_quick_weapon()
@@ -1442,10 +1442,11 @@ func apply_equipment_from_inventory(inv: Node) -> void:
 	if _health != null:
 		var bonus_hp := int(sb.get("bonus_hp", 0)) + int(arm.get("armor", 0))
 		var target_max := 100 + bonus_hp
-		if _health.max_hp != target_max:
-			var diff := target_max - _health.max_hp
+		var cur_max := int(_health.max_hp)
+		if cur_max != target_max:
+			var diff := target_max - cur_max
 			_health.max_hp = target_max
-			_health.current_hp = clampi(_health.current_hp + maxi(0, diff), 1, target_max)
+			_health.current_hp = clampi(int(_health.current_hp) + maxi(0, diff), 1, target_max)
 			_health.health_changed.emit(_health.current_hp, _health.max_hp)
 
 	# Bind 2 Weapon Skills (1, 2) + 1 Armor Active Skill (3)!

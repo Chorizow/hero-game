@@ -499,8 +499,9 @@ func apply_custom_equipment(inv: Node) -> void:
 	var arm: Dictionary = inv.get_armor_totals(false)
 	if _health != null:
 		var new_max := 95 + int(arm.get("armor", 0)) * 2
-		if _health.max_hp != new_max:
-			var diff := new_max - _health.max_hp
+		var cur_max := int(_health.max_hp)
+		if cur_max != new_max:
+			var diff := new_max - cur_max
 			_health.max_hp = new_max
-			_health.current_hp = clampi(_health.current_hp + maxi(0, diff), 1, new_max)
+			_health.current_hp = clampi(int(_health.current_hp) + maxi(0, diff), 1, new_max)
 			_health.health_changed.emit(_health.current_hp, _health.max_hp)
