@@ -171,6 +171,11 @@ var _armor_body_sprite: Sprite2D = null
 var _headgear_sprite: Sprite2D = null
 var _parry_indicator: Node2D = null
 var _counter_target: Node2D = null
+var _unblockable_threat: Node2D = null
+var _empowered_strike_timer: float = 0.0
+var _slowmo_active: bool = false
+var _active_posture_dmg: float = 16.0
+var _magnet_lunge_speed: float = 0.0
 
 @onready var _visual: Sprite2D = $Visual
 @onready var _facing_indicator: ColorRect = $FacingIndicator
@@ -372,6 +377,8 @@ func _physics_process(delta: float) -> void:
 		_bulwark_timer = maxf(0.0, _bulwark_timer - delta)
 	if _phantom_timer > 0.0:
 		_phantom_timer = maxf(0.0, _phantom_timer - delta)
+	if _empowered_strike_timer > 0.0:
+		_empowered_strike_timer = maxf(0.0, _empowered_strike_timer - delta)
 
 	for i in range(skill_cooldowns.size()):
 		if skill_cooldowns[i] > 0.0:
@@ -642,6 +649,7 @@ func _execute_active_counter(target: Node2D) -> void:
 	CombatVfx.spawn_sparks(get_parent(), target.global_position, to_atk, Color(1.0, 0.92, 0.48, 1.0), 14, 2.0, 38.0, 88.0)
 	if riposte_landed:
 		CombatVfx.spawn_popup(get_parent(), global_position, "COUNTER! -%d" % riposte_dmg, Color(1.0, 0.92, 0.42, 1.0))
+		_apply_posture_and_execution(target, riposte_dmg, 55.0)
 	else:
 		CombatVfx.spawn_popup(get_parent(), global_position, "COUNTER!", Color(1.0, 0.92, 0.42, 1.0))
 
@@ -754,15 +762,31 @@ func _start_roll(input_dir: Vector2) -> void:
 		_cancel_heavy_charge()
 	if _is_guarding:
 		_end_guard()
-	SfxPlayer.play(self, "roll", 0.06)
+	var is_perfect_dodge := (_counter_target != null or _unblockable_threat != null)
+	SfxPlayer.play(self, "parry" if is_perfect_dodge else "roll", 0.08)
 	_is_rolling = true
 	_roll_timer = roll_duration
 	_roll_ghost_timer = 0.0
-	_roll_cooldown_timer = roll_cooldown
+	_roll_cooldown_timer = roll_cooldown * (0.65 if is_perfect_dodge else 1.0)
 	_roll_direction = input_dir.normalized() if input_dir != Vector2.ZERO else facing_direction
 	facing_direction = _roll_direction
 	_hurtbox.is_invincible = true
-	CombatVfx.spawn_sparks(get_parent(), global_position + Vector2(0, 4), -_roll_direction, Color(0.85, 0.9, 0.92, 0.75), 5, 0.9, 14.0, 32.0)
+	if is_perfect_dodge:
+		# Spider-Sense Perfect Dodge: free stamina, brief slow-mo flash, and empowered next strike!
+		current_stamina = minf(max_stamina, current_stamina + roll_stamina_cost)
+		stamina_changed.emit(current_stamina, max_stamina)
+		_hurtbox.set_invincible_for(0.45)
+		_empowered_strike_timer = 3.2
+		_counter_target = null
+		_unblockable_threat = null
+		if _parry_indicator != null and _parry_indicator.has_method("set_active"):
+			_parry_indicator.set_active(false)
+		CombatVfx.spawn_ring(get_parent(), global_position, Color(0.45, 0.96, 1.0, 0.92), 8.0, 44.0, 0.24)
+		CombatVfx.spawn_sparks(get_parent(), global_position, -_roll_direction, Color(1.0, 0.92, 0.45, 1.0), 12, 1.8, 28.0, 68.0)
+		CombatVfx.spawn_popup(get_parent(), global_position, "PERFECT DODGE!", Color(0.55, 0.98, 1.0, 1.0))
+		_apply_perfect_dodge_slowmo(0.24)
+	else:
+		CombatVfx.spawn_sparks(get_parent(), global_position + Vector2(0, 4), -_roll_direction, Color(0.85, 0.9, 0.92, 0.75), 5, 0.9, 14.0, 32.0)
 
 
 func _end_roll() -> void:
@@ -781,6 +805,9 @@ func _buffer_input(action_name: String) -> void:
 
 func _can_roll_cancel() -> bool:
 	if not _is_attacking:
+		return true
+	# Hit-confirm cancel: Spider-Sense threats always allow instant dodge-cancel!
+	if _counter_target != null or _unblockable_threat != null:
 		return true
 	if _swing_windup_timer > 0.0:
 		return false
@@ -1124,6 +1151,8 @@ func _apply_skill_hit_to_enemy(enemy: Node2D, damage: int, knock_dir: Vector2, k
 		CombatVfx.spawn_sparks(get_parent(), enemy.global_position, kb_dir, vfx_color, 8, 1.5, 30.0, 76.0)
 		if stun_duration > 0.0 and enemy.has_method("apply_stun"):
 			enemy.apply_stun(stun_duration, self)
+		var p_amt := 44.0 if stun_duration > 0.0 else 30.0
+		_apply_posture_and_execution(enemy, damage, p_amt)
 	return landed
 
 
@@ -1191,11 +1220,30 @@ func _try_light_attack() -> bool:
 	_active_shake = COMBO_SHAKES[idx] * (1.4 if weapon_two_handed else 1.0)
 	_active_impact_frame = (idx == 2) or (weapon_style == "melee_2h" and idx >= 1)
 
+	# Soft Melee Attack Magnetism (Hades / Spider-Man style subtle forward lock-on)
+	_magnet_lunge_speed = 0.0
+	var mag_target := _find_melee_magnet_target()
+	if mag_target != null:
+		var rel_m := mag_target.global_position - global_position
+		var dist_m := rel_m.length()
+		if dist_m > 1.0:
+			facing_direction = rel_m / dist_m
+		if dist_m > 18.0:
+			_magnet_lunge_speed = clampf((dist_m - 14.0) * 3.8, 34.0, 128.0)
+
+	var emp_mult := 1.0
+	if _empowered_strike_timer > 0.0:
+		_empowered_strike_timer = 0.0
+		emp_mult = 1.55
+		CombatVfx.spawn_popup(get_parent(), global_position, "COUNTER STRIKE!", Color(0.55, 0.98, 1.0, 1.0))
+		CombatVfx.spawn_sparks(get_parent(), global_position, facing_direction, Color(0.55, 0.98, 1.0, 1.0), 10, 1.2, 28.0, 64.0)
+
 	var combo_mult := 1.0 if idx == 0 else (1.18 if idx == 1 else 1.65)
 	var atk_mult := float(_tree_mods.get("atk_mult", 1.0))
 	var kb_mult := float(_tree_mods.get("kb_mult", 1.0))
-	_sword_hitbox.damage = int(roundf(float(attack_power) * combo_mult * atk_mult))
+	_sword_hitbox.damage = int(roundf(float(attack_power) * combo_mult * atk_mult * emp_mult))
 	_sword_hitbox.knockback_force = weapon_knockback * (1.35 if idx == 2 else 1.0) * kb_mult
+	_active_posture_dmg = (24.0 if weapon_two_handed else 15.0) * (1.45 if idx == 2 else 1.0) * emp_mult
 
 	var reach_scale := clampf(weapon_reach / 24.0, 0.85, 1.75)
 	var scale_mult := (1.28 if idx == 2 else 1.0) * reach_scale
@@ -1242,15 +1290,37 @@ func _begin_swing_active() -> void:
 		return
 	_swing_active_timer = _swing_active_dur
 	_attack_pivot.rotation = facing_direction.angle()
+	var base_lunge := maxf(_magnet_lunge_speed, 42.0 if weapon_two_handed else 28.0)
 	if _swing_is_spear:
-		_thrust_lunge_velocity = facing_direction * 115.0
-		CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, weapon_reach + 10.0, 6.0, _active_slash_color, _swing_active_dur)
+		_thrust_lunge_velocity = facing_direction * maxf(_magnet_lunge_speed, 118.0)
+		CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, weapon_reach + 12.0, 6.5, _active_slash_color, _swing_active_dur)
+		if _swing_combo_idx == 2:
+			# Spear 3rd-hit finisher: Rapid Triple-Pierce Flurry!
+			var perp := Vector2(-facing_direction.y, facing_direction.x)
+			CombatVfx.spawn_thrust_beam(get_parent(), global_position + perp * 4.5, facing_direction, weapon_reach + 18.0, 5.0, Color(0.62, 0.96, 1.0, 0.95), 0.16)
+			CombatVfx.spawn_thrust_beam(get_parent(), global_position - perp * 4.5, facing_direction, weapon_reach + 18.0, 5.0, Color(0.62, 0.96, 1.0, 0.95), 0.16)
+			_hit_enemies_in_box(global_position, facing_direction, weapon_reach + 16.0, 18.0, int(roundf(float(attack_power) * 0.65)), weapon_knockback * 0.8, 0.0, _active_slash_color)
 	elif _swing_combo_idx == 2:
-		_thrust_lunge_velocity = facing_direction * (115.0 if weapon_two_handed else 85.0)
 		if weapon_style == "melee_2h":
-			CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 18.0, _active_slash_color, 8.0, 40.0, 0.22)
+			# 2H Heavy 3rd-hit finisher: Ground-Cracking Shockwave Cleave!
+			_thrust_lunge_velocity = facing_direction * maxf(_magnet_lunge_speed, 115.0)
+			var slam_pos := global_position + facing_direction * 20.0
+			CombatVfx.spawn_ring(get_parent(), slam_pos, _active_slash_color, 10.0, 52.0, 0.26)
+			CombatVfx.spawn_sparks(get_parent(), slam_pos, facing_direction, Color(1.0, 0.82, 0.35, 1.0), 14, PI, 32.0, 78.0)
+			add_screen_shake(4.6)
+			_hit_enemies_in_circle(slam_pos, 42.0, int(roundf(float(attack_power) * 0.55)), weapon_knockback * 1.15, 0.35, _active_slash_color)
+		elif weapon_speed_mult >= 1.25:
+			# Fast Dagger/Twinblade 3rd-hit finisher: Shadow Blink-Cut!
+			_spawn_roll_ghost()
+			_hurtbox.set_invincible_for(0.18)
+			_thrust_lunge_velocity = facing_direction * 195.0
+			CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, 38.0, 7.0, Color(0.75, 0.92, 1.0, 0.95), 0.16)
+		else:
+			# Standard 1H 3rd-hit finisher: Wide Crescent Surge!
+			_thrust_lunge_velocity = facing_direction * maxf(_magnet_lunge_speed, 92.0)
+			CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 14.0, _active_slash_color, 7.0, 34.0, 0.20)
 	else:
-		_thrust_lunge_velocity = facing_direction * (42.0 if weapon_two_handed else 28.0)
+		_thrust_lunge_velocity = facing_direction * base_lunge
 
 	SfxPlayer.play(self, "heavy" if weapon_two_handed else "slash", 0.08)
 	_play_sword_swing(_swing_start_rot, _swing_end_rot, _swing_active_dur, _active_slash_color)
@@ -1308,6 +1378,7 @@ func _release_heavy_thrust() -> void:
 
 	_heavy_hitbox.damage = dmg
 	_heavy_hitbox.knockback_force = kb
+	_active_posture_dmg = lerpf(28.0, 48.0, charge_ratio)
 	_attack_pivot.scale = Vector2.ONE
 	_attack_pivot.rotation = facing_direction.angle()
 	_thrust_lunge_velocity = facing_direction * lerpf(135.0, 210.0, charge_ratio)
@@ -1371,6 +1442,10 @@ func _on_sword_hit_landed(hurtbox_hit: Area2D) -> void:
 	var impact_pos := hurtbox_hit.global_position if hurtbox_hit != null else global_position + facing_direction * 18.0
 	CombatVfx.spawn_sparks(get_parent(), impact_pos, facing_direction, _active_slash_color, 12 if _active_impact_frame else 8, 1.8, 36.0, 86.0)
 	CombatVfx.spawn_ring(get_parent(), impact_pos, _active_slash_color, 6.0, 26.0 if _active_impact_frame else 16.0, 0.16)
+	if hurtbox_hit != null and hurtbox_hit.get_parent() is Node2D:
+		var enemy_node := hurtbox_hit.get_parent() as Node2D
+		var base_dmg := _heavy_hitbox.damage if _is_heavy_thrusting else _sword_hitbox.damage
+		_apply_posture_and_execution(enemy_node, base_dmg, _active_posture_dmg)
 
 
 func modify_incoming_damage(amount: int) -> int:
@@ -1832,10 +1907,13 @@ func _update_parry_indicator() -> void:
 		return
 	if _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0:
 		_counter_target = null
+		_unblockable_threat = null
 		_parry_indicator.set_active(false)
 		return
-	var best_enemy: Node2D = null
-	var best_dist := INF
+	var best_parry: Node2D = null
+	var best_parry_dist := INF
+	var best_unblock: Node2D = null
+	var best_unblock_dist := INF
 	for node in get_tree().get_nodes_in_group("enemy"):
 		var enemy := node as Node2D
 		if enemy == null or not is_instance_valid(enemy):
@@ -1843,16 +1921,83 @@ func _update_parry_indicator() -> void:
 		var hc := enemy.get_node_or_null("HealthComponent")
 		if hc != null and hc.has_method("is_dead") and hc.is_dead():
 			continue
-		if not enemy.has_method("is_parryable_now") or not enemy.is_parryable_now():
-			continue
-		var counter_range := 96.0 if (enemy.is_in_group("boss") or "Charger" in enemy.name) else 68.0
 		var dist := global_position.distance_to(enemy.global_position)
-		if dist > counter_range or dist >= best_dist:
+		if enemy.has_method("is_unblockable_now") and enemy.is_unblockable_now():
+			if dist <= 88.0 and dist < best_unblock_dist:
+				best_unblock_dist = dist
+				best_unblock = enemy
+		elif enemy.has_method("is_parryable_now") and enemy.is_parryable_now():
+			var counter_range := 96.0 if (enemy.is_in_group("boss") or "Charger" in enemy.name) else 68.0
+			if dist <= counter_range and dist < best_parry_dist:
+				var attack_dir: Vector2 = enemy.get_telegraph_direction() if enemy.has_method("get_telegraph_direction") else (global_position - enemy.global_position).normalized()
+				var to_hero := (global_position - enemy.global_position).normalized()
+				if dist <= 40.0 or to_hero.dot(attack_dir) > 0.05:
+					best_parry_dist = dist
+					best_parry = enemy
+	_counter_target = best_parry
+	_unblockable_threat = best_unblock
+	if _unblockable_threat != null and (_counter_target == null or best_unblock_dist <= best_parry_dist):
+		_parry_indicator.set_active(true, "unblockable")
+	elif _counter_target != null:
+		_parry_indicator.set_active(true, "parry")
+	else:
+		_parry_indicator.set_active(false)
+
+
+func _find_melee_magnet_target() -> Node2D:
+	var best: Node2D = null
+	var best_score := INF
+	for node in get_tree().get_nodes_in_group("enemy"):
+		var enemy := node as Node2D
+		if enemy == null or not is_instance_valid(enemy):
 			continue
-		var attack_dir: Vector2 = enemy.get_telegraph_direction() if enemy.has_method("get_telegraph_direction") else (global_position - enemy.global_position).normalized()
-		var to_hero := (global_position - enemy.global_position).normalized()
-		if dist <= 40.0 or to_hero.dot(attack_dir) > 0.05:
-			best_dist = dist
-			best_enemy = enemy
-	_counter_target = best_enemy
-	_parry_indicator.set_active(_counter_target != null)
+		var hc := enemy.get_node_or_null("HealthComponent")
+		if hc != null and hc.has_method("is_dead") and hc.is_dead():
+			continue
+		var rel := enemy.global_position - global_position
+		var dist := rel.length()
+		if dist > 48.0 or dist < 1.0:
+			continue
+		var dot_val := (rel / dist).dot(facing_direction)
+		if dot_val > 0.25 and dist < best_score:
+			best_score = dist
+			best = enemy
+	return best
+
+
+func _apply_posture_and_execution(enemy: Node2D, base_dmg: int, posture_amt: float) -> void:
+	if enemy == null or not is_instance_valid(enemy):
+		return
+	var posture := enemy.get_node_or_null("PostureComponent")
+	if posture == null:
+		return
+	if posture.has_method("is_broken") and posture.is_broken():
+		posture.consume_execution()
+		var exec_bonus := maxi(18, int(roundf(float(base_dmg) * 1.2)))
+		var hc := enemy.get_node_or_null("HealthComponent")
+		if hc != null and hc.has_method("take_damage"):
+			hc.take_damage(exec_bonus)
+		SfxPlayer.play(self, "heavy", 0.02)
+		add_screen_shake(6.2)
+		_apply_hitstop(0.11)
+		CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.92, 0.45, 0.50), 0.07)
+		CombatVfx.spawn_ring(get_parent(), enemy.global_position, Color(1.0, 0.88, 0.25, 0.98), 8.0, 48.0, 0.28)
+		CombatVfx.spawn_sparks(get_parent(), enemy.global_position, facing_direction, Color(1.0, 0.92, 0.35, 1.0), 16, PI, 40.0, 96.0)
+		CombatVfx.spawn_popup(get_parent(), enemy.global_position + Vector2(0, -14), "EXECUTE! -%d" % (base_dmg + exec_bonus), Color(1.0, 0.92, 0.32, 1.0))
+	elif posture.has_method("add_posture"):
+		var broke: bool = posture.add_posture(posture_amt)
+		if broke and enemy.has_method("apply_stun"):
+			enemy.apply_stun(2.4, self)
+			add_screen_shake(4.5)
+			_apply_hitstop(0.07)
+
+
+func _apply_perfect_dodge_slowmo(duration: float) -> void:
+	if _slowmo_active or _hitstop_active:
+		return
+	_slowmo_active = true
+	Engine.time_scale = 0.28
+	await get_tree().create_timer(duration, true, false, true).timeout
+	if not _hitstop_active:
+		Engine.time_scale = 1.0
+	_slowmo_active = false

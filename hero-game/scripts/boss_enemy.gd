@@ -5,6 +5,7 @@ const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const ProjectileScene = preload("res://scenes/projectiles/enemy_projectile.tscn")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
+const PostureScript = preload("res://scripts/components/posture_component.gd")
 
 enum State {
 	IDLE,
@@ -56,6 +57,13 @@ func _ready() -> void:
 	_hurtbox.hurt.connect(_on_hurt)
 	_health.health_changed.connect(_on_health_changed)
 	_health.died.connect(_on_died)
+	var posture := Node2D.new()
+	posture.name = "PostureComponent"
+	posture.set_script(PostureScript)
+	posture.max_posture = 175.0
+	posture.bar_width = 28.0
+	posture.bar_y_offset = -18.0
+	add_child(posture)
 	WorldShadow.attach(self, 9.5, 4.2, 10.5)
 
 
@@ -64,7 +72,11 @@ func is_telegraphing() -> bool:
 
 
 func is_parryable_now() -> bool:
-	return (is_telegraphing() and _state_timer <= 0.44) or state == State.ATTACK_CHARGE
+	return (state == State.TELEGRAPH_CHARGE and _state_timer <= 0.44) or state == State.ATTACK_CHARGE
+
+
+func is_unblockable_now() -> bool:
+	return state == State.TELEGRAPH_SLAM and _state_timer <= 0.48
 
 
 func get_telegraph_direction() -> Vector2:

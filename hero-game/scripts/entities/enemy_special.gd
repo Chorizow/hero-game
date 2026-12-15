@@ -11,6 +11,7 @@ const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const HealthScript = preload("res://scripts/components/health_component.gd")
 const HurtboxScript = preload("res://scripts/components/hurtbox_component.gd")
+const PostureScript = preload("res://scripts/components/posture_component.gd")
 const EnemyProjScene = preload("res://scenes/projectiles/enemy_projectile.tscn")
 
 var archetype: String = "pyromancer" # pyromancer, shieldbearer, miniboss
@@ -103,6 +104,14 @@ func _ready() -> void:
 	add_child(_hurtbox)
 	_hurtbox.hurt.connect(_on_hurt)
 
+	if archetype != "pyromancer":
+		var posture := Node2D.new()
+		posture.name = "PostureComponent"
+		posture.set_script(PostureScript)
+		posture.max_posture = 130.0 if archetype == "miniboss" else 90.0
+		posture.bar_width = 24.0 if archetype == "miniboss" else 14.0
+		posture.bar_y_offset = -14.5 if archetype == "miniboss" else -10.5
+		add_child(posture)
 	WorldShadow.attach(self, 8.5 if archetype == "miniboss" else 5.5, 3.2, 6.0)
 
 
@@ -125,7 +134,11 @@ func is_telegraphing() -> bool:
 
 
 func is_parryable_now() -> bool:
-	return archetype != "pyromancer" and _windup > 0.0 and _windup <= 0.42
+	return archetype == "shieldbearer" and _windup > 0.0 and _windup <= 0.42
+
+
+func is_unblockable_now() -> bool:
+	return archetype == "miniboss" and _windup > 0.0 and _windup <= 0.46
 
 
 func get_telegraph_direction() -> Vector2:

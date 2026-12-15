@@ -4,6 +4,7 @@ class_name TelegraphEnemy
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
+const PostureScript = preload("res://scripts/components/posture_component.gd")
 
 enum State {
 	IDLE,
@@ -72,6 +73,13 @@ func _ready() -> void:
 	_health.health_changed.connect(_on_health_changed)
 	_health.died.connect(_on_died)
 	_on_health_changed(_health.current_hp, _health.max_hp)
+	var posture := Node2D.new()
+	posture.name = "PostureComponent"
+	posture.set_script(PostureScript)
+	posture.max_posture = 55.0
+	posture.bar_width = 16.0
+	posture.bar_y_offset = -9.5
+	add_child(posture)
 	WorldShadow.attach(self, 5.5, 2.6, 7.0)
 	_update_visuals()
 
