@@ -137,6 +137,10 @@ var _shake_strength: float = 0.0
 var _sword_tween: Tween = null
 var _anim_time: float = 0.0
 var _roll_ghost_timer: float = 0.0
+var _step_sfx_timer: float = 0.0
+var _squash_scale: Vector2 = Vector2.ONE
+var _buffered_action: String = ""
+var _buffer_timer: float = 0.0
 var _weapon_tint: Color = Color(1.0, 1.0, 1.0, 1.0)
 var _weapon_scale: Vector2 = Vector2.ONE
 
@@ -159,7 +163,17 @@ var _weapon_scale: Vector2 = Vector2.ONE
 
 
 func _ready() -> void:
-	TextureLoader.ensure_texture(_visual, "res://assets/textures/hero.png")
+	var hero_sheet := TextureLoader.load_tex("res://assets/textures/hero_sheet.png")
+	if hero_sheet != null:
+		_visual.texture = hero_sheet
+		_visual.hframes = 4
+		_visual.frame = 0
+	else:
+		TextureLoader.ensure_texture(_visual, "res://assets/textures/hero.png")
+	_visual.position = Vector2(0, -3)
+	if _camera != null:
+		_camera.position_smoothing_enabled = true
+		_camera.position_smoothing_speed = 10.0
 	TextureLoader.ensure_texture(_sword_visual, "res://assets/textures/sword.png")
 	TextureLoader.ensure_texture(_shield_visual, "res://assets/textures/shield.png")
 	TextureLoader.ensure_texture(_slash_visual, "res://assets/textures/slash_arc.png")
@@ -217,9 +231,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		_start_guard()
 	elif event.is_action_released("guard"):
 		_end_guard()
+	elif event.is_action_pressed("dash"):
+		_buffer_input("dash")
 	elif event.is_action_pressed("attack"):
 		_aim_at_mouse_if_click(event)
-		_try_light_attack()
+		if not _try_light_attack():
+			_buffer_input("attack")
 	elif event.is_action_pressed("heavy_attack"):
 		_aim_at_mouse_if_click(event)
 		_start_heavy_charge()
@@ -228,13 +245,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			_aim_at_mouse_if_click(event)
 			_release_heavy_thrust()
 	elif event.is_action_pressed("skill_1"):
-		_try_cast_skill(0)
+		if not _try_cast_skill(0):
+			_buffer_input("skill_1")
 	elif event.is_action_pressed("skill_2"):
-		_try_cast_skill(1)
+		if not _try_cast_skill(1):
+			_buffer_input("skill_2")
 	elif event.is_action_pressed("skill_3"):
-		_try_cast_skill(2)
+		if not _try_cast_skill(2):
+			_buffer_input("skill_3")
 	elif event.is_action_pressed("skill_4"):
-		_try_cast_skill(3)
+		if not _try_cast_skill(3):
+			_buffer_input("skill_4")
 	elif event.is_action_pressed("use_flask"):
 		_try_use_flask()
 
@@ -307,7 +328,11 @@ func _physics_process(delta: float) -> void:
 
 	_update_stamina(delta)
 	_update_mana(delta)
-	_update_camera_shake(delta)
+	if _buffer_timer > 0.0:
+		_buffer_timer = maxf(0.0, _buffer_timer - delta)
+		if _buffer_timer <= 0.0:
+			_buffered_action = ""
+	_squash_scale = _squash_scale.lerp(Vector2.ONE, minf(1.0, delta * 16.0))
 
 	_knockback_velocity = _knockback_velocity.move_toward(Vector2.ZERO, knockback_decay * delta)
 	_thrust_lunge_velocity = _thrust_lunge_velocity.move_toward(Vector2.ZERO, 900.0 * delta)
@@ -394,7 +419,17 @@ func _physics_process(delta: float) -> void:
 		velocity = (input_dir * move_speed * mult) + _thrust_lunge_velocity + _knockback_velocity
 
 	move_and_slide()
-	_anim_time += delta * (11.0 if velocity.length() > 15.0 else 3.2)
+	_consume_buffered_input(input_dir)
+	var speed := velocity.length()
+	if speed > 22.0 and not _is_rolling and not _is_dash_stabbing:
+		_step_sfx_timer -= delta
+		if _step_sfx_timer <= 0.0:
+			_step_sfx_timer = 0.24 if _is_sprinting else 0.34
+			var step_id := "step_stone" if (global_position.x < -240.0 and global_position.y < -180.0) or (absf(global_position.x) < 100.0 and absf(global_position.y) < 64.0) else "step_grass"
+			SfxPlayer.play(self, step_id, 0.14, -10.0)
+	else:
+		_step_sfx_timer = 0.08
+	_anim_time += delta * (11.5 if speed > 15.0 else 2.6)
 	_update_visuals()
 
 
@@ -548,32 +583,65 @@ func _start_roll(input_dir: Vector2) -> void:
 func _end_roll() -> void:
 	_is_rolling = false
 	_hurtbox.is_invincible = false
+	_squash_scale = Vector2(1.22, 0.78)
+	CombatVfx.spawn_sparks(get_parent(), global_position + Vector2(0, 6), Vector2.UP, Color(0.84, 0.88, 0.82, 0.65), 4, 1.4, 10.0, 22.0)
 	if _visual != null:
 		_visual.rotation = 0.0
 
 
-func _try_cast_skill(slot_idx: int) -> void:
+func _buffer_input(action_name: String) -> void:
+	_buffered_action = action_name
+	_buffer_timer = 0.13
+
+
+func _consume_buffered_input(input_dir: Vector2) -> void:
+	if _buffered_action == "" or _guard_break_timer > 0.0:
+		return
+	var act := _buffered_action
+	var fired := false
+	match act:
+		"dash":
+			if not _is_rolling and not _is_dash_stabbing and _roll_cooldown_timer <= 0.0:
+				if _consume_stamina(roll_stamina_cost):
+					_start_roll(input_dir)
+					fired = true
+		"attack":
+			fired = _try_light_attack()
+		"skill_1":
+			fired = _try_cast_skill(0)
+		"skill_2":
+			fired = _try_cast_skill(1)
+		"skill_3":
+			fired = _try_cast_skill(2)
+		"skill_4":
+			fired = _try_cast_skill(3)
+	if fired:
+		_buffered_action = ""
+		_buffer_timer = 0.0
+
+
+func _try_cast_skill(slot_idx: int) -> bool:
 	if slot_idx < 0 or slot_idx >= equipped_skills.size():
-		return
+		return false
 	if _is_rolling or _is_dash_stabbing or _is_attacking or _is_charging_heavy or _guard_break_timer > 0.0:
-		return
+		return false
 	if skill_cooldowns[slot_idx] > 0.0:
-		return
+		return false
 
 	var skill_id := equipped_skills[slot_idx]
 	var cfg: Dictionary = SkillData.get_skill(skill_id)
 	if cfg.is_empty():
-		return
+		return false
 
 	var stam_cost: float = cfg["stamina_cost"]
 	var mp_cost: float = cfg["mana_cost"]
 
 	if current_mana < mp_cost:
 		CombatVfx.spawn_popup(get_parent(), global_position, "LOW MANA", Color(0.45, 0.75, 1.0, 1.0))
-		return
+		return false
 	if current_stamina < stam_cost:
 		CombatVfx.spawn_popup(get_parent(), global_position, "LOW STAM", Color(1.0, 0.82, 0.35, 1.0))
-		return
+		return false
 
 	_consume_stamina(stam_cost)
 	_consume_mana(mp_cost)
@@ -594,6 +662,7 @@ func _try_cast_skill(slot_idx: int) -> void:
 			_execute_shield_bash(cfg)
 		"divine_smite":
 			_execute_divine_smite(cfg)
+	return true
 
 
 func _execute_circular_sweep(cfg: Dictionary) -> void:
@@ -755,9 +824,9 @@ func _apply_skill_hit_to_enemy(enemy: Node2D, damage: int, knock_dir: Vector2, k
 	return landed
 
 
-func _try_light_attack() -> void:
+func _try_light_attack() -> bool:
 	if _is_attacking or _is_charging_heavy or _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0 or _attack_cooldown_timer > 0.0:
-		return
+		return false
 	_is_sprinting = false
 	if _is_guarding:
 		_end_guard()
@@ -803,6 +872,8 @@ func _try_light_attack() -> void:
 
 	_combo_step = (idx + 1) % COMBO_DAMAGES.size()
 	_combo_reset_timer = combo_window
+	_squash_scale = Vector2(1.12, 0.88)
+	return true
 
 
 func _start_heavy_charge() -> void:
@@ -1011,6 +1082,8 @@ func _spawn_roll_ghost() -> void:
 		return
 	var ghost := Sprite2D.new()
 	ghost.texture = _visual.texture
+	ghost.hframes = _visual.hframes
+	ghost.frame = _visual.frame
 	ghost.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	ghost.flip_h = _visual.flip_h
 	ghost.global_position = global_position + _visual.position
@@ -1026,23 +1099,27 @@ func add_screen_shake(strength: float) -> void:
 	_shake_strength = maxf(_shake_strength, strength * GameSettings.screen_shake_scale)
 
 
+func _process(delta: float) -> void:
+	_update_camera_shake(delta)
+
+
 func _update_camera_shake(delta: float) -> void:
 	if _camera == null:
 		return
 	var look_offset := Vector2.ZERO
 	if GameSettings.camera_look_ahead:
 		var to_mouse := get_global_mouse_position() - global_position
-		look_offset = to_mouse.limit_length(90.0) * 0.14
+		look_offset = to_mouse.limit_length(110.0) * 0.14
 	var shake_offset := Vector2.ZERO
 	if _shake_strength > 0.05:
 		shake_offset = Vector2(
-			roundf(randf_range(-_shake_strength, _shake_strength)),
-			roundf(randf_range(-_shake_strength, _shake_strength))
+			randf_range(-_shake_strength, _shake_strength),
+			randf_range(-_shake_strength, _shake_strength)
 		)
 		_shake_strength = lerpf(_shake_strength, 0.0, minf(1.0, delta * 18.0))
 	else:
 		_shake_strength = 0.0
-	_camera.offset = _camera.offset.lerp(look_offset, minf(1.0, delta * 6.5)) + shake_offset
+	_camera.offset = _camera.offset.lerp(look_offset, minf(1.0, delta * 8.0)) + shake_offset
 
 
 func _apply_hitstop(duration: float) -> void:
@@ -1074,15 +1151,21 @@ func _update_visuals() -> void:
 			_visual.self_modulate = COLOR_SPRINT
 		else:
 			_visual.self_modulate = COLOR_NORMAL
+		if _visual.hframes == 4:
+			if velocity.length() > 15.0 and not _is_rolling:
+				var step_idx := int(floor(_anim_time * 0.9)) % 4
+				_visual.frame = 1 if step_idx == 1 else (3 if step_idx == 3 else 0)
+			else:
+				_visual.frame = 2 if fmod(_anim_time, 9.0) > 8.6 else 0
 		if not _is_rolling:
 			_visual.rotation = 0.0
 			if velocity.length() > 15.0:
-				_visual.position.y = -absf(sin(_anim_time)) * 1.4
-				_visual.scale = Vector2(1.0, 1.0)
+				_visual.position.y = -3.0 - absf(sin(_anim_time)) * 1.4
+				_visual.scale = _squash_scale
 			else:
-				_visual.position.y = 0.0
-				var breath := sin(_anim_time) * 0.035
-				_visual.scale = Vector2(1.0 - breath * 0.5, 1.0 + breath)
+				_visual.position.y = -3.0
+				var breath := sin(_anim_time) * 0.03
+				_visual.scale = Vector2((1.0 - breath * 0.5) * _squash_scale.x, (1.0 + breath) * _squash_scale.y)
 		if absf(facing_direction.x) > 0.1:
 			_visual.flip_h = facing_direction.x < 0.0
 

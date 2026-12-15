@@ -17,8 +17,8 @@ config/icon="res://icon.svg"
 
 [display]
 
-window/size/viewport_width=320
-window/size/viewport_height=180
+window/size/viewport_width=640
+window/size/viewport_height=360
 window/size/window_width_override=1280
 window/size/window_height_override=720
 window/stretch/mode="canvas_items"
@@ -624,6 +624,7 @@ joypads/ignore_joypad_on_unfocused_application=true
 
 [physics]
 
+common/physics_interpolation=true
 3d/physics_engine="Jolt Physics"
 
 [rendering]
@@ -631,4 +632,4 @@ joypads/ignore_joypad_on_unfocused_application=true
 textures/canvas_textures/default_texture_filter=0
 rendering_device/driver.windows="d3d12"
 lights_and_shadows/multi_bounce_occlusion/enabled=true
-2d/snap/snap_2d_transforms_to_pixel=true
+2d/snap/snap_2d_transforms_to_pixel=false

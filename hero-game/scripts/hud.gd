@@ -7,9 +7,10 @@ const GameSettings = preload("res://scripts/data/game_settings.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const MinimapScript = preload("res://scripts/ui/minimap_panel.gd")
 const SettingsMenuScript = preload("res://scripts/ui/settings_menu.gd")
+const CustomCursorScript = preload("res://scripts/ui/custom_cursor.gd")
 
-const BAR_MAX_WIDTH: float = 68.0
-const BOSS_BAR_MAX_WIDTH: float = 150.0
+const BAR_MAX_WIDTH: float = 156.0
+const BOSS_BAR_MAX_WIDTH: float = 240.0
 const SKILL_ICON_PATHS: Dictionary = {
 	"circular_sweep": "res://assets/textures/icons/icon_skill_sweep.png",
 	"dash_stab": "res://assets/textures/icons/icon_skill_stab.png",
@@ -25,10 +26,6 @@ const SKILL_ICON_PATHS: Dictionary = {
 @onready var _boss_panel: PanelContainer = $BossPanel
 @onready var _biome_banner: Label = $BiomeBanner
 
-@onready var _hp_fill: ColorRect = $PartyPanel/VBox/HpBarBg/HpBarFill
-@onready var _st_fill: ColorRect = $PartyPanel/VBox/StBarBg/StBarFill
-@onready var _mp_fill: ColorRect = $PartyPanel/VBox/MpBarBg/MpBarFill
-@onready var _hero_flask_label: Label = $PartyPanel/VBox/HeroFlaskLabel
 @onready var _comp_labels: Array[Label] = [
 	$PartyPanel/VBox/Comp0Label,
 	$PartyPanel/VBox/Comp1Label,
@@ -47,11 +44,23 @@ var _quest_manager: Node = null
 var _slot_companions: Array[Node] = [null, null, null]
 var _biome_tween: Tween = null
 
-# Overhaul UI elements built cleanly at runtime
-var _skill_slots: Array[Dictionary] = [] # {panel, icon, cd_overlay, cd_label, key_label}
+# Dragon's Dogma 2 minimalist HUD nodes
+var _bars_root: Control = null
+var _hp_fill_dd: ColorRect = null
+var _hp_trail_dd: ColorRect = null
+var _st_fill_dd: ColorRect = null
+var _mp_fill_dd: ColorRect = null
+var _hp_target_w: float = BAR_MAX_WIDTH
+
+var _cross_root: Control = null
+var _skill_slots: Array[Dictionary] = []
 var _flask_slot_count: Label = null
-var _minimap_holder: PanelContainer = null
+
+var _minimap_root: Control = null
 var _minimap_ctrl: Control = null
+var _minimap_biome_lbl: Label = null
+var _minimap_rpg_lbl: Label = null
+
 var _tracker_panel: PanelContainer = null
 var _tracker_label: Label = null
 var _full_map_layer: Control = null
@@ -59,6 +68,7 @@ var _full_map_ctrl: Control = null
 var _toast_box: VBoxContainer = null
 var _crypt_vignette: ColorRect = null
 var _settings_menu: CanvasLayer = null
+var _custom_cursor: CanvasLayer = null
 
 
 func _ready() -> void:
@@ -71,22 +81,64 @@ func _ready() -> void:
 	UiTheme.apply_to_control(_boss_panel)
 	UiTheme.apply_to_control(_biome_banner)
 
+	# Hide legacy bulky panels; replace with sleek DD2 minimalist layout
+	_wave_panel.visible = false
+	_skill_panel.visible = false
 	_legend_panel.visible = false
 	_boss_panel.visible = false
 	_biome_banner.visible = false
-	_hero_flask_label.visible = false # Moved into sleek icon slot on Skill Bar
 
+	# Slim down top-left party panel (companions + AI badge only, no hero bars here)
+	for child_name in ["HpBarBg", "StBarBg", "MpBarBg", "HeroFlaskLabel"]:
+		var n := _party_panel.get_node_or_null("VBox/" + child_name)
+		if n != null:
+			n.visible = false
+	_party_panel.offset_left = 8.0
+	_party_panel.offset_top = 8.0
+	_party_panel.offset_right = 112.0
+	_party_panel.offset_bottom = 48.0
+	_party_panel.modulate = Color(1.0, 1.0, 1.0, 0.88)
+
+	# Boss bar at top-center (wide, dramatic DD2/Souls style)
+	_boss_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_boss_panel.anchor_left = 0.5
+	_boss_panel.anchor_right = 0.5
+	_boss_panel.offset_left = -128.0
+	_boss_panel.offset_right = 128.0
+	_boss_panel.offset_top = 10.0
+	_boss_panel.offset_bottom = 36.0
+	var bbg := _boss_panel.get_node_or_null("VBox/BossBarBg") as ColorRect
+	if bbg != null:
+		bbg.custom_minimum_size = Vector2(BOSS_BAR_MAX_WIDTH, 6)
+	_boss_hp_fill.size = Vector2(BOSS_BAR_MAX_WIDTH, 6)
+	_boss_name_label.add_theme_font_size_override("font_size", 7)
+
+	# Biome banner
+	_biome_banner.offset_left = -140.0
+	_biome_banner.offset_right = 140.0
+	_biome_banner.offset_top = 46.0
+	_biome_banner.offset_bottom = 64.0
+	_biome_banner.add_theme_font_size_override("font_size", 10)
+
+	# Hint pill (hidden by default for minimalist look, toggleable in Settings)
 	var hint_lbl := _hint_panel.get_node_or_null("HintLabel") as Label
 	if hint_lbl != null:
-		hint_lbl.text = "[TAB]RPG [M]MAP [ESC]SET [H]KEYS"
-	_hint_panel.offset_right = 152.0
+		hint_lbl.text = "[TAB]RPG  [M]MAP  [ESC]SETTINGS  [H]KEYS"
+	_hint_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_hint_panel.offset_left = 8.0
+	_hint_panel.offset_top = 54.0
+	_hint_panel.offset_right = 210.0
+	_hint_panel.offset_bottom = 68.0
 
 	_build_crypt_vignette()
-	_build_icon_skill_bar()
-	_build_minimap_and_tracker()
+	_build_dd2_bottom_center_bars()
+	_build_dd2_cross_skill_cluster()
+	_build_dd2_circular_minimap()
+	_build_top_right_tracker()
 	_build_full_map_overlay()
 	_build_toast_feed()
 	_build_settings_menu()
+	_build_custom_cursor()
 	_apply_settings()
 
 	call_deferred("_bind_scene_nodes")
@@ -101,29 +153,116 @@ func _build_crypt_vignette() -> void:
 	move_child(_crypt_vignette, 0)
 
 
-func _build_icon_skill_bar() -> void:
-	var hbox := _skill_panel.get_node_or_null("HBox") as HBoxContainer
-	if hbox == null:
-		return
-	for ch in hbox.get_children():
-		ch.queue_free()
-	hbox.add_theme_constant_override("separation", 3)
+func _build_dd2_bottom_center_bars() -> void:
+	_bars_root = Control.new()
+	_bars_root.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_bars_root.anchor_left = 0.5
+	_bars_root.anchor_right = 0.5
+	_bars_root.anchor_top = 1.0
+	_bars_root.anchor_bottom = 1.0
+	_bars_root.offset_left = -84.0
+	_bars_root.offset_right = 84.0
+	_bars_root.offset_top = -34.0
+	_bars_root.offset_bottom = -8.0
+	_bars_root.pivot_offset = Vector2(84.0, 26.0)
+	_bars_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_bars_root)
 
-	_skill_panel.offset_left = -104.0
-	_skill_panel.offset_top = -24.0
-	_skill_panel.offset_right = -4.0
-	_skill_panel.offset_bottom = -4.0
+	var frame := PanelContainer.new()
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.06, 0.08, 0.72)
+	sb.border_color = Color(0.58, 0.48, 0.30, 0.82)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(2)
+	sb.set_content_margin_all(4)
+	frame.add_theme_stylebox_override("panel", sb)
+	_bars_root.add_child(frame)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 2)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(vbox)
+
+	# HP bar with smooth golden damage trail
+	var hp_bg := ColorRect.new()
+	hp_bg.custom_minimum_size = Vector2(BAR_MAX_WIDTH, 5)
+	hp_bg.color = Color(0.14, 0.05, 0.06, 0.95)
+	hp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(hp_bg)
+
+	_hp_trail_dd = ColorRect.new()
+	_hp_trail_dd.size = Vector2(BAR_MAX_WIDTH, 5)
+	_hp_trail_dd.color = Color(0.95, 0.78, 0.34, 0.92)
+	_hp_trail_dd.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_bg.add_child(_hp_trail_dd)
+
+	_hp_fill_dd = ColorRect.new()
+	_hp_fill_dd.size = Vector2(BAR_MAX_WIDTH, 5)
+	_hp_fill_dd.color = Color(0.84, 0.22, 0.24, 1.0)
+	_hp_fill_dd.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_bg.add_child(_hp_fill_dd)
+
+	# Stamina bar
+	var st_bg := ColorRect.new()
+	st_bg.custom_minimum_size = Vector2(BAR_MAX_WIDTH, 3)
+	st_bg.color = Color(0.14, 0.12, 0.06, 0.95)
+	st_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(st_bg)
+
+	_st_fill_dd = ColorRect.new()
+	_st_fill_dd.size = Vector2(BAR_MAX_WIDTH, 3)
+	_st_fill_dd.color = Color(0.92, 0.76, 0.24, 1.0)
+	_st_fill_dd.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	st_bg.add_child(_st_fill_dd)
+
+	# Mana bar
+	var mp_bg := ColorRect.new()
+	mp_bg.custom_minimum_size = Vector2(BAR_MAX_WIDTH, 3)
+	mp_bg.color = Color(0.06, 0.10, 0.18, 0.95)
+	mp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(mp_bg)
+
+	_mp_fill_dd = ColorRect.new()
+	_mp_fill_dd.size = Vector2(BAR_MAX_WIDTH, 3)
+	_mp_fill_dd.color = Color(0.28, 0.64, 0.98, 1.0)
+	_mp_fill_dd.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mp_bg.add_child(_mp_fill_dd)
+
+
+func _build_dd2_cross_skill_cluster() -> void:
+	# Bottom-Right DD2 Cross / Diamond 4-skill cluster + Flask [R] tucked beside it
+	_cross_root = Control.new()
+	_cross_root.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_cross_root.offset_left = -104.0
+	_cross_root.offset_top = -78.0
+	_cross_root.offset_right = -10.0
+	_cross_root.offset_bottom = -8.0
+	_cross_root.pivot_offset = Vector2(94.0, 70.0)
+	_cross_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_cross_root)
+
+	# Cross positions: 0=Left(1), 1=Right(2), 2=Top(3), 3=Bottom(4)
+	var cross_offsets: Array[Vector2] = [
+		Vector2(28, 25), # 1 (Left)
+		Vector2(70, 25), # 2 (Right)
+		Vector2(49, 4),  # 3 (Top)
+		Vector2(49, 46), # 4 (Bottom)
+	]
 
 	_skill_slots.clear()
 	for i in range(4):
 		var slot := PanelContainer.new()
-		slot.custom_minimum_size = Vector2(16, 16)
+		slot.position = cross_offsets[i]
+		slot.custom_minimum_size = Vector2(20, 20)
+		slot.size = Vector2(20, 20)
 		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot.add_theme_stylebox_override("panel", UiTheme.get_slot_box_style())
-		hbox.add_child(slot)
+		_cross_root.add_child(slot)
 
 		var inner := Control.new()
-		inner.custom_minimum_size = Vector2(12, 12)
+		inner.custom_minimum_size = Vector2(16, 16)
 		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot.add_child(inner)
 
@@ -138,23 +277,23 @@ func _build_icon_skill_bar() -> void:
 		cd_rect.color = Color(0.03, 0.04, 0.06, 0.78)
 		cd_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cd_rect.visible = false
-		cd_rect.size = Vector2(12, 12)
+		cd_rect.size = Vector2(16, 16)
 		inner.add_child(cd_rect)
 
 		var cd_lbl := Label.new()
 		cd_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 		cd_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cd_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		cd_lbl.add_theme_font_size_override("font_size", 5)
+		cd_lbl.add_theme_font_size_override("font_size", 6)
 		cd_lbl.add_theme_color_override("font_color", Color(1.0, 0.96, 0.78, 1.0))
 		cd_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		cd_lbl.visible = false
 		inner.add_child(cd_lbl)
 
 		var key_lbl := Label.new()
-		key_lbl.position = Vector2(0, -1)
+		key_lbl.position = Vector2(1, -1)
 		key_lbl.text = str(i + 1)
-		key_lbl.add_theme_font_size_override("font_size", 4)
+		key_lbl.add_theme_font_size_override("font_size", 5)
 		key_lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.52, 0.95))
 		key_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inner.add_child(key_lbl)
@@ -166,15 +305,17 @@ func _build_icon_skill_bar() -> void:
 			"cd_lbl": cd_lbl,
 		})
 
-	# 5th slot: Healing Flask [R]
+	# Sleek Flask [R] slot nestled to the lower-left of the cross
 	var f_slot := PanelContainer.new()
-	f_slot.custom_minimum_size = Vector2(16, 16)
+	f_slot.position = Vector2(2, 46)
+	f_slot.custom_minimum_size = Vector2(20, 20)
+	f_slot.size = Vector2(20, 20)
 	f_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	f_slot.add_theme_stylebox_override("panel", UiTheme.get_slot_box_style())
-	hbox.add_child(f_slot)
+	_cross_root.add_child(f_slot)
 
 	var f_inner := Control.new()
-	f_inner.custom_minimum_size = Vector2(12, 12)
+	f_inner.custom_minimum_size = Vector2(16, 16)
 	f_inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	f_slot.add_child(f_inner)
 
@@ -187,42 +328,79 @@ func _build_icon_skill_bar() -> void:
 	f_inner.add_child(f_icon)
 
 	var f_key := Label.new()
-	f_key.position = Vector2(0, -1)
+	f_key.position = Vector2(1, -1)
 	f_key.text = "R"
-	f_key.add_theme_font_size_override("font_size", 4)
+	f_key.add_theme_font_size_override("font_size", 5)
 	f_key.add_theme_color_override("font_color", Color(0.5, 1.0, 0.68, 0.95))
 	f_key.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	f_inner.add_child(f_key)
 
 	_flask_slot_count = Label.new()
-	_flask_slot_count.position = Vector2(6, 5)
+	_flask_slot_count.position = Vector2(9, 8)
 	_flask_slot_count.text = "3"
-	_flask_slot_count.add_theme_font_size_override("font_size", 5)
+	_flask_slot_count.add_theme_font_size_override("font_size", 6)
 	_flask_slot_count.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 1.0))
 	_flask_slot_count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	f_inner.add_child(_flask_slot_count)
 
 
-func _build_minimap_and_tracker() -> void:
-	_minimap_holder = PanelContainer.new()
-	_minimap_holder.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_minimap_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UiTheme.apply_to_control(_minimap_holder)
-	add_child(_minimap_holder)
+func _build_dd2_circular_minimap() -> void:
+	# Bottom-Left Circular Minimap + tiny biome/level caption underneath
+	_minimap_root = Control.new()
+	_minimap_root.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_minimap_root.offset_left = 10.0
+	_minimap_root.offset_right = 98.0
+	_minimap_root.offset_top = -104.0
+	_minimap_root.offset_bottom = -6.0
+	_minimap_root.pivot_offset = Vector2(0.0, 98.0)
+	_minimap_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_minimap_root)
 
 	_minimap_ctrl = Control.new()
 	_minimap_ctrl.set_script(MinimapScript)
 	_minimap_ctrl.full_map_mode = false
-	_minimap_holder.add_child(_minimap_ctrl)
+	_minimap_ctrl.position = Vector2(4, 2)
+	_minimap_ctrl.size = Vector2(74, 74)
+	_minimap_ctrl.custom_minimum_size = Vector2(74, 74)
+	_minimap_root.add_child(_minimap_ctrl)
 
+	_minimap_biome_lbl = Label.new()
+	_minimap_biome_lbl.position = Vector2(0, 78)
+	_minimap_biome_lbl.size = Vector2(86, 9)
+	_minimap_biome_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_minimap_biome_lbl.text = "VERDANT CROSSING"
+	_minimap_biome_lbl.add_theme_font_size_override("font_size", 5)
+	_minimap_biome_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.62, 0.92))
+	_minimap_biome_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiTheme.apply_to_control(_minimap_biome_lbl)
+	_minimap_root.add_child(_minimap_biome_lbl)
+
+	_minimap_rpg_lbl = Label.new()
+	_minimap_rpg_lbl.position = Vector2(0, 87)
+	_minimap_rpg_lbl.size = Vector2(86, 9)
+	_minimap_rpg_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_minimap_rpg_lbl.text = "LV1 | 50G"
+	_minimap_rpg_lbl.add_theme_font_size_override("font_size", 5)
+	_minimap_rpg_lbl.add_theme_color_override("font_color", Color(0.75, 0.95, 0.82, 0.92))
+	_minimap_rpg_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiTheme.apply_to_control(_minimap_rpg_lbl)
+	_minimap_root.add_child(_minimap_rpg_lbl)
+
+
+func _build_top_right_tracker() -> void:
 	_tracker_panel = PanelContainer.new()
 	_tracker_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_tracker_panel.offset_left = -148.0
+	_tracker_panel.offset_right = -8.0
+	_tracker_panel.offset_top = 8.0
+	_tracker_panel.offset_bottom = 24.0
+	_tracker_panel.pivot_offset = Vector2(140.0, 0.0)
 	_tracker_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_to_control(_tracker_panel)
 	add_child(_tracker_panel)
 
 	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 3)
+	hbox.add_theme_constant_override("separation", 4)
 	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tracker_panel.add_child(hbox)
 
@@ -235,7 +413,7 @@ func _build_minimap_and_tracker() -> void:
 	hbox.add_child(q_icon)
 
 	_tracker_label = Label.new()
-	_tracker_label.text = "BOARD: CONTRACTS"
+	_tracker_label.text = "QUEST BOARD [E]"
 	_tracker_label.add_theme_font_size_override("font_size", 5)
 	_tracker_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.56, 1.0))
 	_tracker_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -256,15 +434,15 @@ func _build_full_map_overlay() -> void:
 
 	var frame := PanelContainer.new()
 	frame.set_anchors_preset(Control.PRESET_CENTER)
-	frame.offset_left = -126.0
-	frame.offset_top = -78.0
-	frame.offset_right = 126.0
-	frame.offset_bottom = 78.0
+	frame.offset_left = -220.0
+	frame.offset_top = -140.0
+	frame.offset_right = 220.0
+	frame.offset_bottom = 140.0
 	UiTheme.apply_to_control(frame)
 	_full_map_layer.add_child(frame)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 2)
+	vbox.add_theme_constant_override("separation", 3)
 	frame.add_child(vbox)
 
 	var top_row := HBoxContainer.new()
@@ -289,26 +467,25 @@ func _build_full_map_overlay() -> void:
 	_full_map_ctrl = Control.new()
 	_full_map_ctrl.set_script(MinimapScript)
 	_full_map_ctrl.full_map_mode = true
-	_full_map_ctrl.custom_minimum_size = Vector2(240, 120)
+	_full_map_ctrl.custom_minimum_size = Vector2(420, 230)
 	_full_map_ctrl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(_full_map_ctrl)
 
 	var legend := Label.new()
-	legend.text = "WHITE:HERO  CYAN:PARTY  ORANGE:FIRE  GOLD:QUEST  RED:BOSS"
+	legend.text = "WHITE:HERO   CYAN:PARTY   ORANGE:FIRE   GOLD:QUEST   RED:BOSS"
 	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	legend.add_theme_font_size_override("font_size", 4)
+	legend.add_theme_font_size_override("font_size", 5)
 	legend.add_theme_color_override("font_color", Color(0.84, 0.82, 0.74, 0.95))
 	vbox.add_child(legend)
 
 
 func _build_toast_feed() -> void:
 	_toast_box = VBoxContainer.new()
-	_toast_box.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	_toast_box.offset_left = 4.0
-	_toast_box.offset_top = -76.0
-	_toast_box.offset_right = 148.0
-	_toast_box.offset_bottom = -22.0
-	_toast_box.alignment = BoxContainer.ALIGNMENT_END
+	_toast_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_toast_box.offset_left = -190.0
+	_toast_box.offset_top = 30.0
+	_toast_box.offset_right = -8.0
+	_toast_box.offset_bottom = 120.0
 	_toast_box.add_theme_constant_override("separation", 2)
 	_toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_toast_box)
@@ -321,23 +498,37 @@ func _build_settings_menu() -> void:
 	_settings_menu.settings_changed.connect(_apply_settings)
 
 
+func _build_custom_cursor() -> void:
+	_custom_cursor = CanvasLayer.new()
+	_custom_cursor.set_script(CustomCursorScript)
+	add_child(_custom_cursor)
+
+
 func _apply_settings() -> void:
 	_hint_panel.visible = GameSettings.show_hints
-	var sz := Vector2(56, 42)
-	if GameSettings.minimap_size == 0:
-		sz = Vector2(44, 34)
-	elif GameSettings.minimap_size == 2:
-		sz = Vector2(72, 54)
-	_minimap_ctrl.custom_minimum_size = sz
-	_minimap_holder.offset_left = -(sz.x + 12.0)
-	_minimap_holder.offset_right = -4.0
-	_minimap_holder.offset_top = 26.0
-	_minimap_holder.offset_bottom = 26.0 + sz.y + 8.0
+	var s := clampf(GameSettings.ui_scale, GameSettings.UI_SCALE_MIN, GameSettings.UI_SCALE_MAX)
+	var sv := Vector2(s, s)
 
-	_tracker_panel.offset_left = -96.0
-	_tracker_panel.offset_right = -4.0
-	_tracker_panel.offset_top = _minimap_holder.offset_bottom + 2.0
-	_tracker_panel.offset_bottom = _tracker_panel.offset_top + 14.0
+	_party_panel.pivot_offset = Vector2.ZERO
+	_party_panel.scale = sv
+	_bars_root.scale = sv
+	_cross_root.scale = sv
+	_tracker_panel.scale = sv
+
+	var map_dim := 74.0
+	if GameSettings.minimap_size == 0:
+		map_dim = 58.0
+	elif GameSettings.minimap_size == 2:
+		map_dim = 92.0
+	_minimap_ctrl.size = Vector2(map_dim, map_dim)
+	_minimap_ctrl.custom_minimum_size = Vector2(map_dim, map_dim)
+	_minimap_biome_lbl.position = Vector2(0, map_dim + 4.0)
+	_minimap_biome_lbl.size.x = map_dim + 8.0
+	_minimap_rpg_lbl.position = Vector2(0, map_dim + 13.0)
+	_minimap_rpg_lbl.size.x = map_dim + 8.0
+	_minimap_root.offset_top = -(map_dim + 28.0)
+	_minimap_root.pivot_offset = Vector2(0.0, map_dim + 22.0)
+	_minimap_root.scale = sv
 
 	if _hero != null and is_instance_valid(_hero) and _hero.has_method("apply_camera_settings"):
 		_hero.apply_camera_settings()
@@ -391,8 +582,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		SfxPlayer.play(self, "click", 0.03)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_refresh_skill_bar()
+	if _hp_trail_dd != null:
+		if _hp_trail_dd.size.x > _hp_target_w:
+			_hp_trail_dd.size.x = lerpf(_hp_trail_dd.size.x, _hp_target_w, minf(1.0, delta * 5.0))
+		else:
+			_hp_trail_dd.size.x = _hp_target_w
 
 
 func show_toast(msg: String, color: Color = Color(1.0, 0.94, 0.62, 1.0)) -> void:
@@ -419,6 +615,8 @@ func show_toast(msg: String, color: Color = Color(1.0, 0.94, 0.62, 1.0)) -> void
 
 func show_biome_banner(region_name: String) -> void:
 	_wave_label.text = region_name.to_upper()
+	if _minimap_biome_lbl != null:
+		_minimap_biome_lbl.text = region_name.to_upper()
 	_biome_banner.text = region_name.to_upper()
 	_biome_banner.visible = true
 	_biome_banner.modulate.a = 1.0
@@ -544,8 +742,8 @@ func _refresh_skill_bar() -> void:
 		if cd > 0.05:
 			cd_rect.visible = true
 			var ratio := clampf(cd / max_cd, 0.0, 1.0)
-			cd_rect.size = Vector2(12.0, 12.0 * ratio)
-			cd_rect.position = Vector2(0.0, 12.0 * (1.0 - ratio))
+			cd_rect.size = Vector2(16.0, 16.0 * ratio)
+			cd_rect.position = Vector2(0.0, 16.0 * (1.0 - ratio))
 			cd_lbl.visible = true
 			cd_lbl.text = "%.0f" % ceilf(cd)
 			icon.modulate = Color(0.55, 0.55, 0.6, 1.0)
@@ -615,18 +813,19 @@ func _refresh_companion_row(slot_idx: int) -> void:
 
 
 func _on_hero_hp_changed(current_hp: int, max_hp: int) -> void:
-	if max_hp > 0:
-		_hp_fill.size.x = BAR_MAX_WIDTH * clampf(float(current_hp) / float(max_hp), 0.0, 1.0)
+	if max_hp > 0 and _hp_fill_dd != null:
+		_hp_target_w = BAR_MAX_WIDTH * clampf(float(current_hp) / float(max_hp), 0.0, 1.0)
+		_hp_fill_dd.size.x = _hp_target_w
 
 
 func _on_hero_stamina_changed(current_stamina: float, max_stamina: float) -> void:
-	if max_stamina > 0.0:
-		_st_fill.size.x = BAR_MAX_WIDTH * clampf(current_stamina / max_stamina, 0.0, 1.0)
+	if max_stamina > 0.0 and _st_fill_dd != null:
+		_st_fill_dd.size.x = BAR_MAX_WIDTH * clampf(current_stamina / max_stamina, 0.0, 1.0)
 
 
 func _on_hero_mana_changed(current_mana: float, max_mana: float) -> void:
-	if max_mana > 0.0:
-		_mp_fill.size.x = BAR_MAX_WIDTH * clampf(current_mana / max_mana, 0.0, 1.0)
+	if max_mana > 0.0 and _mp_fill_dd != null:
+		_mp_fill_dd.size.x = BAR_MAX_WIDTH * clampf(current_mana / max_mana, 0.0, 1.0)
 
 
 func _on_hero_flasks_changed(current_flasks: int, _max_flasks: int) -> void:
@@ -659,4 +858,7 @@ func _on_progression_changed() -> void:
 		return
 	var pts: int = int(_prog_manager.stat_points) + int(_prog_manager.skill_points)
 	var badge := " +%d" % pts if pts > 0 else ""
-	_rpg_label.text = "LV%d%s | %dG" % [_prog_manager.level, badge, _prog_manager.gold]
+	var txt := "LV%d%s | %dG" % [_prog_manager.level, badge, _prog_manager.gold]
+	_rpg_label.text = txt
+	if _minimap_rpg_lbl != null:
+		_minimap_rpg_lbl.text = txt

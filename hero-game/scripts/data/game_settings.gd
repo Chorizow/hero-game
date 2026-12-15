@@ -1,21 +1,31 @@
 extends RefCounted
 
-static var camera_zoom: float = 1.0
+static var camera_zoom: float = 1.60
+static var ui_scale: float = 1.00
 static var scroll_wheel_zoom: bool = true
 static var camera_look_ahead: bool = true
 static var screen_shake_scale: float = 1.0
 static var master_volume: float = 0.7
 static var minimap_size: int = 1 # 0=Small, 1=Medium, 2=Large
-static var show_hints: bool = true
+static var show_hints: bool = false
 
-const ZOOM_MIN: float = 0.70
-const ZOOM_MAX: float = 1.60
+const ZOOM_MIN: float = 1.00
+const ZOOM_MAX: float = 2.40
 const ZOOM_STEP: float = 0.10
+
+const UI_SCALE_MIN: float = 0.75
+const UI_SCALE_MAX: float = 1.30
+const UI_SCALE_STEP: float = 0.10
 
 
 static func adjust_zoom(delta_val: float) -> float:
 	camera_zoom = snappedf(clampf(camera_zoom + delta_val, ZOOM_MIN, ZOOM_MAX), 0.05)
 	return camera_zoom
+
+
+static func adjust_ui_scale(delta_val: float) -> float:
+	ui_scale = snappedf(clampf(ui_scale + delta_val, UI_SCALE_MIN, UI_SCALE_MAX), 0.05)
+	return ui_scale
 
 
 static func adjust_volume(delta_val: float) -> float:

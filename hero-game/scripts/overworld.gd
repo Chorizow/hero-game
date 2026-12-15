@@ -8,6 +8,7 @@ const ArcherScene = preload("res://scenes/entities/enemy_archer.tscn")
 const ChargerScene = preload("res://scenes/entities/enemy_charger.tscn")
 const BossScene = preload("res://scenes/entities/boss_enemy.tscn")
 const ChestScene = preload("res://scenes/world/loot_chest.tscn")
+const DestructibleScript = preload("res://scripts/world/destructible_prop.gd")
 
 var _current_biome: String = ""
 var _ambient: Node2D = null
@@ -89,6 +90,7 @@ func _get_biome_at(pos: Vector2) -> String:
 
 func _populate_world() -> void:
 	_populate_scenery()
+	_spawn_destructibles()
 
 	# --- VERDANT CROSSING (Starter Biome) ---
 	_spawn_enemy(MarauderScene, Vector2(-130, 175), "raider", 35, 20, 0.6, 0.15)
@@ -250,3 +252,25 @@ func _spawn_chest(pos: Vector2, gold_val: int, ore_val: int, ember_val: int, wea
 	chest.ember_reward = ember_val
 	chest.weapon_reward_id = weapon_id
 	add_child(chest)
+
+
+func _spawn_destructibles() -> void:
+	var spots := [
+		[Vector2(-88, 34), "crate", 4],
+		[Vector2(-74, 40), "barrel", 3],
+		[Vector2(86, 36), "barrel", 4],
+		[Vector2(98, 28), "crate", 5],
+		[Vector2(180, -28), "crate", 4],
+		[Vector2(290, 24), "barrel", 5],
+		[Vector2(-468, -222), "crate", 6],
+		[Vector2(-556, -222), "barrel", 6],
+		[Vector2(-650, -310), "crate", 7],
+		[Vector2(-385, -310), "barrel", 7],
+	]
+	for s in spots:
+		var prop := StaticBody2D.new()
+		prop.set_script(DestructibleScript)
+		prop.prop_kind = s[1]
+		prop.gold_drop = s[2]
+		prop.global_position = s[0]
+		add_child(prop)

@@ -78,6 +78,7 @@ var _attack_direction: Vector2 = Vector2.RIGHT
 var _dodge_direction: Vector2 = Vector2.RIGHT
 var _knockback_velocity: Vector2 = Vector2.ZERO
 var _hit_flash_timer: float = 0.0
+var _anim_time: float = 0.0
 
 @onready var _visual: Sprite2D = $Visual
 @onready var _facing_indicator: ColorRect = $FacingIndicator
@@ -135,7 +136,16 @@ func apply_vocation(p_vocation: String) -> void:
 		_slash_visual.color = _slash_color
 	if _visual != null:
 		_visual.texture = null
-		TextureLoader.ensure_texture(_visual, cfg["texture"])
+		var sheet_path := String(cfg["texture"]).replace(".png", "_sheet.png")
+		var sheet_tex := TextureLoader.load_tex(sheet_path)
+		if sheet_tex != null:
+			_visual.texture = sheet_tex
+			_visual.hframes = 4
+			_visual.frame = 0
+		else:
+			_visual.hframes = 1
+			TextureLoader.ensure_texture(_visual, cfg["texture"])
+		_visual.position = Vector2(0, -3)
 	if _health != null:
 		_health.max_hp = cfg["max_hp"]
 		_health.reset_health()
@@ -271,6 +281,7 @@ func _physics_process(delta: float) -> void:
 					_enter_state(State.FOLLOW)
 
 	move_and_slide()
+	_anim_time += delta * (10.0 if velocity.length() > 14.0 else 2.5)
 	_update_visuals()
 
 
@@ -452,6 +463,16 @@ func _update_visuals() -> void:
 			_visual.self_modulate = COLOR_HELP
 		else:
 			_visual.self_modulate = COLOR_NORMAL
+		if _visual.hframes == 4:
+			if state == State.DOWN:
+				_visual.frame = 0
+			elif velocity.length() > 14.0:
+				var step_idx := int(floor(_anim_time * 0.9)) % 4
+				_visual.frame = 1 if step_idx == 1 else (3 if step_idx == 3 else 0)
+			else:
+				_visual.frame = 2 if fmod(_anim_time, 9.0) > 8.6 else 0
+		if state != State.DOWN:
+			_visual.position.y = -3.0 - (absf(sin(_anim_time)) * 1.1 if velocity.length() > 14.0 else 0.0)
 		if absf(dir.x) > 0.1:
 			_visual.flip_h = dir.x < 0.0
 	if _facing_indicator != null:

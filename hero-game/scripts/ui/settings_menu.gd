@@ -8,6 +8,7 @@ signal settings_changed
 
 var _panel: PanelContainer = null
 var _zoom_label: Label = null
+var _ui_scale_label: Label = null
 var _scroll_btn: Button = null
 var _look_btn: Button = null
 var _shake_btn: Button = null
@@ -32,15 +33,15 @@ func _build_ui() -> void:
 
 	_panel = PanelContainer.new()
 	_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_panel.offset_left = -92.0
-	_panel.offset_top = -68.0
-	_panel.offset_right = 92.0
-	_panel.offset_bottom = 68.0
+	_panel.offset_left = -124.0
+	_panel.offset_top = -98.0
+	_panel.offset_right = 124.0
+	_panel.offset_bottom = 98.0
 	UiTheme.apply_to_control(_panel)
 	add_child(_panel)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 3)
+	vbox.add_theme_constant_override("separation", 4)
 	_panel.add_child(vbox)
 
 	# Header
@@ -67,7 +68,7 @@ func _build_ui() -> void:
 
 	# Row 1: Camera Zoom
 	var zoom_row := HBoxContainer.new()
-	zoom_row.add_theme_constant_override("separation", 3)
+	zoom_row.add_theme_constant_override("separation", 4)
 	vbox.add_child(zoom_row)
 	var zl := Label.new()
 	zl.text = "CAMERA ZOOM"
@@ -83,7 +84,7 @@ func _build_ui() -> void:
 	)
 	zoom_row.add_child(z_minus)
 	_zoom_label = Label.new()
-	_zoom_label.custom_minimum_size = Vector2(28, 0)
+	_zoom_label.custom_minimum_size = Vector2(36, 0)
 	_zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	zoom_row.add_child(_zoom_label)
 	var z_plus := Button.new()
@@ -96,9 +97,40 @@ func _build_ui() -> void:
 	)
 	zoom_row.add_child(z_plus)
 
-	# Row 2: Master Volume
+	# Row 2: UI Scale
+	var ui_row := HBoxContainer.new()
+	ui_row.add_theme_constant_override("separation", 4)
+	vbox.add_child(ui_row)
+	var ul := Label.new()
+	ul.text = "HUD UI SCALE"
+	ul.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui_row.add_child(ul)
+	var u_minus := Button.new()
+	u_minus.text = "-"
+	u_minus.pressed.connect(func() -> void:
+		GameSettings.adjust_ui_scale(-GameSettings.UI_SCALE_STEP)
+		SfxPlayer.play(self, "click", 0.02)
+		_refresh()
+		settings_changed.emit()
+	)
+	ui_row.add_child(u_minus)
+	_ui_scale_label = Label.new()
+	_ui_scale_label.custom_minimum_size = Vector2(36, 0)
+	_ui_scale_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ui_row.add_child(_ui_scale_label)
+	var u_plus := Button.new()
+	u_plus.text = "+"
+	u_plus.pressed.connect(func() -> void:
+		GameSettings.adjust_ui_scale(GameSettings.UI_SCALE_STEP)
+		SfxPlayer.play(self, "click", 0.02)
+		_refresh()
+		settings_changed.emit()
+	)
+	ui_row.add_child(u_plus)
+
+	# Row 3: Master Volume
 	var vol_row := HBoxContainer.new()
-	vol_row.add_theme_constant_override("separation", 3)
+	vol_row.add_theme_constant_override("separation", 4)
 	vbox.add_child(vol_row)
 	var vl := Label.new()
 	vl.text = "SFX VOLUME"
@@ -114,7 +146,7 @@ func _build_ui() -> void:
 	)
 	vol_row.add_child(v_minus)
 	_vol_label = Label.new()
-	_vol_label.custom_minimum_size = Vector2(28, 0)
+	_vol_label.custom_minimum_size = Vector2(36, 0)
 	_vol_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vol_row.add_child(_vol_label)
 	var v_plus := Button.new()
@@ -194,6 +226,7 @@ func close_menu() -> void:
 
 func _refresh() -> void:
 	_zoom_label.text = "%.2fx" % GameSettings.camera_zoom
+	_ui_scale_label.text = "%d%%" % int(roundf(GameSettings.ui_scale * 100.0))
 	_vol_label.text = "%d%%" % int(roundf(GameSettings.master_volume * 100.0))
 	_scroll_btn.text = "SCROLL ZOOM: %s" % ("ON" if GameSettings.scroll_wheel_zoom else "OFF")
 	_look_btn.text = "LOOK-AHEAD: %s" % ("ON" if GameSettings.camera_look_ahead else "OFF")
