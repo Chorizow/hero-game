@@ -2,6 +2,7 @@ extends Node2D
 
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
+const RadialGlowScript = preload("res://scripts/vfx/radial_glow.gd")
 
 var _time: float = 0.0
 var _sway_items: Array[Dictionary] = [] # {sprite, phase, amp, speed}
@@ -59,13 +60,11 @@ func spawn_static_prop(parent_y_sort: Node2D, pos: Vector2, tex_path: String, sh
 
 func spawn_brazier(parent_y_sort: Node2D, pos: Vector2, phase: float) -> void:
 	var holder := spawn_static_prop(parent_y_sort, pos, "res://assets/textures/brazier.png", 5.5, -5.0, 5.0)
-	var glow := ColorRect.new()
-	glow.offset_left = -16.0
-	glow.offset_top = -18.0
-	glow.offset_right = 16.0
-	glow.offset_bottom = 12.0
-	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	glow.color = Color(1.0, 0.56, 0.18, 0.18)
+	var glow := Node2D.new()
+	glow.set_script(RadialGlowScript)
+	glow.base_radius = 22.0
+	glow.glow_color = Color(1.0, 0.54, 0.18, 1.0)
+	glow.position = Vector2(0.0, -5.0)
 	glow.z_index = -1
 	holder.add_child(glow)
 	var sp := holder.get_child(1) as Sprite2D
@@ -134,12 +133,12 @@ func _process(delta: float) -> void:
 	for b in _braziers:
 		var pulse := 0.5 + 0.5 * sin(_time * 8.5 + float(b["phase"]))
 		var sp: Sprite2D = b["sprite"]
-		var glow: ColorRect = b["glow"]
+		var glow: Node2D = b["glow"]
 		if sp != null and is_instance_valid(sp):
 			sp.scale = Vector2(lerpf(0.96, 1.04, pulse), lerpf(0.96, 1.06, pulse))
 			sp.skew = sin(_time * 5.2 + float(b["phase"])) * 0.06
-		if glow != null and is_instance_valid(glow):
-			glow.color.a = lerpf(0.12, 0.24, pulse)
+		if glow != null and is_instance_valid(glow) and glow.has_method("set_pulse"):
+			glow.set_pulse(lerpf(0.14, 0.26, pulse))
 
 	for i in range(_particles.size()):
 		var p: Dictionary = _particles[i]
@@ -167,8 +166,9 @@ func _draw() -> void:
 		var col: Color = p["col"]
 		col.a *= fade
 		var pos: Vector2 = p["pos"]
-		var sz: float = p["size"]
-		draw_rect(Rect2(pos - Vector2(sz * 0.5, sz * 0.5), Vector2(sz, sz)), col)
+		var sz: float = float(p["size"]) * 0.72
+		draw_circle(pos, sz * 1.45, Color(col.r, col.g, col.b, col.a * 0.35))
+		draw_circle(pos, sz, col)
 
 	for w in _wind_streaks:
 		var wp: Vector2 = w["pos"]

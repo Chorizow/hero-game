@@ -84,6 +84,14 @@ var _hit_flash_timer: float = 0.0
 var _anim_time: float = 0.0
 
 var _name_label: Label = null
+var _chatter_panel: PanelContainer = null
+var _chatter_lbl: Label = null
+var _chatter_timer: float = 0.0
+var _chatter_cooldown: float = 5.0
+var _explore_target: Vector2 = Vector2.ZERO
+var _has_explore_target: bool = false
+var _explore_pause_timer: float = 0.0
+var _explore_retarget_timer: float = 0.0
 
 @onready var _visual: Sprite2D = $Visual
 @onready var _facing_indicator: ColorRect = $FacingIndicator
@@ -138,6 +146,31 @@ func _setup_overhead_ui() -> void:
 	_name_label.z_index = 20
 	UiTheme.apply_to_control(_name_label)
 	add_child(_name_label)
+
+	_chatter_panel = PanelContainer.new()
+	_chatter_panel.position = Vector2(-58.0, -52.0)
+	_chatter_panel.custom_minimum_size = Vector2(116.0, 14.0)
+	_chatter_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chatter_panel.z_index = 28
+	_chatter_panel.visible = false
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.10, 0.14, 0.88)
+	sb.border_color = Color(0.86, 0.78, 0.56, 0.90)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(3)
+	sb.content_margin_left = 4
+	sb.content_margin_right = 4
+	sb.content_margin_top = 2
+	sb.content_margin_bottom = 2
+	_chatter_panel.add_theme_stylebox_override("panel", sb)
+	_chatter_lbl = Label.new()
+	_chatter_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_chatter_lbl.add_theme_font_size_override("font_size", 5)
+	_chatter_lbl.add_theme_color_override("font_color", Color(0.98, 0.95, 0.86, 1.0))
+	_chatter_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiTheme.apply_to_control(_chatter_lbl)
+	_chatter_panel.add_child(_chatter_lbl)
+	add_child(_chatter_panel)
 
 
 func configure(p_slot: int, p_name: String, p_vocation: String, p_permanent: bool) -> void:
@@ -239,6 +272,12 @@ func _physics_process(delta: float) -> void:
 		_dodge_cooldown_timer = maxf(0.0, _dodge_cooldown_timer - delta)
 	if _heal_cooldown_timer > 0.0:
 		_heal_cooldown_timer = maxf(0.0, _heal_cooldown_timer - delta)
+	if _chatter_cooldown > 0.0:
+		_chatter_cooldown = maxf(0.0, _chatter_cooldown - delta)
+	if _chatter_timer > 0.0:
+		_chatter_timer -= delta
+		if _chatter_timer <= 0.0 and _chatter_panel != null:
+			_chatter_panel.visible = false
 
 	_knockback_velocity = _knockback_velocity.move_toward(Vector2.ZERO, knockback_decay * delta)
 
@@ -269,16 +308,12 @@ func _physics_process(delta: float) -> void:
 	match state:
 		State.FOLLOW:
 			if enemy != null:
+				_has_explore_target = false
 				_enter_state(State.ENGAGE)
+				if randf() < 0.25:
+					say_chatter(_pick_combat_line())
 			elif hero != null:
-				var anchor := hero.global_position + follow_offset
-				var to_anchor := anchor - global_position
-				var dist := to_anchor.length()
-				if dist > follow_stop_distance:
-					facing_direction = to_anchor / dist
-					velocity = (facing_direction * move_speed) + _knockback_velocity
-				else:
-					velocity = _knockback_velocity
+				_process_follow_or_explore(delta, hero)
 			else:
 				velocity = _knockback_velocity
 
@@ -572,3 +607,137 @@ func apply_custom_equipment(inv: Node) -> void:
 			_health.max_hp = new_max
 			_health.current_hp = clampi(int(_health.current_hp) + maxi(0, diff), 1, new_max)
 			_health.health_changed.emit(_health.current_hp, _health.max_hp)
+
+
+func _process_follow_or_explore(delta: float, hero: Node2D) -> void:
+	if command_mode == CommandMode.COME:
+		_has_explore_target = false
+		var anchor := hero.global_position + follow_offset
+		var to_anchor := anchor - global_position
+		var dist := to_anchor.length()
+		if dist > follow_stop_distance:
+			facing_direction = to_anchor / dist
+			velocity = (facing_direction * move_speed) + _knockback_velocity
+		else:
+			velocity = _knockback_velocity
+		return
+
+	var dist_to_hero := global_position.distance_to(hero.global_position)
+	if dist_to_hero > 125.0:
+		_has_explore_target = false
+		var anchor := hero.global_position + follow_offset
+		var to_anchor := anchor - global_position
+		var dist := to_anchor.length()
+		if dist > 4.0:
+			facing_direction = to_anchor / dist
+			velocity = (facing_direction * move_speed) + _knockback_velocity
+		else:
+			velocity = _knockback_velocity
+		return
+
+	if _explore_pause_timer > 0.0:
+		_explore_pause_timer -= delta
+		velocity = _knockback_velocity
+		return
+
+	_explore_retarget_timer -= delta
+	if not _has_explore_target or _explore_retarget_timer <= 0.0:
+		_pick_explore_target(hero)
+
+	var to_target := _explore_target - global_position
+	var d := to_target.length()
+	if d > 9.0:
+		facing_direction = to_target / d
+		velocity = (facing_direction * move_speed * 0.68) + _knockback_velocity
+	else:
+		_has_explore_target = false
+		_explore_pause_timer = randf_range(1.8, 3.6)
+		velocity = _knockback_velocity
+		if randf() < 0.42:
+			say_chatter(_pick_idle_line(hero))
+
+
+func _pick_explore_target(hero: Node2D) -> void:
+	# Check for nearby unopened chests to investigate (Dragon's Dogma 2 style)
+	for node in get_tree().get_nodes_in_group("interactable"):
+		var n2d := node as Node2D
+		if n2d == null or not is_instance_valid(n2d):
+			continue
+		if "chest" in n2d.name.to_lower() and n2d.has_method("can_interact") and n2d.can_interact():
+			if hero.global_position.distance_to(n2d.global_position) <= 115.0:
+				_explore_target = n2d.global_position + Vector2(randf_range(-16.0, 16.0), randf_range(10.0, 18.0))
+				_has_explore_target = true
+				_explore_retarget_timer = randf_range(4.0, 6.0)
+				if randf() < 0.65:
+					say_chatter("Ooh, a chest over here!")
+				return
+
+	var ang := randf_range(0.0, TAU)
+	var rad := randf_range(40.0, 102.0)
+	_explore_target = hero.global_position + Vector2.from_angle(ang) * rad
+	_has_explore_target = true
+	_explore_retarget_timer = randf_range(3.5, 6.2)
+
+
+func say_chatter(text: String, force: bool = false) -> void:
+	if _chatter_panel == null or _chatter_lbl == null or state == State.DOWN:
+		return
+	if not force and _chatter_cooldown > 0.0:
+		return
+	_chatter_lbl.text = text
+	_chatter_panel.visible = true
+	_chatter_timer = 2.8
+	_chatter_cooldown = randf_range(9.5, 17.0)
+
+
+func on_hero_parry() -> void:
+	if state == State.DOWN or randf() > 0.55:
+		return
+	var cheers: Array[String] = [
+		"Clean counter!",
+		"Nice parry!",
+		"What a riposte!",
+		"Right on cue!",
+	]
+	say_chatter(cheers[randi() % cheers.size()], true)
+
+
+func _pick_combat_line() -> String:
+	var lines: Array[String] = [
+		"Foes ahead!",
+		"I've got your flank!",
+		"Watch their swing!",
+		"Let's take them!",
+	]
+	return lines[randi() % lines.size()]
+
+
+func _pick_idle_line(hero: Node2D) -> String:
+	var pos := hero.global_position
+	if pos.x > 280.0:
+		var ashen: Array[String] = [
+			"Ash in my boots...",
+			"Stay sharp out here.",
+			"Smells like cinders.",
+		]
+		return ashen[randi() % ashen.size()]
+	if pos.x < -240.0 and pos.y < -180.0:
+		var crypt: Array[String] = [
+			"Spooky down here...",
+			"Hear those echoes?",
+			"Keep torches close!",
+		]
+		return crypt[randi() % crypt.size()]
+	match vocation_id:
+		"ranger":
+			var r_lines: Array[String] = ["Spotted tracks!", "Nice breeze today.", "Arrows ready!"]
+			return r_lines[randi() % r_lines.size()]
+		"mage":
+			var m_lines: Array[String] = ["Mana feels calm.", "Pretty wildflowers!", "Need a heal soon?"]
+			return m_lines[randi() % m_lines.size()]
+		"rogue":
+			var g_lines: Array[String] = ["Any hidden loot?", "Quiet... too quiet.", "Light on my feet!"]
+			return g_lines[randi() % g_lines.size()]
+		_:
+			var f_lines: Array[String] = ["Lead the way!", "Shield's polished.", "Nice day to roam!"]
+			return f_lines[randi() % f_lines.size()]

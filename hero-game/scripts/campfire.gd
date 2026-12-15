@@ -5,12 +5,14 @@ const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const InteractFocus = preload("res://scripts/world/interact_focus.gd")
+const RadialGlowScript = preload("res://scripts/vfx/radial_glow.gd")
 
 @export var interact_radius: float = 36.0
 @export var bonfire_name: String = "Haven Hamlet"
 
 var _flicker_time: float = 0.0
 var _ember_timer: float = 0.0
+var _radial_glow: Node2D = null
 
 @onready var _visual: Sprite2D = $Visual
 @onready var _glow: ColorRect = $Glow
@@ -22,6 +24,15 @@ func _ready() -> void:
 	TextureLoader.ensure_texture(_visual, "res://assets/textures/campfire.png")
 	UiTheme.apply_to_control(_prompt)
 	WorldShadow.attach(self, 7.5, 3.5, 5.5)
+	if _glow != null:
+		_glow.visible = false
+	_radial_glow = Node2D.new()
+	_radial_glow.set_script(RadialGlowScript)
+	_radial_glow.base_radius = 30.0
+	_radial_glow.glow_color = Color(1.0, 0.56, 0.18, 1.0)
+	_radial_glow.position = Vector2(0.0, -3.0)
+	_radial_glow.z_index = -1
+	add_child(_radial_glow)
 	_prompt.visible = false
 
 
@@ -44,8 +55,8 @@ func interact() -> void:
 func _process(delta: float) -> void:
 	_flicker_time += delta * 7.8
 	var pulse := 0.5 + 0.5 * sin(_flicker_time)
-	if _glow != null:
-		_glow.color.a = lerpf(0.16, 0.34, pulse)
+	if _radial_glow != null and _radial_glow.has_method("set_pulse"):
+		_radial_glow.set_pulse(lerpf(0.18, 0.34, pulse))
 	if _visual != null:
 		var s := lerpf(0.96, 1.05, pulse)
 		_visual.scale = Vector2(s, lerpf(0.95, 1.07, 1.0 - pulse))

@@ -15,6 +15,7 @@ const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const ItemData = preload("res://scripts/data/item_data.gd")
 const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 const DeathPileScript = preload("res://scripts/world/death_pile.gd")
+const ParryIndicatorScript = preload("res://scripts/vfx/parry_indicator.gd")
 const PartyProjectileScene = preload("res://scenes/projectiles/party_projectile.tscn")
 
 @export_group("Movement & Sprint")
@@ -168,6 +169,7 @@ var _weapon_tint: Color = Color(1.0, 1.0, 1.0, 1.0)
 var _weapon_scale: Vector2 = Vector2(0.92, 0.92)
 var _armor_body_sprite: Sprite2D = null
 var _headgear_sprite: Sprite2D = null
+var _parry_indicator: Node2D = null
 
 @onready var _visual: Sprite2D = $Visual
 @onready var _facing_indicator: ColorRect = $FacingIndicator
@@ -254,6 +256,11 @@ func _ready() -> void:
 	_reach_cursor = ReachCursorScript.new()
 	_reach_cursor.reach_radius = weapon_reach
 	add_child(_reach_cursor)
+
+	_parry_indicator = Node2D.new()
+	_parry_indicator.set_script(ParryIndicatorScript)
+	_parry_indicator.position = Vector2(0.0, -24.0)
+	add_child(_parry_indicator)
 
 	WorldShadow.attach(self, 5.5, 2.6, 7.0)
 	apply_camera_settings()
@@ -518,6 +525,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		_step_sfx_timer = 0.08
 	_anim_time += delta * (11.5 if speed > 15.0 else 2.6)
+	_update_parry_indicator()
 	_update_visuals()
 
 
@@ -603,22 +611,48 @@ func evaluate_incoming_hit(amount: int, knockback: Vector2, source: Node2D) -> S
 	if _parry_window_timer > 0.0:
 		_parry_window_timer = 0.0
 		_shield_recoil = 2.0
-		_hurtbox.set_invincible_for(0.32)
+		_hurtbox.set_invincible_for(0.36)
 		current_stamina = minf(max_stamina, current_stamina + parry_stamina_refund)
 		stamina_changed.emit(current_stamina, max_stamina)
-		_hit_flash_timer = 0.12
+		_hit_flash_timer = 0.14
 		SfxPlayer.play(self, "parry", 0.04)
-		add_screen_shake(4.8)
+		add_screen_shake(5.2)
 		_apply_hitstop(0.095)
-		CombatVfx.spawn_impact_frame(get_tree(), Color(0.85, 0.98, 1.0, 0.42), 0.06)
+		CombatVfx.spawn_impact_frame(get_tree(), Color(0.75, 0.96, 1.0, 0.45), 0.06)
 
-		CombatVfx.spawn_ring(get_parent(), shield_world_pos, Color(1.0, 0.92, 0.4, 0.9), 8.0, 44.0, 0.24)
+		CombatVfx.spawn_ring(get_parent(), shield_world_pos, Color(0.42, 0.92, 1.0, 0.95), 8.0, 46.0, 0.24)
 		CombatVfx.spawn_sparks(get_parent(), shield_world_pos, guard_direction, Color(1.0, 0.92, 0.45, 1.0), 14, 2.2, 42.0, 92.0)
-		CombatVfx.spawn_sparks(get_parent(), shield_world_pos, guard_direction, Color(0.45, 0.96, 1.0, 1.0), 8, 1.8, 30.0, 75.0)
-		CombatVfx.spawn_popup(get_parent(), global_position, "PARRY!", Color(1.0, 0.92, 0.35, 1.0))
+		CombatVfx.spawn_sparks(get_parent(), shield_world_pos, guard_direction, Color(0.45, 0.96, 1.0, 1.0), 10, 1.8, 34.0, 78.0)
 
-		if source != null and is_instance_valid(source) and source.has_method("on_parried"):
-			source.on_parried(self)
+		# Arkham Knight Counter-Dash & Melee Riposte
+		var riposte_landed := false
+		var riposte_dmg := maxi(16, int(roundf(float(attack_power) * 1.15 * float(_tree_mods.get("atk_mult", 1.0)))))
+		if source != null and is_instance_valid(source):
+			if source.has_method("on_parried"):
+				source.on_parried(self)
+			var to_atk := (source.global_position - global_position).normalized()
+			if to_atk != Vector2.ZERO:
+				facing_direction = to_atk
+				guard_direction = to_atk
+				_thrust_lunge_velocity = to_atk * 225.0
+				_attack_pivot.rotation = to_atk.angle()
+				_squash_scale = Vector2(1.22, 0.80)
+				_play_sword_swing(-1.25, 1.25, 0.14, Color(0.55, 0.96, 1.0, 1.0))
+			var enemy_hb := source.get_node_or_null("HurtboxComponent")
+			if enemy_hb != null and enemy_hb.has_method("receive_hit"):
+				riposte_landed = enemy_hb.receive_hit(riposte_dmg, to_atk * 180.0, self)
+				if riposte_landed:
+					CombatVfx.spawn_ring(get_parent(), source.global_position, Color(1.0, 0.92, 0.42, 0.92), 6.0, 32.0, 0.20)
+					CombatVfx.spawn_sparks(get_parent(), source.global_position, to_atk, Color(0.55, 0.96, 1.0, 1.0), 10, 1.6, 36.0, 82.0)
+
+		if riposte_landed:
+			CombatVfx.spawn_popup(get_parent(), global_position, "COUNTER! -%d" % riposte_dmg, Color(0.52, 0.98, 1.0, 1.0))
+		else:
+			CombatVfx.spawn_popup(get_parent(), global_position, "PARRY!", Color(1.0, 0.92, 0.35, 1.0))
+
+		for comp_node in get_tree().get_nodes_in_group("companion"):
+			if comp_node != null and is_instance_valid(comp_node) and comp_node.has_method("on_hero_parry"):
+				comp_node.on_hero_parry()
 		return "parried"
 
 	var stamina_cost := float(amount) * block_stamina_multiplier
@@ -1690,3 +1724,31 @@ func apply_skill_tree_passives(mods: Dictionary) -> void:
 		_health.max_hp = target_max
 		_health.current_hp = clampi(int(_health.current_hp) + maxi(0, hp_diff), 1, target_max)
 		_health.health_changed.emit(_health.current_hp, _health.max_hp)
+
+
+func _update_parry_indicator() -> void:
+	if _parry_indicator == null or not _parry_indicator.has_method("set_active"):
+		return
+	if _is_rolling or _guard_break_timer > 0.0:
+		_parry_indicator.set_active(false)
+		return
+	var threat_found := false
+	for node in get_tree().get_nodes_in_group("enemy"):
+		var enemy := node as Node2D
+		if enemy == null or not is_instance_valid(enemy):
+			continue
+		var hc := enemy.get_node_or_null("HealthComponent")
+		if hc != null and hc.has_method("is_dead") and hc.is_dead():
+			continue
+		if not enemy.has_method("is_telegraphing") or not enemy.is_telegraphing():
+			continue
+		var threat_range := 115.0 if (enemy.is_in_group("boss") or "Charger" in enemy.name) else 78.0
+		var dist := global_position.distance_to(enemy.global_position)
+		if dist > threat_range:
+			continue
+		var attack_dir: Vector2 = enemy.get_telegraph_direction() if enemy.has_method("get_telegraph_direction") else (global_position - enemy.global_position).normalized()
+		var to_hero := (global_position - enemy.global_position).normalized()
+		if dist <= 38.0 or to_hero.dot(attack_dir) > 0.12:
+			threat_found = true
+			break
+	_parry_indicator.set_active(threat_found)

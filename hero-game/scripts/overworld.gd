@@ -18,6 +18,7 @@ const EnemySpecialScript = preload("res://scripts/entities/enemy_special.gd")
 const GiantBossScript = preload("res://scripts/entities/giant_boss.gd")
 const StorageChestScript = preload("res://scripts/world/storage_chest.gd")
 const WorldDropScript = preload("res://scripts/world/world_drop.gd")
+const OrganicPathsScript = preload("res://scripts/world/organic_paths.gd")
 
 var _current_biome: String = ""
 var _ambient: Node2D = null
@@ -58,27 +59,14 @@ func _ready() -> void:
 
 
 func _upgrade_roads_to_textured() -> void:
-	var road_tex := TextureLoader.load_tex("res://assets/textures/road_tile.png")
 	for rname in ["HavenPlaza", "EastRoad", "CryptRoad", "WestLinkRoad"]:
-		var old_rect := get_node_or_null(rname) as ColorRect
-		if old_rect == null:
-			continue
-		if road_tex != null:
-			var tr := TextureRect.new()
-			tr.name = rname + "Tex"
-			tr.texture = road_tex
-			tr.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
-			tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-			tr.stretch_mode = TextureRect.STRETCH_TILE
-			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			tr.position = old_rect.position
-			tr.size = old_rect.size
-			tr.modulate = Color(0.95, 0.92, 0.86, 0.82)
-			tr.z_index = -9
-			add_child(tr)
+		var old_rect := get_node_or_null(rname) as CanvasItem
+		if old_rect != null:
 			old_rect.visible = false
-		else:
-			old_rect.z_index = -9
+	var organic_paths := Node2D.new()
+	organic_paths.name = "OrganicPaths"
+	organic_paths.set_script(OrganicPathsScript)
+	add_child(organic_paths)
 
 
 func _process(_delta: float) -> void:
@@ -296,6 +284,48 @@ func _populate_scenery() -> void:
 	_ambient.spawn_brazier(self, Vector2(-462, -175), 2.4)
 	_ambient.spawn_brazier(self, Vector2(-575, -465), 1.5)
 	_ambient.spawn_brazier(self, Vector2(-465, -465), 3.1)
+
+	# Organic ground decals (wildflowers, moss patches, pebbles, ash cracks, crypt moss)
+	_scatter_ground_decals(rng)
+
+
+func _scatter_ground_decals(rng: RandomNumberGenerator) -> void:
+	var verdant_decals: Array[String] = [
+		"res://assets/textures/decals/wildflowers.png",
+		"res://assets/textures/decals/moss_patch.png",
+		"res://assets/textures/decals/pebble_cluster.png",
+	]
+	for _i in range(42):
+		var dx := rng.randf_range(-340.0, 260.0)
+		var dy := rng.randf_range(-190.0, 440.0)
+		var path: String = verdant_decals[rng.randi() % verdant_decals.size()]
+		_spawn_ground_decal(Vector2(dx, dy), path, rng.randf_range(0.76, 0.96), rng.randf() < 0.5)
+
+	for _j in range(26):
+		var ax := rng.randf_range(295.0, 745.0)
+		var ay := rng.randf_range(-380.0, 380.0)
+		var path: String = "res://assets/textures/decals/ash_cracks.png" if rng.randf() < 0.72 else "res://assets/textures/decals/pebble_cluster.png"
+		_spawn_ground_decal(Vector2(ax, ay), path, rng.randf_range(0.68, 0.90), rng.randf() < 0.5)
+
+	for _k in range(22):
+		var cx := rng.randf_range(-710.0, -300.0)
+		var cy := rng.randf_range(-540.0, -210.0)
+		var path: String = "res://assets/textures/decals/crypt_moss.png" if rng.randf() < 0.72 else "res://assets/textures/decals/pebble_cluster.png"
+		_spawn_ground_decal(Vector2(cx, cy), path, rng.randf_range(0.72, 0.92), rng.randf() < 0.5)
+
+
+func _spawn_ground_decal(pos: Vector2, tex_path: String, alpha: float, flip_h_val: bool) -> void:
+	var tex: Texture2D = TextureLoader.load_tex(tex_path)
+	if tex == null:
+		return
+	var sp := Sprite2D.new()
+	sp.texture = tex
+	sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sp.position = pos
+	sp.flip_h = flip_h_val
+	sp.modulate = Color(1.0, 1.0, 1.0, alpha)
+	sp.z_index = -8
+	add_child(sp)
 
 
 func _attach_enemy_quest_marker(enemy: Node2D, tag: String) -> void:
