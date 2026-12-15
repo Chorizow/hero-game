@@ -4,8 +4,9 @@ const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const QuestMarkerScript = preload("res://scripts/vfx/quest_marker.gd")
+const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 
-@export var interact_radius: float = 34.0
+@export var interact_radius: float = 36.0
 
 var _marker: Node2D = null
 
@@ -14,6 +15,7 @@ var _marker: Node2D = null
 
 
 func _ready() -> void:
+	add_to_group("interactable")
 	TextureLoader.ensure_texture(_visual, "res://assets/textures/quest_board.png")
 	UiTheme.apply_to_control(_prompt)
 	WorldShadow.attach(self, 7.5, 3.0, 6.5)
@@ -26,11 +28,27 @@ func _ready() -> void:
 	call_deferred("_bind_quests")
 
 
+func can_interact() -> bool:
+	return true
+
+
+func get_interact_radius() -> float:
+	return interact_radius
+
+
+func interact() -> void:
+	var world := get_parent()
+	if world != null:
+		var menu: Node = world.get_node_or_null("QuestBoardMenu")
+		if menu != null and menu.has_method("open_menu"):
+			menu.open_menu()
+
+
 func _bind_quests() -> void:
 	var world := get_parent()
 	if world == null:
 		return
-	var qm := world.get_node_or_null("QuestManager")
+	var qm: Node = world.get_node_or_null("QuestManager")
 	if qm != null and qm.has_signal("quests_changed"):
 		qm.quests_changed.connect(_refresh_marker)
 	_refresh_marker()
@@ -55,22 +73,5 @@ func _refresh_marker() -> void:
 
 
 func _process(_delta: float) -> void:
-	_prompt.visible = _is_hero_in_range()
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("interact") and _is_hero_in_range():
-		var world := get_parent()
-		if world != null:
-			var menu := world.get_node_or_null("QuestBoardMenu")
-			if menu != null and menu.has_method("open_menu"):
-				menu.open_menu()
-				get_viewport().set_input_as_handled()
-
-
-func _is_hero_in_range() -> bool:
-	var players := get_tree().get_nodes_in_group("player")
-	if players.is_empty():
-		return false
-	var hero := players[0] as Node2D
-	return hero != null and global_position.distance_to(hero.global_position) <= interact_radius
+	if _prompt != null:
+		_prompt.visible = InteractFocus.is_focused_target(self)

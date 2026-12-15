@@ -40,25 +40,9 @@ func _ready() -> void:
 	_close_btn.pressed.connect(close_menu)
 
 
-func _input(event: InputEvent) -> void:
-	var is_tab: bool = event.is_action_pressed("toggle_menu")
-	var is_esc: bool = event.is_action_pressed("ui_cancel")
-	if event is InputEventKey:
-		var ke := event as InputEventKey
-		if ke.pressed and not ke.echo:
-			if ke.keycode == KEY_TAB or ke.physical_keycode == KEY_TAB:
-				is_tab = true
-			elif ke.keycode == KEY_ESCAPE or ke.physical_keycode == KEY_ESCAPE:
-				is_esc = true
-	if is_tab:
-		if visible:
-			close_menu()
-		elif not get_tree().paused:
-			open_menu(0)
-		get_viewport().set_input_as_handled()
-	elif visible and is_esc:
-		close_menu()
-		get_viewport().set_input_as_handled()
+func _input(_event: InputEvent) -> void:
+	# Retired in v0.6.3: Unified TomeMenu (I/K/Tab/M) + Haven NPCs replace RpgMenu.
+	pass
 
 
 func open_menu(tab_idx: int = 0) -> void:

@@ -13,6 +13,7 @@ const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const GameSettings = preload("res://scripts/data/game_settings.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const ItemData = preload("res://scripts/data/item_data.gd")
+const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 const DeathPileScript = preload("res://scripts/world/death_pile.gd")
 const PartyProjectileScene = preload("res://scenes/projectiles/party_projectile.tscn")
 
@@ -223,6 +224,16 @@ func _ready() -> void:
 	WorldShadow.attach(self, 5.5, 2.6, 7.0)
 	apply_camera_settings()
 	_update_visuals()
+
+
+func _input(event: InputEvent) -> void:
+	if get_tree().paused:
+		return
+	if event.is_action_pressed("interact"):
+		var target: Node = InteractFocus.get_best_interactable(get_tree(), self)
+		if target != null and target.has_method("interact"):
+			target.interact()
+			get_viewport().set_input_as_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:

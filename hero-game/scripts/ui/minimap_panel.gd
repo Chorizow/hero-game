@@ -50,32 +50,38 @@ func _draw_circular_minimap() -> void:
 	# Circular dark backdrop + biome tint
 	draw_circle(center, radius, Color(0.08, 0.11, 0.12, 0.88))
 
-	# Subtle biome quadrant tints inside the circle
-	var sample_step := 6
-	var r_sq := (radius - 1.5) * (radius - 1.5)
-	for sy in range(-int(radius), int(radius), sample_step):
-		for sx in range(-int(radius), int(radius), sample_step):
-			if float(sx * sx + sy * sy) > r_sq:
+	# Subtle biome quadrant tints strictly clipped inside the circle (zero spillover!)
+	var sample_step := 3
+	var half_s := 1.5
+	var inner_r := radius - 2.0
+	var r_sq := inner_r * inner_r
+	for sy in range(-int(radius), int(radius) + 1, sample_step):
+		for sx in range(-int(radius), int(radius) + 1, sample_step):
+			var ex := absf(float(sx)) + half_s
+			var ey := absf(float(sy)) + half_s
+			if (ex * ex + ey * ey) > r_sq:
 				continue
 			var wp := hero_pos + Vector2(float(sx), float(sy)) / scale_px
-			var col := Color(0.16, 0.28, 0.17, 0.82)
+			var col := Color(0.16, 0.28, 0.17, 0.88)
 			if wp.x > 280.0:
-				col = Color(0.26, 0.16, 0.16, 0.82)
+				col = Color(0.26, 0.16, 0.16, 0.88)
 			elif wp.x < -240.0 and wp.y < -180.0:
-				col = Color(0.14, 0.17, 0.25, 0.86)
+				col = Color(0.14, 0.17, 0.25, 0.90)
+			elif wp.y > 270.0 and absf(wp.x) < 220.0:
+				col = Color(0.14, 0.30, 0.22, 0.90)
 			# Roads & Haven plaza highlight
 			if (absf(wp.x) < 100.0 and absf(wp.y) < 64.0) or (wp.x >= 100.0 and wp.x <= 440.0 and absf(wp.y) < 18.0) or (wp.x >= -525.0 and wp.x <= -100.0 and absf(wp.y) < 16.0) or (wp.x >= -525.0 and wp.x <= -485.0 and wp.y >= -200.0 and wp.y <= 20.0):
-				col = Color(0.42, 0.36, 0.27, 0.88)
-			draw_rect(Rect2(center + Vector2(sx, sy), Vector2(sample_step, sample_step)), col)
+				col = Color(0.42, 0.36, 0.27, 0.90)
+			draw_rect(Rect2(center + Vector2(float(sx) - half_s, float(sy) - half_s), Vector2(sample_step, sample_step)), col)
 
-	# Helper to map world pos into circle
-	var max_r := radius - 3.0
+	# Helper to map world pos strictly inside circle
+	var max_r := radius - 4.0
 
-	# Campfires (orange)
-	for cf_pos in [Vector2(-56, -24), Vector2(360, 0)]:
+	# Campfires (orange — all 3 bonfires)
+	for cf_pos in [Vector2(-56, -24), Vector2(360, 0), Vector2(-430, -165)]:
 		var rel: Vector2 = (cf_pos - hero_pos) * scale_px
 		if rel.length() <= max_r:
-			draw_circle(center + rel, 2.3, Color(1.0, 0.62, 0.2, 1.0))
+			draw_circle(center + rel, 2.2, Color(1.0, 0.62, 0.2, 1.0))
 
 	# Quest Board (gold square)
 	var qb_rel := (Vector2(56, -24) - hero_pos) * scale_px

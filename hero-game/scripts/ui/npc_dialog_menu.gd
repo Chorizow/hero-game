@@ -22,17 +22,7 @@ func _ready() -> void:
 	visible = false
 
 
-func _input(event: InputEvent) -> void:
-	if not visible:
-		return
-	var is_esc: bool = event.is_action_pressed("ui_cancel")
-	if not is_esc and event is InputEventKey:
-		var ke := event as InputEventKey
-		if ke.pressed and not ke.echo and (ke.keycode == KEY_ESCAPE or ke.physical_keycode == KEY_ESCAPE):
-			is_esc = true
-	if is_esc:
-		close_menu()
-		get_viewport().set_input_as_handled()
+# Esc closing is handled centrally by Hud._input() to prevent modal conflicts.
 
 
 func open_for_npc(p_name: String, p_role: String, p_title: String) -> void:
@@ -65,6 +55,7 @@ func _build_ui() -> void:
 	panel.offset_right = 220.0
 	panel.offset_bottom = 132.0
 	UiTheme.apply_to_control(panel)
+	panel.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
 	add_child(panel)
 
 	var vbox := VBoxContainer.new()
@@ -148,9 +139,9 @@ func _build_firekeeper(world: Node, prog: Node) -> void:
 	tree_btn.text = "OPEN PASSIVE SKILL TREE (%d PTS AVAILABLE) [K]" % skp
 	tree_btn.pressed.connect(func() -> void:
 		close_menu()
-		var stm: Node = world.get_node_or_null("SkillTreeMenu") if world != null else null
-		if stm != null and stm.has_method("open_menu"):
-			stm.open_menu()
+		var tm: Node = world.get_node_or_null("TomeMenu") if world != null else null
+		if tm != null and tm.has_method("open_tab"):
+			tm.open_tab(1)
 	)
 	_content_box.add_child(tree_btn)
 

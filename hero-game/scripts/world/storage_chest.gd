@@ -4,15 +4,15 @@ const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
+const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 
 var chest_title: String = "HAVEN STORAGE CHEST"
 var use_hub_chest: bool = true
 var custom_slots: Array[Dictionary] = []
-var interact_range: float = 34.0
+var interact_range: float = 36.0
 
 var _sprite: Sprite2D = null
 var _prompt: Label = null
-var _hero_in_range: bool = false
 
 
 func _ready() -> void:
@@ -27,7 +27,9 @@ func _ready() -> void:
 
 	_prompt = Label.new()
 	_prompt.text = "[E] " + chest_title
-	_prompt.position = Vector2(-54, -22)
+	_prompt.position = Vector2(-56, -24)
+	_prompt.size = Vector2(112, 10)
+	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_prompt.visible = false
 	_prompt.add_theme_font_size_override("font_size", 5)
 	_prompt.add_theme_color_override("font_color", Color(1.0, 0.92, 0.48, 1.0))
@@ -42,28 +44,33 @@ func _ready() -> void:
 	WorldShadow.attach(self, 8.5, 3.4, 5.0)
 
 
+func can_interact() -> bool:
+	return true
+
+
+func get_interact_radius() -> float:
+	return interact_range
+
+
+func interact() -> void:
+	var world := get_parent()
+	if world == null:
+		return
+	var inv_mgr: Node = world.get_node_or_null("InventoryManager")
+	if inv_mgr == null:
+		return
+	var arr: Array[Dictionary] = inv_mgr.hub_chest if use_hub_chest else custom_slots
+	var tome: Node = world.get_node_or_null("TomeMenu")
+	if tome != null and tome.has_method("open_with_chest"):
+		SfxPlayer.play(self, "chest", 0.04)
+		tome.open_with_chest(chest_title, arr)
+		return
+	var inv_menu: Node = world.get_node_or_null("InventoryMenu")
+	if inv_menu != null and inv_menu.has_method("open_with_chest"):
+		SfxPlayer.play(self, "chest", 0.04)
+		inv_menu.open_with_chest(chest_title, arr)
+
+
 func _process(_delta: float) -> void:
-	var players := get_tree().get_nodes_in_group("player")
-	if players.is_empty():
-		_hero_in_range = false
-		_prompt.visible = false
-		return
-	var hero := players[0] as Node2D
-	_hero_in_range = (hero != null and is_instance_valid(hero) and global_position.distance_to(hero.global_position) <= interact_range)
-	_prompt.visible = _hero_in_range
-
-
-func _unhandled_input(event: InputEvent) -> void:
-	if not _hero_in_range:
-		return
-	if event.is_action_pressed("interact"):
-		var world := get_parent()
-		if world == null:
-			return
-		var inv_menu := world.get_node_or_null("InventoryMenu")
-		var inv_mgr := world.get_node_or_null("InventoryManager")
-		if inv_menu != null and inv_mgr != null and inv_menu.has_method("open_with_chest"):
-			SfxPlayer.play(self, "chest", 0.04)
-			var arr: Array[Dictionary] = inv_mgr.hub_chest if use_hub_chest else custom_slots
-			inv_menu.open_with_chest(chest_title, arr)
-			get_viewport().set_input_as_handled()
+	if _prompt != null:
+		_prompt.visible = InteractFocus.is_focused_target(self)

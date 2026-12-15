@@ -10,14 +10,7 @@ const MinimapScript = preload("res://scripts/ui/minimap_panel.gd")
 const SettingsMenuScript = preload("res://scripts/ui/settings_menu.gd")
 const CustomCursorScript = preload("res://scripts/ui/custom_cursor.gd")
 
-const BAR_MAX_WIDTH: float = 156.0
 const BOSS_BAR_MAX_WIDTH: float = 240.0
-const SKILL_ICON_PATHS: Dictionary = {
-	"circular_sweep": "res://assets/textures/icons/icon_skill_sweep.png",
-	"dash_stab": "res://assets/textures/icons/icon_skill_stab.png",
-	"shield_bash": "res://assets/textures/icons/icon_skill_bash.png",
-	"divine_smite": "res://assets/textures/icons/icon_skill_smite.png",
-}
 
 @onready var _party_panel: PanelContainer = $PartyPanel
 @onready var _wave_panel: PanelContainer = $WavePanel
@@ -42,35 +35,32 @@ var _hero: Node = null
 var _party_manager: Node = null
 var _prog_manager: Node = null
 var _quest_manager: Node = null
+var _inv_manager: Node = null
 var _slot_companions: Array[Node] = [null, null, null]
 var _biome_tween: Tween = null
 
-# Dragon's Dogma 2 minimalist HUD nodes
+# Minimalist bottom-center status bars (anchor-based 100% fills)
 var _bars_root: Control = null
 var _hp_fill_dd: ColorRect = null
 var _hp_trail_dd: ColorRect = null
 var _st_fill_dd: ColorRect = null
 var _mp_fill_dd: ColorRect = null
-var _hp_target_w: float = BAR_MAX_WIDTH
+var _hp_target_ratio: float = 1.0
+var _weapon_strip_lbl: Label = null
 
-var _cross_root: Control = null
+# Horizontal bottom-right skill bar ([1] [2] [3] [R])
+var _cross_root: PanelContainer = null
 var _skill_slots: Array[Dictionary] = []
 var _flask_slot_count: Label = null
-var _weapon_strip_lbl: Label = null
-var _inv_manager: Node = null
 
+# Bottom-left circular minimap
 var _minimap_root: Control = null
 var _minimap_ctrl: Control = null
 var _minimap_biome_lbl: Label = null
 var _minimap_rpg_lbl: Label = null
-var _pawn_bars_root: VBoxContainer = null
-var _pawn_bar_fills: Array[ColorRect] = []
-var _pawn_bar_bgs: Array[ColorRect] = []
 
 var _tracker_panel: PanelContainer = null
 var _tracker_label: Label = null
-var _full_map_layer: Control = null
-var _full_map_ctrl: Control = null
 var _toast_box: VBoxContainer = null
 var _crypt_vignette: ColorRect = null
 var _settings_menu: CanvasLayer = null
@@ -79,6 +69,8 @@ var _custom_cursor: CanvasLayer = null
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	GameSettings.load_settings()
+
 	UiTheme.apply_to_control(_party_panel)
 	UiTheme.apply_to_control(_wave_panel)
 	UiTheme.apply_to_control(_skill_panel)
@@ -87,22 +79,15 @@ func _ready() -> void:
 	UiTheme.apply_to_control(_boss_panel)
 	UiTheme.apply_to_control(_biome_banner)
 
-	# Hide legacy bulky panels; replace with sleek DD2 minimalist layout
+	# Hide legacy bulky panels; companions now display Name + HP directly overhead
 	_wave_panel.visible = false
 	_skill_panel.visible = false
 	_legend_panel.visible = false
 	_boss_panel.visible = false
 	_biome_banner.visible = false
-
-	# Slim down top-left party panel (companions + AI badge only, no hero bars here)
-	for child_name in ["HpBarBg", "StBarBg", "MpBarBg", "HeroFlaskLabel"]:
-		var n := _party_panel.get_node_or_null("VBox/" + child_name)
-		if n != null:
-			n.visible = false
 	_party_panel.visible = false
-	_build_left_pawn_bars()
 
-	# Boss bar at top-center (wide, dramatic DD2/Souls style)
+	# Boss bar at top-center
 	_boss_panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_boss_panel.anchor_left = 0.5
 	_boss_panel.anchor_right = 0.5
@@ -123,22 +108,21 @@ func _ready() -> void:
 	_biome_banner.offset_bottom = 64.0
 	_biome_banner.add_theme_font_size_override("font_size", 10)
 
-	# Hint pill (hidden by default for minimalist look, toggleable in Settings)
+	# Hint pill (hidden by default, toggleable in Settings)
 	var hint_lbl := _hint_panel.get_node_or_null("HintLabel") as Label
 	if hint_lbl != null:
-		hint_lbl.text = "[TAB]RPG  [M]MAP  [ESC]SETTINGS  [H]KEYS"
+		hint_lbl.text = "[I]BAG  [K]SKILLS  [TAB]JOURNAL  [M]MAP  [ESC]SETTINGS"
 	_hint_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	_hint_panel.offset_left = 8.0
-	_hint_panel.offset_top = 54.0
-	_hint_panel.offset_right = 210.0
-	_hint_panel.offset_bottom = 68.0
+	_hint_panel.offset_top = 8.0
+	_hint_panel.offset_right = 248.0
+	_hint_panel.offset_bottom = 22.0
 
 	_build_crypt_vignette()
 	_build_dd2_bottom_center_bars()
-	_build_dd2_cross_skill_cluster()
+	_build_horizontal_skill_bar()
 	_build_dd2_circular_minimap()
 	_build_top_right_tracker()
-	_build_full_map_overlay()
 	_build_toast_feed()
 	_build_settings_menu()
 	_build_custom_cursor()
@@ -156,69 +140,23 @@ func _build_crypt_vignette() -> void:
 	move_child(_crypt_vignette, 0)
 
 
-func _build_left_pawn_bars() -> void:
-	_pawn_bars_root = VBoxContainer.new()
-	_pawn_bars_root.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	_pawn_bars_root.offset_left = 10.0
-	_pawn_bars_root.offset_right = 56.0
-	_pawn_bars_root.offset_top = -18.0
-	_pawn_bars_root.offset_bottom = 18.0
-	_pawn_bars_root.add_theme_constant_override("separation", 5)
-	_pawn_bars_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_pawn_bars_root)
-
-	_pawn_bar_bgs.clear()
-	_pawn_bar_fills.clear()
-	var bar_colors := [
-		Color(0.32, 0.86, 0.96, 0.96),
-		Color(0.45, 0.92, 0.56, 0.96),
-		Color(0.76, 0.58, 0.98, 0.96),
-	]
-	for i in range(3):
-		var frame := ColorRect.new()
-		frame.custom_minimum_size = Vector2(40, 5)
-		frame.size = Vector2(40, 5)
-		frame.color = Color(0.05, 0.06, 0.08, 0.88)
-		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		frame.visible = false
-		_pawn_bars_root.add_child(frame)
-
-		var fill := ColorRect.new()
-		fill.position = Vector2(1, 1)
-		fill.size = Vector2(38, 3)
-		fill.color = bar_colors[i]
-		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		frame.add_child(fill)
-
-		_pawn_bar_bgs.append(frame)
-		_pawn_bar_fills.append(fill)
-
-
 func _build_dd2_bottom_center_bars() -> void:
+	# Strictly centered bottom-center status bars with anchor-based 100% fills
 	_bars_root = Control.new()
-	_bars_root.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_bars_root.anchor_left = 0.5
-	_bars_root.anchor_right = 0.5
-	_bars_root.anchor_top = 1.0
-	_bars_root.anchor_bottom = 1.0
-	_bars_root.offset_left = -84.0
-	_bars_root.offset_right = 84.0
+	_bars_root.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_bars_root.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_bars_root.offset_left = -96.0
+	_bars_root.offset_right = 96.0
 	_bars_root.offset_top = -42.0
 	_bars_root.offset_bottom = -8.0
-	_bars_root.pivot_offset = Vector2(84.0, 26.0)
+	_bars_root.pivot_offset = Vector2(96.0, 34.0)
 	_bars_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_bars_root)
 
 	var frame := PanelContainer.new()
 	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.06, 0.08, 0.72)
-	sb.border_color = Color(0.58, 0.48, 0.30, 0.82)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(2)
-	sb.set_content_margin_all(4)
-	frame.add_theme_stylebox_override("panel", sb)
+	frame.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
 	_bars_root.add_child(frame)
 
 	var vbox := VBoxContainer.new()
@@ -227,88 +165,117 @@ func _build_dd2_bottom_center_bars() -> void:
 	frame.add_child(vbox)
 
 	_weapon_strip_lbl = Label.new()
-	_weapon_strip_lbl.text = "IRON LONGSWORD   [Q]SWAP   [I]BAG"
+	_weapon_strip_lbl.text = "IRON LONGSWORD   [Q]SWAP"
 	_weapon_strip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_weapon_strip_lbl.clip_text = true
 	_weapon_strip_lbl.add_theme_font_size_override("font_size", 5)
-	_weapon_strip_lbl.add_theme_color_override("font_color", Color(0.95, 0.90, 0.68, 0.92))
+	_weapon_strip_lbl.add_theme_color_override("font_color", Color(0.96, 0.90, 0.68, 0.98))
 	_weapon_strip_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_to_control(_weapon_strip_lbl)
 	vbox.add_child(_weapon_strip_lbl)
 
 	# HP bar with smooth golden damage trail
 	var hp_bg := ColorRect.new()
-	hp_bg.custom_minimum_size = Vector2(BAR_MAX_WIDTH, 5)
-	hp_bg.color = Color(0.14, 0.05, 0.06, 0.95)
+	hp_bg.custom_minimum_size = Vector2(0, 5)
+	hp_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hp_bg.color = Color(0.14, 0.05, 0.06, 0.96)
 	hp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(hp_bg)
 
 	_hp_trail_dd = ColorRect.new()
-	_hp_trail_dd.size = Vector2(BAR_MAX_WIDTH, 5)
+	_hp_trail_dd.anchor_left = 0.0
+	_hp_trail_dd.anchor_top = 0.0
+	_hp_trail_dd.anchor_right = 1.0
+	_hp_trail_dd.anchor_bottom = 1.0
+	_hp_trail_dd.offset_left = 0.0
+	_hp_trail_dd.offset_top = 0.0
+	_hp_trail_dd.offset_right = 0.0
+	_hp_trail_dd.offset_bottom = 0.0
 	_hp_trail_dd.color = Color(0.95, 0.78, 0.34, 0.92)
 	_hp_trail_dd.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hp_bg.add_child(_hp_trail_dd)
 
 	_hp_fill_dd = ColorRect.new()
-	_hp_fill_dd.size = Vector2(BAR_MAX_WIDTH, 5)
+	_hp_fill_dd.anchor_left = 0.0
+	_hp_fill_dd.anchor_top = 0.0
+	_hp_fill_dd.anchor_right = 1.0
+	_hp_fill_dd.anchor_bottom = 1.0
+	_hp_fill_dd.offset_left = 0.0
+	_hp_fill_dd.offset_top = 0.0
+	_hp_fill_dd.offset_right = 0.0
+	_hp_fill_dd.offset_bottom = 0.0
 	_hp_fill_dd.color = Color(0.84, 0.22, 0.24, 1.0)
 	_hp_fill_dd.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hp_bg.add_child(_hp_fill_dd)
 
 	# Stamina bar
 	var st_bg := ColorRect.new()
-	st_bg.custom_minimum_size = Vector2(BAR_MAX_WIDTH, 3)
-	st_bg.color = Color(0.14, 0.12, 0.06, 0.95)
+	st_bg.custom_minimum_size = Vector2(0, 3)
+	st_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	st_bg.color = Color(0.14, 0.12, 0.06, 0.96)
 	st_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(st_bg)
 
 	_st_fill_dd = ColorRect.new()
-	_st_fill_dd.size = Vector2(BAR_MAX_WIDTH, 3)
+	_st_fill_dd.anchor_left = 0.0
+	_st_fill_dd.anchor_top = 0.0
+	_st_fill_dd.anchor_right = 1.0
+	_st_fill_dd.anchor_bottom = 1.0
+	_st_fill_dd.offset_left = 0.0
+	_st_fill_dd.offset_top = 0.0
+	_st_fill_dd.offset_right = 0.0
+	_st_fill_dd.offset_bottom = 0.0
 	_st_fill_dd.color = Color(0.92, 0.76, 0.24, 1.0)
 	_st_fill_dd.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	st_bg.add_child(_st_fill_dd)
 
 	# Mana bar
 	var mp_bg := ColorRect.new()
-	mp_bg.custom_minimum_size = Vector2(BAR_MAX_WIDTH, 3)
-	mp_bg.color = Color(0.06, 0.10, 0.18, 0.95)
+	mp_bg.custom_minimum_size = Vector2(0, 3)
+	mp_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mp_bg.color = Color(0.06, 0.10, 0.18, 0.96)
 	mp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(mp_bg)
 
 	_mp_fill_dd = ColorRect.new()
-	_mp_fill_dd.size = Vector2(BAR_MAX_WIDTH, 3)
+	_mp_fill_dd.anchor_left = 0.0
+	_mp_fill_dd.anchor_top = 0.0
+	_mp_fill_dd.anchor_right = 1.0
+	_mp_fill_dd.anchor_bottom = 1.0
+	_mp_fill_dd.offset_left = 0.0
+	_mp_fill_dd.offset_top = 0.0
+	_mp_fill_dd.offset_right = 0.0
+	_mp_fill_dd.offset_bottom = 0.0
 	_mp_fill_dd.color = Color(0.28, 0.64, 0.98, 1.0)
 	_mp_fill_dd.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mp_bg.add_child(_mp_fill_dd)
 
 
-func _build_dd2_cross_skill_cluster() -> void:
-	# Bottom-Right DD2 Cross / Diamond 4-skill cluster + Flask [R] tucked beside it
-	_cross_root = Control.new()
+func _build_horizontal_skill_bar() -> void:
+	# Bottom-Right Horizontal Row side-by-side: [1] [2] [3] [R]
+	_cross_root = PanelContainer.new()
 	_cross_root.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_cross_root.offset_left = -104.0
-	_cross_root.offset_top = -78.0
-	_cross_root.offset_right = -10.0
+	_cross_root.offset_top = -36.0
+	_cross_root.offset_right = -8.0
 	_cross_root.offset_bottom = -8.0
-	_cross_root.pivot_offset = Vector2(94.0, 70.0)
+	_cross_root.pivot_offset = Vector2(96.0, 28.0)
 	_cross_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cross_root.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
 	add_child(_cross_root)
 
-	# DD2 Cross: Left=[1] Weapon Skill 1, Right=[2] Weapon Skill 2, Top=[3] Armor Skill, Bottom=[R] Flask
-	var cross_offsets: Array[Vector2] = [
-		Vector2(28, 25), # 1 (Left - Weapon Skill 1)
-		Vector2(70, 25), # 2 (Right - Weapon Skill 2)
-		Vector2(49, 4),  # 3 (Top - Armor Skill)
-	]
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 3)
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cross_root.add_child(hbox)
 
 	_skill_slots.clear()
 	for i in range(3):
 		var slot := PanelContainer.new()
-		slot.position = cross_offsets[i]
 		slot.custom_minimum_size = Vector2(20, 20)
-		slot.size = Vector2(20, 20)
 		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot.add_theme_stylebox_override("panel", UiTheme.get_slot_box_style())
-		_cross_root.add_child(slot)
+		hbox.add_child(slot)
 
 		var inner := Control.new()
 		inner.custom_minimum_size = Vector2(16, 16)
@@ -354,14 +321,12 @@ func _build_dd2_cross_skill_cluster() -> void:
 			"cd_lbl": cd_lbl,
 		})
 
-	# Flask [R] forms the Bottom slot of the DD2 Cross!
+	# Flask [R] right beside skills in the horizontal row
 	var f_slot := PanelContainer.new()
-	f_slot.position = Vector2(49, 46)
 	f_slot.custom_minimum_size = Vector2(20, 20)
-	f_slot.size = Vector2(20, 20)
 	f_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	f_slot.add_theme_stylebox_override("panel", UiTheme.get_slot_box_style())
-	_cross_root.add_child(f_slot)
+	hbox.add_child(f_slot)
 
 	var f_inner := Control.new()
 	f_inner.custom_minimum_size = Vector2(16, 16)
@@ -394,7 +359,6 @@ func _build_dd2_cross_skill_cluster() -> void:
 
 
 func _build_dd2_circular_minimap() -> void:
-	# Bottom-Left Circular Minimap + tiny biome/level caption underneath
 	_minimap_root = Control.new()
 	_minimap_root.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_minimap_root.offset_left = 10.0
@@ -439,13 +403,14 @@ func _build_dd2_circular_minimap() -> void:
 func _build_top_right_tracker() -> void:
 	_tracker_panel = PanelContainer.new()
 	_tracker_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_tracker_panel.offset_left = -148.0
+	_tracker_panel.offset_left = -152.0
 	_tracker_panel.offset_right = -8.0
 	_tracker_panel.offset_top = 8.0
-	_tracker_panel.offset_bottom = 24.0
-	_tracker_panel.pivot_offset = Vector2(140.0, 0.0)
+	_tracker_panel.offset_bottom = 26.0
+	_tracker_panel.pivot_offset = Vector2(144.0, 0.0)
 	_tracker_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_to_control(_tracker_panel)
+	_tracker_panel.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
 	add_child(_tracker_panel)
 
 	var hbox := HBoxContainer.new()
@@ -469,70 +434,11 @@ func _build_top_right_tracker() -> void:
 	hbox.add_child(_tracker_label)
 
 
-func _build_full_map_overlay() -> void:
-	_full_map_layer = Control.new()
-	_full_map_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_full_map_layer.visible = false
-	add_child(_full_map_layer)
-
-	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.02, 0.03, 0.05, 0.72)
-	bg.mouse_filter = Control.MOUSE_FILTER_STOP
-	_full_map_layer.add_child(bg)
-
-	var frame := PanelContainer.new()
-	frame.set_anchors_preset(Control.PRESET_CENTER)
-	frame.offset_left = -220.0
-	frame.offset_top = -140.0
-	frame.offset_right = 220.0
-	frame.offset_bottom = 140.0
-	UiTheme.apply_to_control(frame)
-	_full_map_layer.add_child(frame)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 3)
-	frame.add_child(vbox)
-
-	var top_row := HBoxContainer.new()
-	vbox.add_child(top_row)
-	var title := Button.new()
-	title.text = "WORLD MAP"
-	title.flat = true
-	title.disabled = true
-	title.add_theme_color_override("font_disabled_color", Color(1.0, 0.92, 0.52, 1.0))
-	UiTheme.apply_button_icon(title, "res://assets/textures/icons/icon_map.png")
-	top_row.add_child(title)
-
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_row.add_child(sp)
-
-	var close_btn := Button.new()
-	close_btn.text = "CLOSE [M]"
-	close_btn.pressed.connect(func() -> void: _set_full_map(false))
-	top_row.add_child(close_btn)
-
-	_full_map_ctrl = Control.new()
-	_full_map_ctrl.set_script(MinimapScript)
-	_full_map_ctrl.full_map_mode = true
-	_full_map_ctrl.custom_minimum_size = Vector2(420, 230)
-	_full_map_ctrl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(_full_map_ctrl)
-
-	var legend := Label.new()
-	legend.text = "WHITE:HERO   CYAN:PARTY   ORANGE:FIRE   GOLD:QUEST   RED:BOSS"
-	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	legend.add_theme_font_size_override("font_size", 5)
-	legend.add_theme_color_override("font_color", Color(0.84, 0.82, 0.74, 0.95))
-	vbox.add_child(legend)
-
-
 func _build_toast_feed() -> void:
 	_toast_box = VBoxContainer.new()
 	_toast_box.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_toast_box.offset_left = -190.0
-	_toast_box.offset_top = 30.0
+	_toast_box.offset_top = 32.0
 	_toast_box.offset_right = -8.0
 	_toast_box.offset_bottom = 120.0
 	_toast_box.add_theme_constant_override("separation", 2)
@@ -560,8 +466,6 @@ func _apply_settings() -> void:
 
 	_party_panel.pivot_offset = Vector2.ZERO
 	_party_panel.scale = sv
-	if _pawn_bars_root != null:
-		_pawn_bars_root.scale = sv
 	_bars_root.scale = sv
 	_cross_root.scale = sv
 	_tracker_panel.scale = sv
@@ -585,53 +489,40 @@ func _apply_settings() -> void:
 		_hero.apply_camera_settings()
 
 
-func _set_full_map(open_flag: bool) -> void:
-	if _full_map_layer.visible == open_flag:
-		return
-	SfxPlayer.play(self, "click", 0.02)
-	_full_map_layer.visible = open_flag
-	get_tree().paused = open_flag
-
-
-func _any_other_modal_open() -> bool:
+func _close_topmost_modal() -> bool:
 	var world := get_parent()
 	if world == null:
 		return false
-	for mname in ["RpgMenu", "CampfireMenu", "QuestBoardMenu", "InventoryMenu", "SkillTreeMenu", "NpcDialogMenu"]:
-		var m := world.get_node_or_null(mname)
+	for mname in ["TomeMenu", "CampfireMenu", "NpcDialogMenu", "QuestBoardMenu", "RpgMenu", "InventoryMenu", "SkillTreeMenu"]:
+		var m: Node = world.get_node_or_null(mname)
 		if m != null and "visible" in m and m.visible:
+			if m.has_method("close_menu"):
+				m.close_menu()
+			else:
+				m.visible = false
+				get_tree().paused = false
 			return true
 	return false
 
 
 func _input(event: InputEvent) -> void:
-	var is_map: bool = event.is_action_pressed("open_map")
-	var is_esc: bool = false
-	if event is InputEventKey:
+	# Central authoritative Esc handler (respects Settings keybind capture first)
+	var is_esc: bool = event.is_action_pressed("ui_cancel")
+	if not is_esc and event is InputEventKey:
 		var ke := event as InputEventKey
-		if ke.pressed and not ke.echo:
-			if ke.keycode == KEY_M or ke.physical_keycode == KEY_M:
-				is_map = true
-			elif ke.keycode == KEY_ESCAPE or ke.physical_keycode == KEY_ESCAPE:
-				is_esc = true
-	if is_map:
-		if _settings_menu != null and _settings_menu.visible:
-			return
-		if not _full_map_layer.visible and _any_other_modal_open():
-			return
-		_set_full_map(not _full_map_layer.visible)
-		get_viewport().set_input_as_handled()
-		return
-	elif is_esc:
-		if _full_map_layer.visible:
-			_set_full_map(false)
-			get_viewport().set_input_as_handled()
+		if ke.pressed and not ke.echo and (ke.keycode == KEY_ESCAPE or ke.physical_keycode == KEY_ESCAPE):
+			is_esc = true
+	if is_esc:
+		if _settings_menu != null and _settings_menu.has_method("is_rebinding") and _settings_menu.is_rebinding():
 			return
 		if _settings_menu != null and _settings_menu.visible:
 			_settings_menu.close_menu()
 			get_viewport().set_input_as_handled()
 			return
-		if not _any_other_modal_open():
+		if _close_topmost_modal():
+			get_viewport().set_input_as_handled()
+			return
+		if _settings_menu != null:
 			_settings_menu.open_menu()
 			get_viewport().set_input_as_handled()
 			return
@@ -644,10 +535,10 @@ func _input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	_refresh_skill_bar()
 	if _hp_trail_dd != null:
-		if _hp_trail_dd.size.x > _hp_target_w:
-			_hp_trail_dd.size.x = lerpf(_hp_trail_dd.size.x, _hp_target_w, minf(1.0, delta * 5.0))
+		if _hp_trail_dd.anchor_right > _hp_target_ratio:
+			_hp_trail_dd.anchor_right = lerpf(_hp_trail_dd.anchor_right, _hp_target_ratio, minf(1.0, delta * 5.0))
 		else:
-			_hp_trail_dd.size.x = _hp_target_w
+			_hp_trail_dd.anchor_right = _hp_target_ratio
 
 
 func show_toast(msg: String, color: Color = Color(1.0, 0.94, 0.62, 1.0)) -> void:
@@ -658,6 +549,7 @@ func show_toast(msg: String, color: Color = Color(1.0, 0.94, 0.62, 1.0)) -> void
 	var pill := PanelContainer.new()
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_to_control(pill)
+	pill.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
 	var lbl := Label.new()
 	lbl.text = msg
 	lbl.add_theme_font_size_override("font_size", 5)
@@ -755,8 +647,6 @@ func _bind_scene_nodes() -> void:
 
 		if _minimap_ctrl != null and _minimap_ctrl.has_method("bind"):
 			_minimap_ctrl.bind(world as Node2D, _hero as Node2D, _quest_manager)
-		if _full_map_ctrl != null and _full_map_ctrl.has_method("bind"):
-			_full_map_ctrl.bind(world as Node2D, _hero as Node2D, _quest_manager)
 
 	_apply_settings()
 
@@ -792,8 +682,8 @@ func _refresh_skill_bar() -> void:
 		var ammo_str := ""
 		var atype: String = String(wcfg.get("ammo_type", ""))
 		if atype != "" and _inv_manager != null and _inv_manager.has_method("count_ammo"):
-			ammo_str = " | AMMO:%d" % _inv_manager.count_ammo(atype)
-		_weapon_strip_lbl.text = "%s%s  [Q]SWAP [I]BAG" % [wname, ammo_str]
+			ammo_str = " | %d" % _inv_manager.count_ammo(atype)
+		_weapon_strip_lbl.text = "%s%s   [Q]SWAP" % [wname, ammo_str]
 
 	for i in range(mini(_skill_slots.size(), _hero.equipped_skills.size())):
 		var skill_id: String = _hero.equipped_skills[i]
@@ -863,20 +753,7 @@ func _refresh_companion_row(slot_idx: int) -> void:
 	var label := _comp_labels[slot_idx]
 	if comp == null or not is_instance_valid(comp):
 		label.visible = false
-		if slot_idx < _pawn_bar_bgs.size():
-			_pawn_bar_bgs[slot_idx].visible = false
 		return
-	if slot_idx < _pawn_bar_bgs.size():
-		_pawn_bar_bgs[slot_idx].visible = true
-		var bar_fill := _pawn_bar_fills[slot_idx]
-		if comp.has_method("is_down") and comp.is_down():
-			bar_fill.size.x = 38.0
-			bar_fill.color = Color(0.95, 0.24, 0.24, 0.75)
-		else:
-			var hc_p := comp.get_node_or_null("HealthComponent")
-			var r := clampf(float(hc_p.current_hp) / maxf(1.0, float(hc_p.max_hp)), 0.0, 1.0) if hc_p != null else 1.0
-			bar_fill.size.x = 38.0 * r
-			bar_fill.color = Color(0.32, 0.86, 0.96, 0.96) if slot_idx == 0 else (Color(0.45, 0.92, 0.56, 0.96) if slot_idx == 1 else Color(0.76, 0.58, 0.98, 0.96))
 
 	var m_name: String = comp.member_name if "member_name" in comp else "ALLY"
 	var voc: String = comp.get_vocation_label() if comp.has_method("get_vocation_label") else "PWN"
@@ -897,18 +774,18 @@ func _refresh_companion_row(slot_idx: int) -> void:
 
 func _on_hero_hp_changed(current_hp: int, max_hp: int) -> void:
 	if max_hp > 0 and _hp_fill_dd != null:
-		_hp_target_w = BAR_MAX_WIDTH * clampf(float(current_hp) / float(max_hp), 0.0, 1.0)
-		_hp_fill_dd.size.x = _hp_target_w
+		_hp_target_ratio = clampf(float(current_hp) / float(max_hp), 0.0, 1.0)
+		_hp_fill_dd.anchor_right = _hp_target_ratio
 
 
 func _on_hero_stamina_changed(current_stamina: float, max_stamina: float) -> void:
 	if max_stamina > 0.0 and _st_fill_dd != null:
-		_st_fill_dd.size.x = BAR_MAX_WIDTH * clampf(current_stamina / max_stamina, 0.0, 1.0)
+		_st_fill_dd.anchor_right = clampf(current_stamina / max_stamina, 0.0, 1.0)
 
 
 func _on_hero_mana_changed(current_mana: float, max_mana: float) -> void:
 	if max_mana > 0.0 and _mp_fill_dd != null:
-		_mp_fill_dd.size.x = BAR_MAX_WIDTH * clampf(current_mana / max_mana, 0.0, 1.0)
+		_mp_fill_dd.anchor_right = clampf(current_mana / max_mana, 0.0, 1.0)
 
 
 func _on_hero_flasks_changed(current_flasks: int, _max_flasks: int) -> void:

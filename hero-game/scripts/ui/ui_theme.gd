@@ -6,6 +6,10 @@ static var _cached_theme: Theme = null
 static var _cached_font: Font = null
 static var _cached_active_btn: StyleBoxFlat = null
 static var _cached_slot_box: StyleBoxFlat = null
+static var _cached_tome_cover: StyleBoxFlat = null
+static var _cached_tome_page: StyleBoxFlat = null
+static var _cached_slate_frame: StyleBoxFlat = null
+static var _cached_parchment_tag: StyleBoxFlat = null
 
 
 static func get_pixel_font() -> Font:
@@ -83,48 +87,62 @@ static func get_rpg_theme() -> Theme:
 	theme.default_font = font
 	theme.default_font_size = 5
 
+	# 3D-Beveled Gungeon Slate/Bronze Panel
 	var panel_sb := StyleBoxFlat.new()
-	panel_sb.bg_color = Color(0.06, 0.07, 0.10, 0.90)
-	panel_sb.border_color = Color(0.68, 0.56, 0.34, 0.96)
-	panel_sb.set_border_width_all(1)
-	panel_sb.set_corner_radius_all(1)
-	panel_sb.content_margin_left = 4
-	panel_sb.content_margin_right = 4
-	panel_sb.content_margin_top = 3
-	panel_sb.content_margin_bottom = 3
+	panel_sb.bg_color = Color(0.14, 0.14, 0.20, 0.96)
+	panel_sb.border_color = Color(0.76, 0.66, 0.44, 0.98)
+	panel_sb.border_width_left = 2
+	panel_sb.border_width_top = 2
+	panel_sb.border_width_right = 2
+	panel_sb.border_width_bottom = 3
+	panel_sb.border_blend = true
+	panel_sb.shadow_color = Color(0.02, 0.02, 0.04, 0.62)
+	panel_sb.shadow_size = 3
+	panel_sb.shadow_offset = Vector2(0, 2)
+	panel_sb.set_corner_radius_all(2)
+	panel_sb.content_margin_left = 5
+	panel_sb.content_margin_right = 5
+	panel_sb.content_margin_top = 4
+	panel_sb.content_margin_bottom = 4
 	theme.set_stylebox("panel", "PanelContainer", panel_sb)
 
+	# 3D-Beveled Slate Button (inspired by Gungeon's framed buttons)
 	var btn_normal := StyleBoxFlat.new()
-	btn_normal.bg_color = Color(0.11, 0.13, 0.18, 0.96)
-	btn_normal.border_color = Color(0.45, 0.39, 0.28, 0.95)
-	btn_normal.set_border_width_all(1)
-	btn_normal.set_corner_radius_all(1)
-	btn_normal.content_margin_left = 4
-	btn_normal.content_margin_right = 4
-	btn_normal.content_margin_top = 2
-	btn_normal.content_margin_bottom = 2
+	btn_normal.bg_color = Color(0.18, 0.18, 0.25, 0.98)
+	btn_normal.border_color = Color(0.56, 0.50, 0.38, 0.96)
+	btn_normal.border_width_left = 1
+	btn_normal.border_width_top = 1
+	btn_normal.border_width_right = 1
+	btn_normal.border_width_bottom = 2
+	btn_normal.set_corner_radius_all(2)
+	btn_normal.content_margin_left = 5
+	btn_normal.content_margin_right = 5
+	btn_normal.content_margin_top = 3
+	btn_normal.content_margin_bottom = 3
 	theme.set_stylebox("normal", "Button", btn_normal)
 
 	var btn_hover := btn_normal.duplicate()
-	btn_hover.bg_color = Color(0.20, 0.22, 0.30, 0.98)
-	btn_hover.border_color = Color(0.96, 0.84, 0.44, 1.0)
+	btn_hover.bg_color = Color(0.26, 0.25, 0.36, 1.0)
+	btn_hover.border_color = Color(0.98, 0.86, 0.48, 1.0)
 	theme.set_stylebox("hover", "Button", btn_hover)
 	theme.set_stylebox("focus", "Button", btn_hover)
 
 	var btn_pressed := btn_normal.duplicate()
-	btn_pressed.bg_color = Color(0.30, 0.25, 0.15, 1.0)
-	btn_pressed.border_color = Color(1.0, 0.92, 0.52, 1.0)
+	btn_pressed.bg_color = Color(0.32, 0.26, 0.17, 1.0)
+	btn_pressed.border_color = Color(1.0, 0.92, 0.56, 1.0)
+	btn_pressed.border_width_top = 2
+	btn_pressed.border_width_bottom = 1
 	theme.set_stylebox("pressed", "Button", btn_pressed)
 
 	var btn_disabled := btn_normal.duplicate()
-	btn_disabled.bg_color = Color(0.08, 0.09, 0.11, 0.72)
-	btn_disabled.border_color = Color(0.24, 0.24, 0.27, 0.72)
+	btn_disabled.bg_color = Color(0.11, 0.11, 0.15, 0.78)
+	btn_disabled.border_color = Color(0.28, 0.27, 0.30, 0.75)
 	theme.set_stylebox("disabled", "Button", btn_disabled)
 
-	theme.set_color("font_color", "Label", Color(0.93, 0.91, 0.84, 1.0))
-	theme.set_color("font_color", "Button", Color(0.95, 0.92, 0.82, 1.0))
+	theme.set_color("font_color", "Label", Color(0.95, 0.92, 0.84, 1.0))
+	theme.set_color("font_color", "Button", Color(0.96, 0.93, 0.84, 1.0))
 	theme.set_color("font_hover_color", "Button", Color(1.0, 0.95, 0.62, 1.0))
-	theme.set_color("font_disabled_color", "Button", Color(0.48, 0.49, 0.54, 0.85))
+	theme.set_color("font_disabled_color", "Button", Color(0.52, 0.52, 0.56, 0.85))
 	theme.set_font("font", "Label", font)
 	theme.set_font("font", "Button", font)
 
@@ -132,18 +150,113 @@ static func get_rpg_theme() -> Theme:
 	return _cached_theme
 
 
-static func get_active_tab_style() -> StyleBoxFlat:
-	if _cached_active_btn != null:
-		return _cached_active_btn
+static func get_tome_cover_style() -> StyleBoxFlat:
+	if _cached_tome_cover != null:
+		return _cached_tome_cover
+	# Burgundy leather book cover border (like Gungeon Ammonomicon)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.25, 0.21, 0.14, 0.98)
-	sb.border_color = Color(1.0, 0.86, 0.42, 1.0)
-	sb.set_border_width_all(1)
+	sb.bg_color = Color(0.30, 0.15, 0.18, 0.98)
+	sb.border_color = Color(0.16, 0.08, 0.10, 1.0)
+	sb.border_width_left = 2
+	sb.border_width_top = 2
+	sb.border_width_right = 2
+	sb.border_width_bottom = 4
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.72)
+	sb.shadow_size = 5
+	sb.shadow_offset = Vector2(0, 3)
+	sb.set_corner_radius_all(3)
+	sb.set_content_margin_all(5)
+	_cached_tome_cover = sb
+	return _cached_tome_cover
+
+
+static func get_tome_page_style() -> StyleBoxFlat:
+	if _cached_tome_page != null:
+		return _cached_tome_page
+	# Warm slate-parchment page surface with crisp inner 3D bevel
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.20, 0.19, 0.24, 0.98)
+	sb.border_color = Color(0.78, 0.71, 0.54, 0.95)
+	sb.border_width_left = 1
+	sb.border_width_top = 2
+	sb.border_width_right = 1
+	sb.border_width_bottom = 2
+	sb.set_corner_radius_all(2)
+	sb.content_margin_left = 7
+	sb.content_margin_right = 7
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	_cached_tome_page = sb
+	return _cached_tome_page
+
+
+static func get_slate_frame_style() -> StyleBoxFlat:
+	if _cached_slate_frame != null:
+		return _cached_slate_frame
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.13, 0.13, 0.19, 0.96)
+	sb.border_color = Color(0.64, 0.58, 0.44, 0.95)
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 2
+	sb.set_corner_radius_all(2)
+	sb.set_content_margin_all(4)
+	_cached_slate_frame = sb
+	return _cached_slate_frame
+
+
+static func get_parchment_tag_style() -> StyleBoxFlat:
+	if _cached_parchment_tag != null:
+		return _cached_parchment_tag
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.88, 0.83, 0.69, 0.98)
+	sb.border_color = Color(0.46, 0.38, 0.25, 0.98)
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 2
 	sb.set_corner_radius_all(1)
 	sb.content_margin_left = 4
 	sb.content_margin_right = 4
 	sb.content_margin_top = 2
 	sb.content_margin_bottom = 2
+	_cached_parchment_tag = sb
+	return _cached_parchment_tag
+
+
+static func get_bookmark_tab_style(active: bool, accent: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = accent if active else accent.darkened(0.48)
+	sb.border_color = Color(0.98, 0.92, 0.65, 1.0) if active else Color(0.24, 0.20, 0.22, 0.95)
+	sb.border_width_left = 2
+	sb.border_width_top = 1
+	sb.border_width_right = 0 if active else 1
+	sb.border_width_bottom = 2
+	sb.corner_radius_top_left = 2
+	sb.corner_radius_bottom_left = 2
+	sb.content_margin_left = 5
+	sb.content_margin_right = 4
+	sb.content_margin_top = 3
+	sb.content_margin_bottom = 3
+	return sb
+
+
+static func get_active_tab_style() -> StyleBoxFlat:
+	if _cached_active_btn != null:
+		return _cached_active_btn
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.32, 0.26, 0.16, 0.98)
+	sb.border_color = Color(1.0, 0.88, 0.44, 1.0)
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 2
+	sb.set_corner_radius_all(2)
+	sb.content_margin_left = 5
+	sb.content_margin_right = 5
+	sb.content_margin_top = 3
+	sb.content_margin_bottom = 3
 	_cached_active_btn = sb
 	return _cached_active_btn
 
@@ -152,10 +265,13 @@ static func get_slot_box_style() -> StyleBoxFlat:
 	if _cached_slot_box != null:
 		return _cached_slot_box
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.09, 0.10, 0.14, 0.94)
-	sb.border_color = Color(0.54, 0.45, 0.29, 0.95)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(1)
+	sb.bg_color = Color(0.11, 0.12, 0.17, 0.96)
+	sb.border_color = Color(0.66, 0.56, 0.36, 0.96)
+	sb.border_width_left = 1
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 2
+	sb.set_corner_radius_all(2)
 	sb.set_content_margin_all(2)
 	_cached_slot_box = sb
 	return _cached_slot_box

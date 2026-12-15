@@ -8,6 +8,8 @@ const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const VocationData = preload("res://scripts/data/vocation_data.gd")
 const ItemData = preload("res://scripts/data/item_data.gd")
+const InteractFocus = preload("res://scripts/world/interact_focus.gd")
+const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const PartyProjectileScene = preload("res://scenes/projectiles/party_projectile.tscn")
 
 enum CommandMode {
@@ -81,8 +83,11 @@ var _knockback_velocity: Vector2 = Vector2.ZERO
 var _hit_flash_timer: float = 0.0
 var _anim_time: float = 0.0
 
+var _name_label: Label = null
+
 @onready var _visual: Sprite2D = $Visual
 @onready var _facing_indicator: ColorRect = $FacingIndicator
+@onready var _hp_bg: ColorRect = $HpBarBg
 @onready var _hp_fill: ColorRect = $HpBarBg/HpBarFill
 @onready var _revive_prompt: Label = $RevivePrompt
 @onready var _body_collision: CollisionShape2D = $CollisionShape2D
@@ -94,8 +99,10 @@ var _anim_time: float = 0.0
 
 
 func _ready() -> void:
+	add_to_group("interactable")
 	_slash_visual.visible = false
 	_revive_prompt.visible = false
+	_setup_overhead_ui()
 	_weapon_hitbox.owner_node = self
 	_hurtbox.hurt.connect(_on_hurt)
 	_health.health_changed.connect(_on_health_changed)
@@ -105,11 +112,43 @@ func _ready() -> void:
 	_update_visuals()
 
 
+func _setup_overhead_ui() -> void:
+	if _hp_bg != null:
+		_hp_bg.position = Vector2(-10.0, -23.0)
+		_hp_bg.size = Vector2(20.0, 3.0)
+		_hp_bg.color = Color(0.06, 0.07, 0.10, 0.90)
+		_hp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hp_bg.z_index = 20
+	if _hp_fill != null:
+		_hp_fill.position = Vector2(1.0, 1.0)
+		_hp_fill.size = Vector2(18.0, 1.0)
+		_hp_fill.color = Color(0.32, 0.88, 0.96, 1.0) if is_permanent else Color(0.46, 0.92, 0.56, 1.0)
+		_hp_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_name_label = Label.new()
+	_name_label.text = member_name
+	_name_label.position = Vector2(-40.0, -33.0)
+	_name_label.size = Vector2(80.0, 10.0)
+	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_name_label.add_theme_font_size_override("font_size", 5)
+	_name_label.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0, 0.96))
+	_name_label.add_theme_color_override("font_shadow_color", Color(0.04, 0.05, 0.08, 0.95))
+	_name_label.add_theme_constant_override("shadow_offset_x", 1)
+	_name_label.add_theme_constant_override("shadow_offset_y", 1)
+	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_name_label.z_index = 20
+	UiTheme.apply_to_control(_name_label)
+	add_child(_name_label)
+
+
 func configure(p_slot: int, p_name: String, p_vocation: String, p_permanent: bool) -> void:
 	slot_index = p_slot
 	member_name = p_name
 	vocation_id = p_vocation
 	is_permanent = p_permanent
+	if _name_label != null:
+		_name_label.text = member_name
+	if _hp_fill != null:
+		_hp_fill.color = Color(0.32, 0.88, 0.96, 1.0) if is_permanent else Color(0.46, 0.92, 0.56, 1.0)
 	if is_node_ready():
 		apply_vocation(vocation_id)
 
@@ -178,8 +217,16 @@ func force_full_restore() -> void:
 		downed_state_changed.emit(false)
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("interact") and state == State.DOWN:
+func can_interact() -> bool:
+	return state == State.DOWN
+
+
+func get_interact_radius() -> float:
+	return revive_range
+
+
+func interact() -> void:
+	if state == State.DOWN:
 		_try_manual_revive()
 
 
@@ -197,7 +244,7 @@ func _physics_process(delta: float) -> void:
 
 	if state == State.DOWN:
 		velocity = Vector2.ZERO
-		_revive_prompt.visible = (hero != null and global_position.distance_to(hero.global_position) <= revive_range)
+		_revive_prompt.visible = InteractFocus.is_focused_target(self)
 		move_and_slide()
 		_update_visuals()
 		return
@@ -439,7 +486,7 @@ func _on_hurt(amount: int, knockback: Vector2, _source: Node2D) -> void:
 func _on_health_changed(current_hp: int, max_hp: int) -> void:
 	if _hp_fill != null and max_hp > 0:
 		var ratio := clampf(float(current_hp) / float(max_hp), 0.0, 1.0)
-		_hp_fill.size.x = 14.0 * ratio
+		_hp_fill.size.x = 18.0 * ratio
 
 
 func _on_died() -> void:

@@ -11,8 +11,7 @@ const ChestScene = preload("res://scenes/world/loot_chest.tscn")
 const CampfireScene = preload("res://scenes/world/campfire.tscn")
 const DestructibleScript = preload("res://scripts/world/destructible_prop.gd")
 const InventoryManagerScript = preload("res://scripts/inventory_manager.gd")
-const InventoryMenuScript = preload("res://scripts/ui/inventory_menu.gd")
-const SkillTreeMenuScript = preload("res://scripts/ui/skill_tree_menu.gd")
+const TomeMenuScript = preload("res://scripts/ui/tome_menu.gd")
 const NpcDialogMenuScript = preload("res://scripts/ui/npc_dialog_menu.gd")
 const HubNpcScript = preload("res://scripts/world/hub_npc.gd")
 const EnemySpecialScript = preload("res://scripts/entities/enemy_special.gd")
@@ -426,21 +425,21 @@ func _setup_inventory_systems() -> void:
 		im.name = "InventoryManager"
 		im.set_script(InventoryManagerScript)
 		add_child(im)
-	if get_node_or_null("InventoryMenu") == null:
-		var menu := CanvasLayer.new()
-		menu.name = "InventoryMenu"
-		menu.set_script(InventoryMenuScript)
-		add_child(menu)
-	if get_node_or_null("SkillTreeMenu") == null:
-		var stm := CanvasLayer.new()
-		stm.name = "SkillTreeMenu"
-		stm.set_script(SkillTreeMenuScript)
-		add_child(stm)
+	if get_node_or_null("TomeMenu") == null:
+		var tome := CanvasLayer.new()
+		tome.name = "TomeMenu"
+		tome.set_script(TomeMenuScript)
+		add_child(tome)
 	if get_node_or_null("NpcDialogMenu") == null:
 		var ndm := CanvasLayer.new()
 		ndm.name = "NpcDialogMenu"
 		ndm.set_script(NpcDialogMenuScript)
 		add_child(ndm)
+	# Retire legacy RpgMenu node if present in scene
+	var legacy_rpg := get_node_or_null("RpgMenu")
+	if legacy_rpg != null:
+		legacy_rpg.visible = false
+		legacy_rpg.set_process_input(false)
 	# Haven Storage Chest pre-stocked with sample weapons, armor sets, ammo & coins
 	var hub_chest := Node2D.new()
 	hub_chest.name = "HavenStorageChest"

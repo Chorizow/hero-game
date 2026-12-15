@@ -252,6 +252,19 @@ func get_armor_totals(for_hero: bool = true) -> Dictionary:
 	}
 
 
+func enforce_two_handed_rule(for_hero: bool = true) -> void:
+	var eq: Dictionary = hero_equip if for_hero else main_comp_equip
+	var w_slot: Dictionary = eq.get("weapon", {})
+	if w_slot.is_empty():
+		return
+	var wcfg: Dictionary = ItemData.get_item(String(w_slot["id"]))
+	if bool(wcfg.get("two_handed", false)):
+		var off: Dictionary = eq.get("offhand", {})
+		if not off.is_empty():
+			_insert_into_array(backpack, String(off["id"]), int(off.get("qty", 1)))
+			eq["offhand"] = {}
+
+
 func cycle_quick_weapon() -> String:
 	# Swaps current equipped weapon with next weapon found in backpack!
 	var weapon_indices: Array[int] = []
@@ -265,6 +278,7 @@ func cycle_quick_weapon() -> String:
 	var old_w: Dictionary = hero_equip["weapon"].duplicate()
 	hero_equip["weapon"] = backpack[pick_idx].duplicate()
 	backpack[pick_idx] = old_w
+	enforce_two_handed_rule(true)
 	inventory_changed.emit()
 	return get_equipped_weapon_id(true)
 
@@ -277,10 +291,17 @@ func equip_from_backpack(bag_idx: int, for_hero: bool = true) -> bool:
 	var slot_key: String = cfg.get("slot", "")
 	if not slot_key in ["weapon", "offhand", "head", "chest", "legs"]:
 		return false
-	var eq := hero_equip if for_hero else main_comp_equip
+	var eq: Dictionary = hero_equip if for_hero else main_comp_equip
+	# Equipping an offhand while holding a 2H weapon unequips the 2H weapon to backpack
+	if slot_key == "offhand":
+		var cur_w: Dictionary = eq.get("weapon", {})
+		if not cur_w.is_empty() and bool(ItemData.get_item(String(cur_w["id"])).get("two_handed", false)):
+			_insert_into_array(backpack, String(cur_w["id"]), int(cur_w.get("qty", 1)))
+			eq["weapon"] = {}
 	var prev: Dictionary = eq.get(slot_key, {}).duplicate()
 	eq[slot_key] = item.duplicate()
 	backpack[bag_idx] = prev
+	enforce_two_handed_rule(for_hero)
 	inventory_changed.emit()
 	return true
 

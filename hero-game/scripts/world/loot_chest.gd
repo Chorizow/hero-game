@@ -6,12 +6,13 @@ const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const RpgData = preload("res://scripts/data/rpg_data.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
+const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 
 @export var gold_reward: int = 55
 @export var ore_reward: int = 2
 @export var ember_reward: int = 1
 @export var weapon_reward_id: String = ""
-@export var interact_radius: float = 28.0
+@export var interact_radius: float = 30.0
 
 var is_opened: bool = false
 
@@ -20,6 +21,7 @@ var is_opened: bool = false
 
 
 func _ready() -> void:
+	add_to_group("interactable")
 	add_to_group("loot_chest")
 	TextureLoader.ensure_texture(_visual, "res://assets/textures/chest_closed.png")
 	UiTheme.apply_to_control(_prompt)
@@ -27,14 +29,22 @@ func _ready() -> void:
 	_prompt.visible = false
 
 
-func _process(_delta: float) -> void:
-	_prompt.visible = (not is_opened) and _is_hero_in_range()
+func can_interact() -> bool:
+	return not is_opened
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if not is_opened and event.is_action_pressed("interact") and _is_hero_in_range():
+func get_interact_radius() -> float:
+	return interact_radius
+
+
+func interact() -> void:
+	if not is_opened:
 		_open_chest()
-		get_viewport().set_input_as_handled()
+
+
+func _process(_delta: float) -> void:
+	if _prompt != null:
+		_prompt.visible = (not is_opened) and InteractFocus.is_focused_target(self)
 
 
 func _open_chest() -> void:
@@ -69,11 +79,3 @@ func _open_chest() -> void:
 
 	CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.88, 0.38, 0.85), 6.0, 30.0, 0.28)
 	CombatVfx.spawn_sparks(world, global_position, Vector2.UP, Color(1.0, 0.9, 0.42, 1.0), 10, 2.2, 22.0, 56.0)
-
-
-func _is_hero_in_range() -> bool:
-	var players := get_tree().get_nodes_in_group("player")
-	if players.is_empty():
-		return false
-	var hero := players[0] as Node2D
-	return hero != null and global_position.distance_to(hero.global_position) <= interact_radius
