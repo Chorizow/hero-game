@@ -120,6 +120,18 @@ func apply_stun(duration: float, _source: Node2D = null) -> void:
 	CombatVfx.spawn_popup(get_parent(), global_position, "STUNNED!", Color(1.0, 0.9, 0.42, 1.0))
 
 
+func is_telegraphing() -> bool:
+	return archetype != "pyromancer" and _windup > 0.0
+
+
+func is_parryable_now() -> bool:
+	return archetype != "pyromancer" and _windup > 0.0 and _windup <= 0.42
+
+
+func get_telegraph_direction() -> Vector2:
+	return _facing
+
+
 func on_parried(_by: Node2D) -> void:
 	apply_stun(1.4)
 

@@ -79,6 +79,25 @@ func _ready() -> void:
 	WorldShadow.attach(self, 15.0, 6.0, 9.0)
 
 
+func is_telegraphing() -> bool:
+	return _pending_move != "boulder_toss" and _windup > 0.0
+
+
+func is_parryable_now() -> bool:
+	return _pending_move != "boulder_toss" and _windup > 0.0 and _windup <= 0.44
+
+
+func get_telegraph_direction() -> Vector2:
+	return _facing
+
+
+func on_parried(_by: Node2D) -> void:
+	_windup = 0.0
+	_stun_timer = maxf(_stun_timer, 0.95)
+	_flash_timer = 0.16
+	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -18), "STAGGERED!", Color(1.0, 0.88, 0.35, 1.0))
+
+
 func apply_stun(duration: float, _source: Node2D = null) -> void:
 	_stun_timer = maxf(_stun_timer, duration * 0.5)
 

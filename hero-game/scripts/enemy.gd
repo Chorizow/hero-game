@@ -80,6 +80,10 @@ func is_telegraphing() -> bool:
 	return state == State.TELEGRAPH
 
 
+func is_parryable_now() -> bool:
+	return (state == State.TELEGRAPH and _state_timer <= 0.42) or state == State.ATTACK
+
+
 func get_telegraph_direction() -> Vector2:
 	return _attack_direction
 

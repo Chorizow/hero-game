@@ -170,6 +170,7 @@ var _weapon_scale: Vector2 = Vector2(0.92, 0.92)
 var _armor_body_sprite: Sprite2D = null
 var _headgear_sprite: Sprite2D = null
 var _parry_indicator: Node2D = null
+var _counter_target: Node2D = null
 
 @onready var _visual: Sprite2D = $Visual
 @onready var _facing_indicator: ColorRect = $FacingIndicator
@@ -259,7 +260,7 @@ func _ready() -> void:
 
 	_parry_indicator = Node2D.new()
 	_parry_indicator.set_script(ParryIndicatorScript)
-	_parry_indicator.position = Vector2(0.0, -24.0)
+	_parry_indicator.position = Vector2(0.0, -21.0)
 	add_child(_parry_indicator)
 
 	WorldShadow.attach(self, 5.5, 2.6, 7.0)
@@ -580,11 +581,73 @@ func _start_guard() -> void:
 		_end_attack()
 	if _is_charging_heavy:
 		_cancel_heavy_charge()
+
+	# Spider-Man Remastered Active Counter: if a melee attacker is in its counter window,
+	# pressing Parry immediately snaps toward them, interrupts their attack, and deals riposte damage!
+	if _counter_target != null and is_instance_valid(_counter_target):
+		if _counter_target.has_method("is_parryable_now") and _counter_target.is_parryable_now():
+			_execute_active_counter(_counter_target)
+			return
+
 	_is_guarding = true
 	_parry_window_timer = parry_window
 	_shield_aura.visible = true
 	var shield_pos := global_position + guard_direction * 9.0
 	CombatVfx.spawn_ring(get_parent(), shield_pos, Color(0.55, 0.96, 1.0, 0.55), 5.0, 16.0, 0.14)
+
+
+func _execute_active_counter(target: Node2D) -> void:
+	_counter_target = null
+	if _parry_indicator != null and _parry_indicator.has_method("set_active"):
+		_parry_indicator.set_active(false)
+	_is_guarding = false
+	_parry_window_timer = 0.0
+	_shield_aura.visible = false
+	_shield_recoil = 2.0
+	_hurtbox.set_invincible_for(0.40)
+	current_stamina = minf(max_stamina, current_stamina + parry_stamina_refund)
+	stamina_changed.emit(current_stamina, max_stamina)
+	_hit_flash_timer = 0.14
+	SfxPlayer.play(self, "parry", 0.04)
+	add_screen_shake(5.0)
+	_apply_hitstop(0.085)
+	CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.88, 0.82, 0.36), 0.055)
+
+	var rel := target.global_position - global_position
+	var dist := rel.length()
+	var to_atk := rel.normalized() if dist > 0.01 else facing_direction
+	facing_direction = to_atk
+	guard_direction = to_atk
+	# Snappy soft lock-on dash toward the attacker (capped for wall-safe movement)
+	var snap_speed := clampf(dist * 4.6, 145.0, 275.0) if dist > 18.0 else 95.0
+	_thrust_lunge_velocity = to_atk * snap_speed
+	_attack_pivot.rotation = to_atk.angle()
+	_squash_scale = Vector2(1.24, 0.78)
+
+	# Interrupt the enemy's windup/attack immediately
+	if target.has_method("on_parried"):
+		target.on_parried(self)
+
+	# Animate our actual equipped weapon slashing through the counter
+	_play_sword_swing(-1.35, 1.35, 0.14, Color(1.0, 0.45, 0.38, 1.0))
+
+	var riposte_dmg := maxi(16, int(roundf(float(attack_power) * 1.15 * float(_tree_mods.get("atk_mult", 1.0)))))
+	var riposte_landed := false
+	var enemy_hb := target.get_node_or_null("HurtboxComponent")
+	if enemy_hb != null and enemy_hb.has_method("receive_hit"):
+		riposte_landed = enemy_hb.receive_hit(riposte_dmg, to_atk * 185.0, self)
+
+	var mid_pos := global_position + to_atk * minf(16.0, dist * 0.5)
+	CombatVfx.spawn_ring(get_parent(), mid_pos, Color(1.0, 0.42, 0.34, 0.92), 7.0, 40.0, 0.22)
+	CombatVfx.spawn_sparks(get_parent(), target.global_position, to_atk, Color(1.0, 0.92, 0.48, 1.0), 14, 2.0, 38.0, 88.0)
+	if riposte_landed:
+		CombatVfx.spawn_popup(get_parent(), global_position, "COUNTER! -%d" % riposte_dmg, Color(1.0, 0.92, 0.42, 1.0))
+	else:
+		CombatVfx.spawn_popup(get_parent(), global_position, "COUNTER!", Color(1.0, 0.92, 0.42, 1.0))
+
+	for comp_node in get_tree().get_nodes_in_group("companion"):
+		if comp_node != null and is_instance_valid(comp_node) and comp_node.has_method("on_hero_parry"):
+			comp_node.on_hero_parry()
 
 
 func _end_guard() -> void:
@@ -799,6 +862,21 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			_attack_timer = 0.24
 			_attack_cooldown_timer = 0.28
 			var rad := float(cfg.get("radius", 48.0))
+			# Full 360-degree weapon spin animation with sweeping crescent arc
+			if _sword_tween != null and _sword_tween.is_running():
+				_sword_tween.kill()
+			_attack_pivot.rotation = facing_direction.angle()
+			_attack_pivot.scale = Vector2(1.18, 1.18)
+			_sword_visual.position = Vector2(15.0, 0.0)
+			_sword_visual.rotation = 0.0
+			_slash_visual.visible = true
+			_slash_visual.self_modulate = col
+			_slash_visual.scale = Vector2(1.25, 1.25)
+			_sword_tween = create_tween()
+			_sword_tween.set_parallel(true)
+			_sword_tween.tween_property(_attack_pivot, "rotation", _attack_pivot.rotation + TAU, 0.23).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+			_sword_tween.tween_property(_slash_visual, "self_modulate:a", 0.0, 0.23).set_ease(Tween.EASE_IN)
+			_squash_scale = Vector2(1.16, 0.86)
 			CombatVfx.spawn_ring(get_parent(), global_position, col, 10.0, rad * 2.1, 0.24)
 			CombatVfx.spawn_sparks(get_parent(), global_position, facing_direction, col, 16, PI, 38.0, 88.0)
 			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
@@ -816,6 +894,15 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			_dash_stab_knockback = kb
 			_dash_stab_hit_ids.clear()
 			_hurtbox.set_invincible_for(0.18)
+			# Extend equipped weapon straight forward as a piercing lance
+			if _sword_tween != null and _sword_tween.is_running():
+				_sword_tween.kill()
+			_attack_pivot.rotation = _dash_stab_dir.angle()
+			_sword_visual.position = Vector2(6.0, 0.0)
+			_sword_visual.rotation = 0.0
+			_sword_tween = create_tween()
+			_sword_tween.tween_property(_sword_visual, "position", Vector2(20.0, 0.0), 0.08).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+			_squash_scale = Vector2(1.22, 0.80)
 			CombatVfx.spawn_thrust_beam(get_parent(), global_position, _dash_stab_dir, 48.0, 8.0, col, 0.22)
 			CombatVfx.spawn_sparks(get_parent(), global_position, _dash_stab_dir, col, 12, 0.65, 36.0, 88.0)
 			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
@@ -825,6 +912,11 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			_attack_cooldown_timer = 0.32
 			var length := float(cfg.get("length", 60.0))
 			var width := float(cfg.get("width", 24.0))
+			# Dramatic wide cleave swing with the equipped weapon
+			_attack_pivot.rotation = facing_direction.angle()
+			_attack_pivot.scale = Vector2(1.22, 1.22)
+			_play_sword_swing(-1.68, 1.68, 0.20, col)
+			_squash_scale = Vector2(1.18, 0.84)
 			CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, length, width, col, 0.26)
 			CombatVfx.spawn_sparks(get_parent(), global_position + facing_direction * 20.0, facing_direction, col, 16, 1.3, 40.0, 96.0)
 			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
@@ -837,6 +929,15 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			_is_attacking = true
 			_attack_timer = 0.18
 			_attack_cooldown_timer = 0.26
+			# Crisp weapon kickback animation when firing volley
+			if _sword_tween != null and _sword_tween.is_running():
+				_sword_tween.kill()
+			_attack_pivot.rotation = facing_direction.angle()
+			_sword_visual.position = Vector2(4.0, 0.0)
+			_sword_visual.rotation = 0.0
+			_sword_tween = create_tween()
+			_sword_tween.tween_property(_sword_visual, "position", Vector2(11.0, 0.0), 0.14).set_ease(Tween.EASE_OUT)
+			_squash_scale = Vector2(0.88, 1.12)
 			var cnt := int(cfg.get("count", 3))
 			var spread := float(cfg.get("spread", 0.35))
 			var base_ang := facing_direction.angle()
@@ -1729,10 +1830,12 @@ func apply_skill_tree_passives(mods: Dictionary) -> void:
 func _update_parry_indicator() -> void:
 	if _parry_indicator == null or not _parry_indicator.has_method("set_active"):
 		return
-	if _is_rolling or _guard_break_timer > 0.0:
+	if _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0:
+		_counter_target = null
 		_parry_indicator.set_active(false)
 		return
-	var threat_found := false
+	var best_enemy: Node2D = null
+	var best_dist := INF
 	for node in get_tree().get_nodes_in_group("enemy"):
 		var enemy := node as Node2D
 		if enemy == null or not is_instance_valid(enemy):
@@ -1740,15 +1843,16 @@ func _update_parry_indicator() -> void:
 		var hc := enemy.get_node_or_null("HealthComponent")
 		if hc != null and hc.has_method("is_dead") and hc.is_dead():
 			continue
-		if not enemy.has_method("is_telegraphing") or not enemy.is_telegraphing():
+		if not enemy.has_method("is_parryable_now") or not enemy.is_parryable_now():
 			continue
-		var threat_range := 115.0 if (enemy.is_in_group("boss") or "Charger" in enemy.name) else 78.0
+		var counter_range := 96.0 if (enemy.is_in_group("boss") or "Charger" in enemy.name) else 68.0
 		var dist := global_position.distance_to(enemy.global_position)
-		if dist > threat_range:
+		if dist > counter_range or dist >= best_dist:
 			continue
 		var attack_dir: Vector2 = enemy.get_telegraph_direction() if enemy.has_method("get_telegraph_direction") else (global_position - enemy.global_position).normalized()
 		var to_hero := (global_position - enemy.global_position).normalized()
-		if dist <= 38.0 or to_hero.dot(attack_dir) > 0.12:
-			threat_found = true
-			break
-	_parry_indicator.set_active(threat_found)
+		if dist <= 40.0 or to_hero.dot(attack_dir) > 0.05:
+			best_dist = dist
+			best_enemy = enemy
+	_counter_target = best_enemy
+	_parry_indicator.set_active(_counter_target != null)
