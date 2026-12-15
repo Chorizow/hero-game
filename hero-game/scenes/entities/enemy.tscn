@@ -1,0 +1,97 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemy.gd" id="1_enemy_script"]
+[ext_resource type="Script" path="res://scripts/components/health_component.gd" id="2_health_script"]
+[ext_resource type="Script" path="res://scripts/components/hurtbox_component.gd" id="3_hurtbox_script"]
+[ext_resource type="Script" path="res://scripts/components/hitbox_component.gd" id="4_hitbox_script"]
+[ext_resource type="Texture2D" path="res://assets/textures/enemy.png" id="5_enemy_tex"]
+[ext_resource type="Texture2D" path="res://assets/textures/enemy_axe.png" id="6_axe_tex"]
+[ext_resource type="Texture2D" path="res://assets/textures/slash_arc.png" id="7_slash_tex"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_enemy"]
+radius = 6.5
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_hurtbox"]
+size = Vector2(14, 14)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_attack"]
+size = Vector2(24, 24)
+
+[node name="Enemy" type="CharacterBody2D" groups=["enemy"]]
+collision_layer = 4
+collision_mask = 7
+motion_mode = 1
+script = ExtResource("1_enemy_script")
+
+[node name="Visual" type="Sprite2D" parent="."]
+texture = ExtResource("5_enemy_tex")
+
+[node name="FacingIndicator" type="ColorRect" parent="."]
+offset_left = -9.0
+offset_top = -2.0
+offset_right = -5.0
+offset_bottom = 2.0
+mouse_filter = 2
+color = Color(1, 0.8, 0.35, 0.7)
+
+[node name="HpBarBg" type="ColorRect" parent="."]
+offset_left = -8.0
+offset_top = -13.0
+offset_right = 8.0
+offset_bottom = -11.0
+mouse_filter = 2
+color = Color(0.12, 0.12, 0.14, 0.9)
+
+[node name="HpBarFill" type="ColorRect" parent="HpBarBg"]
+offset_right = 16.0
+offset_bottom = 2.0
+mouse_filter = 2
+color = Color(0.9, 0.26, 0.24, 1)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_enemy")
+
+[node name="HealthComponent" type="Node" parent="."]
+script = ExtResource("2_health_script")
+max_hp = 100
+
+[node name="HurtboxComponent" type="Area2D" parent="." node_paths=PackedStringArray("health_component")]
+collision_layer = 4
+collision_mask = 0
+script = ExtResource("3_hurtbox_script")
+health_component = NodePath("../HealthComponent")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="HurtboxComponent"]
+shape = SubResource("RectangleShape2D_hurtbox")
+
+[node name="AttackPivot" type="Node2D" parent="."]
+
+[node name="TelegraphVisual" type="ColorRect" parent="AttackPivot"]
+visible = false
+offset_left = 8.0
+offset_top = -12.0
+offset_right = 32.0
+offset_bottom = 12.0
+mouse_filter = 2
+color = Color(1, 0.45, 0.15, 0.35)
+
+[node name="WeaponVisual" type="Sprite2D" parent="AttackPivot"]
+position = Vector2(8, 4)
+texture = ExtResource("6_axe_tex")
+
+[node name="AttackVisual" type="Sprite2D" parent="AttackPivot"]
+visible = false
+position = Vector2(18, 0)
+scale = Vector2(1.2, 1.2)
+texture = ExtResource("7_slash_tex")
+
+[node name="AttackHitbox" type="Area2D" parent="AttackPivot"]
+collision_layer = 16
+collision_mask = 2
+script = ExtResource("4_hitbox_script")
+damage = 18
+knockback_force = 150.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="AttackPivot/AttackHitbox"]
+position = Vector2(20, 0)
+shape = SubResource("RectangleShape2D_attack")

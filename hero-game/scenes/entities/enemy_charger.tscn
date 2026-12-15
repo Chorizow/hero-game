@@ -1,0 +1,82 @@
+[gd_scene load_steps=10 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemy_charger.gd" id="1_charger_script"]
+[ext_resource type="Script" path="res://scripts/components/health_component.gd" id="2_health_script"]
+[ext_resource type="Script" path="res://scripts/components/hurtbox_component.gd" id="3_hurtbox_script"]
+[ext_resource type="Script" path="res://scripts/components/hitbox_component.gd" id="4_hitbox_script"]
+[ext_resource type="Texture2D" path="res://assets/textures/enemy_charger.png" id="5_charger_tex"]
+[ext_resource type="Texture2D" path="res://assets/textures/enemy_lance.png" id="6_lance_tex"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_charger"]
+radius = 7.5
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_hurtbox"]
+size = Vector2(16, 16)
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_charge_hit"]
+radius = 10.0
+
+[node name="EnemyCharger" type="CharacterBody2D" groups=["enemy"]]
+collision_layer = 4
+collision_mask = 7
+motion_mode = 1
+script = ExtResource("1_charger_script")
+
+[node name="Visual" type="Sprite2D" parent="."]
+scale = Vector2(1.2, 1.2)
+texture = ExtResource("5_charger_tex")
+
+[node name="HpBarBg" type="ColorRect" parent="."]
+offset_left = -10.0
+offset_top = -15.0
+offset_right = 10.0
+offset_bottom = -13.0
+mouse_filter = 2
+color = Color(0.12, 0.12, 0.14, 0.9)
+
+[node name="HpBarFill" type="ColorRect" parent="HpBarBg"]
+offset_right = 20.0
+offset_bottom = 2.0
+mouse_filter = 2
+color = Color(0.95, 0.42, 0.18, 1)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_charger")
+
+[node name="HealthComponent" type="Node" parent="."]
+script = ExtResource("2_health_script")
+max_hp = 160
+
+[node name="HurtboxComponent" type="Area2D" parent="." node_paths=PackedStringArray("health_component")]
+collision_layer = 4
+collision_mask = 0
+script = ExtResource("3_hurtbox_script")
+health_component = NodePath("../HealthComponent")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="HurtboxComponent"]
+shape = SubResource("RectangleShape2D_hurtbox")
+
+[node name="ChargePivot" type="Node2D" parent="."]
+
+[node name="ChargeLane" type="ColorRect" parent="ChargePivot"]
+visible = false
+offset_left = 8.0
+offset_top = -10.0
+offset_right = 110.0
+offset_bottom = 10.0
+mouse_filter = 2
+color = Color(1, 0.3, 0.12, 0.35)
+
+[node name="WeaponVisual" type="Sprite2D" parent="ChargePivot"]
+position = Vector2(10, 4)
+texture = ExtResource("6_lance_tex")
+
+[node name="ChargeHitbox" type="Area2D" parent="."]
+collision_layer = 16
+collision_mask = 2
+script = ExtResource("4_hitbox_script")
+damage = 28
+knockback_force = 200.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="ChargeHitbox"]
+shape = SubResource("CircleShape2D_charge_hit")

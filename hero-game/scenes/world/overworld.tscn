@@ -1,0 +1,222 @@
+[gd_scene load_steps=22 format=3]
+
+[ext_resource type="Script" path="res://scripts/overworld.gd" id="1_overworld_script"]
+[ext_resource type="Texture2D" path="res://assets/textures/ground_tile.png" id="2_verdant_tex"]
+[ext_resource type="Texture2D" path="res://assets/textures/ashen_tile.png" id="3_ashen_tex"]
+[ext_resource type="Texture2D" path="res://assets/textures/crypt_tile.png" id="4_crypt_tex"]
+[ext_resource type="PackedScene" path="res://scenes/entities/hero.tscn" id="5_hero_scene"]
+[ext_resource type="Script" path="res://scripts/progression_manager.gd" id="6_prog_script"]
+[ext_resource type="Script" path="res://scripts/party_manager.gd" id="7_party_script"]
+[ext_resource type="Script" path="res://scripts/quest_manager.gd" id="8_quest_script"]
+[ext_resource type="PackedScene" path="res://scenes/world/campfire.tscn" id="9_campfire_scene"]
+[ext_resource type="PackedScene" path="res://scenes/world/quest_board.tscn" id="10_quest_board_scene"]
+[ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="11_hud_scene"]
+[ext_resource type="PackedScene" path="res://scenes/ui/campfire_menu.tscn" id="12_campfire_menu_scene"]
+[ext_resource type="PackedScene" path="res://scenes/ui/rpg_menu.tscn" id="13_rpg_menu_scene"]
+[ext_resource type="PackedScene" path="res://scenes/ui/quest_board_menu.tscn" id="14_qb_menu_scene"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_outer_h"]
+size = Vector2(1600, 24)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_outer_v"]
+size = Vector2(24, 1200)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_crypt_top"]
+size = Vector2(520, 20)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_crypt_side"]
+size = Vector2(20, 380)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_crypt_gate_l"]
+size = Vector2(190, 20)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_crypt_gate_r"]
+size = Vector2(190, 20)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_pillar"]
+size = Vector2(28, 28)
+
+[node name="Overworld" type="Node2D"]
+script = ExtResource("1_overworld_script")
+
+[node name="VerdantGround" type="TextureRect" parent="."]
+texture_repeat = 2
+offset_left = -800.0
+offset_top = -600.0
+offset_right = 800.0
+offset_bottom = 600.0
+mouse_filter = 2
+texture = ExtResource("2_verdant_tex")
+stretch_mode = 1
+
+[node name="AshenGround" type="TextureRect" parent="."]
+texture_repeat = 2
+offset_left = 280.0
+offset_top = -600.0
+offset_right = 800.0
+offset_bottom = 600.0
+mouse_filter = 2
+texture = ExtResource("3_ashen_tex")
+stretch_mode = 1
+
+[node name="CryptGround" type="TextureRect" parent="."]
+texture_repeat = 2
+offset_left = -780.0
+offset_top = -580.0
+offset_right = -240.0
+offset_bottom = -180.0
+mouse_filter = 2
+texture = ExtResource("4_crypt_tex")
+stretch_mode = 1
+
+[node name="HavenPlaza" type="ColorRect" parent="."]
+offset_left = -100.0
+offset_top = -64.0
+offset_right = 100.0
+offset_bottom = 64.0
+mouse_filter = 2
+color = Color(0.42, 0.39, 0.33, 0.35)
+
+[node name="EastRoad" type="ColorRect" parent="."]
+offset_left = 100.0
+offset_top = -18.0
+offset_right = 440.0
+offset_bottom = 18.0
+mouse_filter = 2
+color = Color(0.45, 0.4, 0.32, 0.32)
+
+[node name="CryptRoad" type="ColorRect" parent="."]
+offset_left = -525.0
+offset_top = -200.0
+offset_right = -485.0
+offset_bottom = 20.0
+mouse_filter = 2
+color = Color(0.38, 0.4, 0.44, 0.32)
+
+[node name="WestLinkRoad" type="ColorRect" parent="."]
+offset_left = -525.0
+offset_top = -16.0
+offset_right = -100.0
+offset_bottom = 16.0
+mouse_filter = 2
+color = Color(0.42, 0.39, 0.33, 0.32)
+
+[node name="WorldBounds" type="StaticBody2D" parent="."]
+collision_layer = 1
+collision_mask = 0
+
+[node name="NorthWall" type="CollisionShape2D" parent="WorldBounds"]
+position = Vector2(0, -588)
+shape = SubResource("RectangleShape2D_outer_h")
+
+[node name="SouthWall" type="CollisionShape2D" parent="WorldBounds"]
+position = Vector2(0, 588)
+shape = SubResource("RectangleShape2D_outer_h")
+
+[node name="WestWall" type="CollisionShape2D" parent="WorldBounds"]
+position = Vector2(-788, 0)
+shape = SubResource("RectangleShape2D_outer_v")
+
+[node name="EastWall" type="CollisionShape2D" parent="WorldBounds"]
+position = Vector2(788, 0)
+shape = SubResource("RectangleShape2D_outer_v")
+
+[node name="CryptWallTopVis" type="ColorRect" parent="WorldBounds"]
+offset_left = -770.0
+offset_top = -575.0
+offset_right = -250.0
+offset_bottom = -555.0
+mouse_filter = 2
+color = Color(0.14, 0.16, 0.2, 1)
+
+[node name="CryptWallTop" type="CollisionShape2D" parent="WorldBounds"]
+position = Vector2(-510, -565)
+shape = SubResource("RectangleShape2D_crypt_top")
+
+[node name="CryptWallLeftVis" type="ColorRect" parent="WorldBounds"]
+offset_left = -770.0
+offset_top = -575.0
+offset_right = -750.0
+offset_bottom = -195.0
+mouse_filter = 2
+color = Color(0.14, 0.16, 0.2, 1)
+
+[node name="CryptWallLeft" type="CollisionShape2D" parent="WorldBounds"]
+position = Vector2(-760, -385)
+shape = SubResource("RectangleShape2D_crypt_side")
+
+[node name="CryptWallRightVis" type="ColorRect" parent="WorldBounds"]
+offset_left = -270.0
+offset_top = -575.0
+offset_right = -250.0
+offset_bottom = -195.0
+mouse_filter = 2
+color = Color(0.14, 0.16, 0.2, 1)
+
+[node name="CryptWallRight" type="CollisionShape2D" parent="WorldBounds"]
+position = Vector2(-260, -385)
+shape = SubResource("RectangleShape2D_crypt_side")
+
+[node name="CryptGateLeftVis" type="ColorRect" parent="WorldBounds"]
+offset_left = -770.0
+offset_top = -205.0
+offset_right = -580.0
+offset_bottom = -185.0
+mouse_filter = 2
+color = Color(0.14, 0.16, 0.2, 1)
+
+[node name="CryptGateLeft" type="CollisionShape2D" parent="WorldBounds"]
+position = Vector2(-675, -195)
+shape = SubResource("RectangleShape2D_crypt_gate_l")
+
+[node name="CryptGateRightVis" type="ColorRect" parent="WorldBounds"]
+offset_left = -440.0
+offset_top = -205.0
+offset_right = -250.0
+offset_bottom = -185.0
+mouse_filter = 2
+color = Color(0.14, 0.16, 0.2, 1)
+
+[node name="CryptGateRight" type="CollisionShape2D" parent="WorldBounds"]
+position = Vector2(-345, -195)
+shape = SubResource("RectangleShape2D_crypt_gate_r")
+
+[node name="AshenRockVis" type="ColorRect" parent="WorldBounds"]
+offset_left = 410.0
+offset_top = -60.0
+offset_right = 438.0
+offset_bottom = -32.0
+mouse_filter = 2
+color = Color(0.16, 0.12, 0.13, 1)
+
+[node name="AshenRockCol" type="CollisionShape2D" parent="WorldBounds"]
+position = Vector2(424, -46)
+shape = SubResource("RectangleShape2D_pillar")
+
+[node name="HavenCampfire" parent="." instance=ExtResource("9_campfire_scene")]
+position = Vector2(-56, -24)
+
+[node name="AshenCampfire" parent="." instance=ExtResource("9_campfire_scene")]
+position = Vector2(360, 0)
+
+[node name="QuestBoard" parent="." instance=ExtResource("10_quest_board_scene")]
+position = Vector2(56, -24)
+
+[node name="Hero" parent="." instance=ExtResource("5_hero_scene")]
+
+[node name="ProgressionManager" type="Node" parent="."]
+script = ExtResource("6_prog_script")
+
+[node name="PartyManager" type="Node" parent="."]
+script = ExtResource("7_party_script")
+
+[node name="QuestManager" type="Node" parent="."]
+script = ExtResource("8_quest_script")
+
+[node name="Hud" parent="." instance=ExtResource("11_hud_scene")]
+
+[node name="CampfireMenu" parent="." instance=ExtResource("12_campfire_menu_scene")]
+
+[node name="RpgMenu" parent="." instance=ExtResource("13_rpg_menu_scene")]
+
+[node name="QuestBoardMenu" parent="." instance=ExtResource("14_qb_menu_scene")]

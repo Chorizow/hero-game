@@ -1,0 +1,73 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemy_archer.gd" id="1_archer_script"]
+[ext_resource type="Script" path="res://scripts/components/health_component.gd" id="2_health_script"]
+[ext_resource type="Script" path="res://scripts/components/hurtbox_component.gd" id="3_hurtbox_script"]
+[ext_resource type="Texture2D" path="res://assets/textures/enemy_archer.png" id="4_archer_tex"]
+[ext_resource type="Texture2D" path="res://assets/textures/enemy_bow.png" id="5_bow_tex"]
+[ext_resource type="Texture2D" path="res://assets/textures/projectile.png" id="6_arrow_tex"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_archer"]
+radius = 5.5
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_hurtbox"]
+size = Vector2(12, 14)
+
+[node name="EnemyArcher" type="CharacterBody2D" groups=["enemy"]]
+collision_layer = 4
+collision_mask = 7
+motion_mode = 1
+script = ExtResource("1_archer_script")
+
+[node name="Visual" type="Sprite2D" parent="."]
+texture = ExtResource("4_archer_tex")
+
+[node name="HpBarBg" type="ColorRect" parent="."]
+offset_left = -7.0
+offset_top = -12.0
+offset_right = 7.0
+offset_bottom = -10.0
+mouse_filter = 2
+color = Color(0.12, 0.12, 0.14, 0.9)
+
+[node name="HpBarFill" type="ColorRect" parent="HpBarBg"]
+offset_right = 14.0
+offset_bottom = 2.0
+mouse_filter = 2
+color = Color(0.75, 0.36, 0.9, 1)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_archer")
+
+[node name="HealthComponent" type="Node" parent="."]
+script = ExtResource("2_health_script")
+max_hp = 65
+
+[node name="HurtboxComponent" type="Area2D" parent="." node_paths=PackedStringArray("health_component")]
+collision_layer = 4
+collision_mask = 0
+script = ExtResource("3_hurtbox_script")
+health_component = NodePath("../HealthComponent")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="HurtboxComponent"]
+shape = SubResource("RectangleShape2D_hurtbox")
+
+[node name="AimPivot" type="Node2D" parent="."]
+
+[node name="AimLine" type="ColorRect" parent="AimPivot"]
+visible = false
+offset_left = 10.0
+offset_top = -1.0
+offset_right = 140.0
+offset_bottom = 1.0
+mouse_filter = 2
+color = Color(1, 0.5, 0.25, 0.5)
+
+[node name="BowVisual" type="Sprite2D" parent="AimPivot"]
+position = Vector2(8, 0)
+texture = ExtResource("5_bow_tex")
+
+[node name="NockedArrow" type="Sprite2D" parent="AimPivot"]
+visible = false
+position = Vector2(8, 0)
+texture = ExtResource("6_arrow_tex")

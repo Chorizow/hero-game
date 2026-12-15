@@ -1,0 +1,459 @@
+extends CharacterBody2D
+class_name Companion
+
+signal downed_state_changed(is_down: bool)
+
+const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
+const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
+const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
+const VocationData = preload("res://scripts/data/vocation_data.gd")
+const PartyProjectileScene = preload("res://scenes/projectiles/party_projectile.tscn")
+
+enum CommandMode {
+	GO,
+	COME,
+	HELP,
+}
+
+enum State {
+	FOLLOW,
+	ENGAGE,
+	ATTACK,
+	DODGE,
+	RECOVER,
+	DOWN,
+}
+
+@export_group("Identity")
+@export var slot_index: int = 0
+@export var member_name: String = "Aegis"
+@export var vocation_id: String = "fighter"
+@export var is_permanent: bool = true
+
+@export_group("Movement")
+@export var move_speed: float = 88.0
+@export var follow_offset: Vector2 = Vector2(22, -18)
+@export var follow_stop_distance: float = 10.0
+@export var knockback_decay: float = 700.0
+
+@export_group("Tactics & Combat")
+@export var go_engage_range: float = 270.0
+@export var help_guard_range: float = 90.0
+@export var attack_range: float = 28.0
+@export var preferred_range: float = 24.0
+@export var attack_duration: float = 0.13
+@export var recover_duration: float = 0.45
+@export var revive_range: float = 30.0
+@export var heal_amount: int = 28
+@export var heal_cooldown: float = 6.5
+
+@export_group("Telegraph Dodge")
+@export var dodge_speed: float = 215.0
+@export var dodge_duration: float = 0.16
+@export var dodge_cooldown: float = 1.6
+@export var dodge_threat_range: float = 52.0
+
+const COLOR_NORMAL := Color(1.0, 1.0, 1.0, 1.0)
+const COLOR_COME := Color(0.75, 0.95, 1.0, 1.0)
+const COLOR_HELP := Color(0.72, 1.0, 0.78, 1.0)
+const COLOR_DODGE := Color(0.55, 0.95, 1.0, 0.72)
+const COLOR_FLASH := Color(2.4, 2.4, 2.4, 1.0)
+const COLOR_DOWN := Color(0.45, 0.5, 0.5, 0.45)
+
+var command_mode: CommandMode = CommandMode.GO
+var state: State = State.FOLLOW
+var facing_direction: Vector2 = Vector2.RIGHT
+
+var _is_ranged: bool = false
+var _can_heal: bool = false
+var _attack_damage: int = 18
+var _attack_knockback: float = 100.0
+var _slash_color: Color = Color(0.62, 0.98, 0.86, 0.85)
+var _vocation_label: String = "FGTR"
+
+var _state_timer: float = 0.0
+var _dodge_cooldown_timer: float = 0.0
+var _heal_cooldown_timer: float = 0.0
+var _attack_direction: Vector2 = Vector2.RIGHT
+var _dodge_direction: Vector2 = Vector2.RIGHT
+var _knockback_velocity: Vector2 = Vector2.ZERO
+var _hit_flash_timer: float = 0.0
+
+@onready var _visual: Sprite2D = $Visual
+@onready var _facing_indicator: ColorRect = $FacingIndicator
+@onready var _hp_fill: ColorRect = $HpBarBg/HpBarFill
+@onready var _revive_prompt: Label = $RevivePrompt
+@onready var _body_collision: CollisionShape2D = $CollisionShape2D
+@onready var _attack_pivot: Node2D = $AttackPivot
+@onready var _slash_visual: ColorRect = $AttackPivot/SlashVisual
+@onready var _weapon_hitbox: Area2D = $AttackPivot/WeaponHitbox
+@onready var _hurtbox: Area2D = $HurtboxComponent
+@onready var _health: Node = $HealthComponent
+
+
+func _ready() -> void:
+	_slash_visual.visible = false
+	_revive_prompt.visible = false
+	_weapon_hitbox.owner_node = self
+	_hurtbox.hurt.connect(_on_hurt)
+	_health.health_changed.connect(_on_health_changed)
+	_health.died.connect(_on_died)
+	apply_vocation(vocation_id)
+	WorldShadow.attach(self, 5.5, 2.6, 7.0)
+	_update_visuals()
+
+
+func configure(p_slot: int, p_name: String, p_vocation: String, p_permanent: bool) -> void:
+	slot_index = p_slot
+	member_name = p_name
+	vocation_id = p_vocation
+	is_permanent = p_permanent
+	if is_node_ready():
+		apply_vocation(vocation_id)
+
+
+func apply_vocation(p_vocation: String) -> void:
+	vocation_id = p_vocation
+	var cfg: Dictionary = VocationData.get_vocation(vocation_id)
+	_vocation_label = cfg["label"]
+	move_speed = cfg["move_speed"]
+	attack_range = cfg["attack_range"]
+	preferred_range = cfg["preferred_range"]
+	recover_duration = cfg["attack_cooldown"]
+	dodge_cooldown = cfg["dodge_cooldown"]
+	_is_ranged = cfg["is_ranged"]
+	_can_heal = cfg["can_heal"]
+	_attack_damage = cfg["damage"]
+	_attack_knockback = cfg["knockback"]
+	_slash_color = cfg["slash_color"]
+	follow_offset = cfg["formation_offset"] + Vector2(0.0, float(slot_index) * 4.0)
+
+	if _weapon_hitbox != null:
+		_weapon_hitbox.damage = _attack_damage
+		_weapon_hitbox.knockback_force = _attack_knockback
+	if _slash_visual != null:
+		_slash_visual.color = _slash_color
+	if _visual != null:
+		_visual.texture = null
+		TextureLoader.ensure_texture(_visual, cfg["texture"])
+	if _health != null:
+		_health.max_hp = cfg["max_hp"]
+		_health.reset_health()
+		_on_health_changed(_health.current_hp, _health.max_hp)
+
+
+func get_vocation_label() -> String:
+	return _vocation_label
+
+
+func set_command_mode(mode: CommandMode) -> void:
+	command_mode = mode
+	if mode == CommandMode.COME and state != State.DOWN and state != State.DODGE:
+		_enter_state(State.FOLLOW)
+
+
+func is_down() -> bool:
+	return state == State.DOWN
+
+
+func force_full_restore() -> void:
+	_knockback_velocity = Vector2.ZERO
+	_body_collision.set_deferred("disabled", false)
+	_revive_prompt.visible = false
+	var was_down := (state == State.DOWN)
+	_health.reset_health()
+	_enter_state(State.FOLLOW)
+	if was_down:
+		downed_state_changed.emit(false)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("interact") and state == State.DOWN:
+		_try_manual_revive()
+
+
+func _physics_process(delta: float) -> void:
+	if _hit_flash_timer > 0.0:
+		_hit_flash_timer = maxf(0.0, _hit_flash_timer - delta)
+	if _dodge_cooldown_timer > 0.0:
+		_dodge_cooldown_timer = maxf(0.0, _dodge_cooldown_timer - delta)
+	if _heal_cooldown_timer > 0.0:
+		_heal_cooldown_timer = maxf(0.0, _heal_cooldown_timer - delta)
+
+	_knockback_velocity = _knockback_velocity.move_toward(Vector2.ZERO, knockback_decay * delta)
+
+	var hero := _find_hero()
+
+	if state == State.DOWN:
+		velocity = Vector2.ZERO
+		_revive_prompt.visible = (hero != null and global_position.distance_to(hero.global_position) <= revive_range)
+		move_and_slide()
+		_update_visuals()
+		return
+
+	_revive_prompt.visible = false
+
+	# Telegraph dodge reflex
+	if state != State.DODGE and _dodge_cooldown_timer <= 0.0:
+		var dodge_dir := _check_telegraph_threat()
+		if dodge_dir != Vector2.ZERO:
+			_dodge_direction = dodge_dir
+			_enter_state(State.DODGE)
+
+	# Mage heals party proactively; any companion can emergency-heal in HELP mode
+	if _heal_cooldown_timer <= 0.0 and (_can_heal or command_mode == CommandMode.HELP):
+		_try_party_heal()
+
+	var enemy := _select_target_enemy(hero)
+
+	match state:
+		State.FOLLOW:
+			if enemy != null:
+				_enter_state(State.ENGAGE)
+			elif hero != null:
+				var anchor := hero.global_position + follow_offset
+				var to_anchor := anchor - global_position
+				var dist := to_anchor.length()
+				if dist > follow_stop_distance:
+					facing_direction = to_anchor / dist
+					velocity = (facing_direction * move_speed) + _knockback_velocity
+				else:
+					velocity = _knockback_velocity
+			else:
+				velocity = _knockback_velocity
+
+		State.ENGAGE:
+			if enemy == null:
+				_enter_state(State.FOLLOW)
+				velocity = _knockback_velocity
+			else:
+				var to_enemy := enemy.global_position - global_position
+				var dist := to_enemy.length()
+				if dist > 0.001:
+					facing_direction = to_enemy / dist
+
+				if _is_ranged:
+					if dist < 52.0:
+						velocity = (-facing_direction * move_speed) + _knockback_velocity
+					elif dist <= attack_range:
+						_attack_direction = facing_direction
+						_enter_state(State.ATTACK)
+						velocity = _knockback_velocity
+					else:
+						velocity = (facing_direction * move_speed) + _knockback_velocity
+				else:
+					if dist <= attack_range:
+						_attack_direction = facing_direction
+						_enter_state(State.ATTACK)
+						velocity = _knockback_velocity
+					else:
+						velocity = (facing_direction * move_speed) + _knockback_velocity
+
+		State.ATTACK:
+			velocity = _knockback_velocity
+			_state_timer -= delta
+			if _state_timer <= 0.0:
+				_enter_state(State.RECOVER)
+
+		State.DODGE:
+			velocity = _dodge_direction * dodge_speed
+			_state_timer -= delta
+			if _state_timer <= 0.0:
+				_enter_state(State.FOLLOW)
+
+		State.RECOVER:
+			velocity = _knockback_velocity
+			_state_timer -= delta
+			if _state_timer <= 0.0:
+				if enemy != null:
+					_enter_state(State.ENGAGE)
+				else:
+					_enter_state(State.FOLLOW)
+
+	move_and_slide()
+	_update_visuals()
+
+
+func _enter_state(new_state: State) -> void:
+	if state == State.ATTACK:
+		_slash_visual.visible = false
+		_weapon_hitbox.deactivate()
+	elif state == State.DODGE:
+		_hurtbox.is_invincible = false
+
+	state = new_state
+
+	match state:
+		State.ATTACK:
+			_state_timer = attack_duration
+			_attack_pivot.rotation = _attack_direction.angle()
+			if _is_ranged:
+				_fire_party_projectile()
+			else:
+				_slash_visual.visible = true
+				_weapon_hitbox.activate()
+				CombatVfx.spawn_sparks(get_parent(), global_position + _attack_direction * 12.0, _attack_direction, _slash_color, 4, 1.0, 18.0, 38.0)
+		State.DODGE:
+			_state_timer = dodge_duration
+			_dodge_cooldown_timer = dodge_cooldown
+			_hurtbox.is_invincible = true
+			facing_direction = _dodge_direction
+		State.RECOVER:
+			_state_timer = recover_duration
+		State.DOWN:
+			_slash_visual.visible = false
+			_weapon_hitbox.deactivate()
+			_hurtbox.is_invincible = false
+
+
+func _fire_party_projectile() -> void:
+	if get_parent() == null:
+		return
+	var proj := PartyProjectileScene.instantiate()
+	proj.global_position = global_position + (_attack_direction * 9.0)
+	proj.direction = _attack_direction
+	proj.damage = _attack_damage
+	proj.knockback_force = _attack_knockback
+	proj.shooter = self
+	proj.tint = _slash_color
+	get_parent().add_child(proj)
+
+
+func _check_telegraph_threat() -> Vector2:
+	for node in get_tree().get_nodes_in_group("enemy"):
+		var enemy := node as Node2D
+		if enemy == null or not is_instance_valid(enemy):
+			continue
+		if not enemy.has_method("is_telegraphing") or not enemy.is_telegraphing():
+			continue
+		var dist := global_position.distance_to(enemy.global_position)
+		if dist > dodge_threat_range:
+			continue
+		var attack_dir: Vector2 = enemy.get_telegraph_direction() if enemy.has_method("get_telegraph_direction") else (global_position - enemy.global_position).normalized()
+		var to_me := (global_position - enemy.global_position).normalized()
+		if to_me.dot(attack_dir) > 0.35:
+			var perp := Vector2(-attack_dir.y, attack_dir.x)
+			if randf() < 0.5:
+				perp = -perp
+			return perp.normalized()
+	return Vector2.ZERO
+
+
+func _try_party_heal() -> void:
+	var lowest_node: Node2D = null
+	var lowest_hc: Node = null
+	var lowest_ratio: float = 0.78
+
+	for node in get_tree().get_nodes_in_group("party"):
+		var body := node as Node2D
+		if body == null or not is_instance_valid(body):
+			continue
+		var hc := body.get_node_or_null("HealthComponent")
+		if hc == null or hc.is_dead() or hc.max_hp <= 0:
+			continue
+		var ratio := float(hc.current_hp) / float(hc.max_hp)
+		if ratio < lowest_ratio:
+			lowest_ratio = ratio
+			lowest_node = body
+			lowest_hc = hc
+
+	if lowest_node != null and lowest_hc != null:
+		var amount := heal_amount if _can_heal else 20
+		lowest_hc.heal(amount)
+		_heal_cooldown_timer = heal_cooldown if _can_heal else 9.0
+		CombatVfx.spawn_ring(get_parent(), lowest_node.global_position, Color(0.35, 1.0, 0.55, 0.75), 6.0, 26.0, 0.25)
+		CombatVfx.spawn_popup(get_parent(), lowest_node.global_position, "+%d HP" % amount, Color(0.35, 1.0, 0.55, 1.0))
+
+
+func _select_target_enemy(hero: Node2D) -> Node2D:
+	if command_mode == CommandMode.COME:
+		return null
+
+	var enemies := get_tree().get_nodes_in_group("enemy")
+	var best: Node2D = null
+	var best_dist_sq := INF
+	var origin := hero.global_position if (command_mode == CommandMode.HELP and hero != null) else global_position
+	var max_range := help_guard_range if command_mode == CommandMode.HELP else go_engage_range
+	var max_range_sq := max_range * max_range
+
+	for node in enemies:
+		var body := node as Node2D
+		if body == null or not is_instance_valid(body):
+			continue
+		var hc := body.get_node_or_null("HealthComponent")
+		if hc != null and hc.has_method("is_dead") and hc.is_dead():
+			continue
+		var dist_sq := origin.distance_squared_to(body.global_position)
+		if dist_sq <= max_range_sq and dist_sq < best_dist_sq:
+			best_dist_sq = dist_sq
+			best = body
+	return best
+
+
+func _try_manual_revive() -> void:
+	var hero := _find_hero()
+	if hero == null or global_position.distance_to(hero.global_position) > revive_range:
+		return
+	_revive(0.65)
+
+
+func _revive(hp_ratio: float) -> void:
+	if state != State.DOWN:
+		return
+	_knockback_velocity = Vector2.ZERO
+	_health.current_hp = maxi(1, int(roundf(float(_health.max_hp) * hp_ratio)))
+	_health.health_changed.emit(_health.current_hp, _health.max_hp)
+	_body_collision.set_deferred("disabled", false)
+	_revive_prompt.visible = false
+	_enter_state(State.FOLLOW)
+	downed_state_changed.emit(false)
+	CombatVfx.spawn_ring(get_parent(), global_position, Color(0.45, 1.0, 0.72, 0.8), 6.0, 28.0, 0.24)
+	CombatVfx.spawn_popup(get_parent(), global_position, "REVIVED!", Color(0.45, 1.0, 0.72, 1.0))
+
+
+func _find_hero() -> Node2D:
+	var players := get_tree().get_nodes_in_group("player")
+	if players.is_empty():
+		return null
+	return players[0] as Node2D
+
+
+func _on_hurt(amount: int, knockback: Vector2, _source: Node2D) -> void:
+	_knockback_velocity = knockback
+	_hit_flash_timer = 0.1
+	CombatVfx.spawn_popup(get_parent(), global_position, "-%d" % amount, Color(1.0, 0.45, 0.35, 1.0))
+
+
+func _on_health_changed(current_hp: int, max_hp: int) -> void:
+	if _hp_fill != null and max_hp > 0:
+		var ratio := clampf(float(current_hp) / float(max_hp), 0.0, 1.0)
+		_hp_fill.size.x = 14.0 * ratio
+
+
+func _on_died() -> void:
+	_enter_state(State.DOWN)
+	_body_collision.set_deferred("disabled", true)
+	downed_state_changed.emit(true)
+	CombatVfx.spawn_popup(get_parent(), global_position, "DOWN!", Color(1.0, 0.35, 0.35, 1.0))
+
+
+func _update_visuals() -> void:
+	var dir := _attack_direction if state == State.ATTACK else facing_direction
+	if _visual != null:
+		if _hit_flash_timer > 0.0:
+			_visual.self_modulate = COLOR_FLASH
+		elif state == State.DOWN:
+			_visual.self_modulate = COLOR_DOWN
+		elif state == State.DODGE:
+			_visual.self_modulate = COLOR_DODGE
+		elif command_mode == CommandMode.COME:
+			_visual.self_modulate = COLOR_COME
+		elif command_mode == CommandMode.HELP:
+			_visual.self_modulate = COLOR_HELP
+		else:
+			_visual.self_modulate = COLOR_NORMAL
+		if absf(dir.x) > 0.1:
+			_visual.flip_h = dir.x < 0.0
+	if _facing_indicator != null:
+		var offset := dir * 6.0
+		_facing_indicator.position = offset - (_facing_indicator.size * 0.5)

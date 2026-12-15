@@ -1,0 +1,285 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/hud.gd" id="1_hud_script"]
+
+[node name="Hud" type="CanvasLayer"]
+script = ExtResource("1_hud_script")
+
+[node name="PartyPanel" type="PanelContainer" parent="."]
+offset_left = 4.0
+offset_top = 4.0
+offset_right = 80.0
+offset_bottom = 66.0
+mouse_filter = 2
+
+[node name="VBox" type="VBoxContainer" parent="PartyPanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="HpBarBg" type="ColorRect" parent="PartyPanel/VBox"]
+custom_minimum_size = Vector2(68, 4)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.16, 0.08, 0.09, 0.95)
+
+[node name="HpBarFill" type="ColorRect" parent="PartyPanel/VBox/HpBarBg"]
+offset_right = 68.0
+offset_bottom = 4.0
+mouse_filter = 2
+color = Color(0.84, 0.22, 0.24, 1)
+
+[node name="StBarBg" type="ColorRect" parent="PartyPanel/VBox"]
+custom_minimum_size = Vector2(68, 3)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.16, 0.14, 0.08, 0.95)
+
+[node name="StBarFill" type="ColorRect" parent="PartyPanel/VBox/StBarBg"]
+offset_right = 68.0
+offset_bottom = 3.0
+mouse_filter = 2
+color = Color(0.92, 0.76, 0.24, 1)
+
+[node name="MpBarBg" type="ColorRect" parent="PartyPanel/VBox"]
+custom_minimum_size = Vector2(68, 3)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.08, 0.12, 0.2, 0.95)
+
+[node name="MpBarFill" type="ColorRect" parent="PartyPanel/VBox/MpBarBg"]
+offset_right = 68.0
+offset_bottom = 3.0
+mouse_filter = 2
+color = Color(0.28, 0.62, 0.96, 1)
+
+[node name="HeroFlaskLabel" type="Label" parent="PartyPanel/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.45, 0.98, 0.62, 1)
+theme_override_font_sizes/font_size = 5
+text = "FLK 3/3 [R]"
+
+[node name="Comp0Label" type="Label" parent="PartyPanel/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 5
+text = "AEGIS FGT 100%"
+
+[node name="Comp1Label" type="Label" parent="PartyPanel/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 5
+text = "LYRA RNG 100%"
+
+[node name="Comp2Label" type="Label" parent="PartyPanel/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 5
+text = "SOLIS MAG 100%"
+
+[node name="AiModeLabel" type="Label" parent="PartyPanel/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.55, 0.96, 0.82, 1)
+theme_override_font_sizes/font_size = 5
+text = "AI:GO"
+
+[node name="WavePanel" type="PanelContainer" parent="."]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -92.0
+offset_top = 4.0
+offset_right = -4.0
+offset_bottom = 24.0
+grow_horizontal = 0
+mouse_filter = 2
+
+[node name="VBox" type="VBoxContainer" parent="WavePanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 1
+
+[node name="WaveLabel" type="Label" parent="WavePanel/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.9, 0.45, 1)
+theme_override_font_sizes/font_size = 5
+text = "VERDANT CROSSING"
+horizontal_alignment = 2
+
+[node name="RpgLabel" type="Label" parent="WavePanel/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.75, 0.95, 0.82, 1)
+theme_override_font_sizes/font_size = 5
+text = "LV1 +3 | 50G"
+horizontal_alignment = 2
+
+[node name="BossPanel" type="PanelContainer" parent="."]
+visible = false
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -80.0
+offset_top = 6.0
+offset_right = 80.0
+offset_bottom = 26.0
+grow_horizontal = 2
+mouse_filter = 2
+
+[node name="VBox" type="VBoxContainer" parent="BossPanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="BossNameLabel" type="Label" parent="BossPanel/VBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.78, 0.4, 1)
+theme_override_font_sizes/font_size = 5
+text = "CINDER KNIGHT"
+horizontal_alignment = 1
+
+[node name="BossBarBg" type="ColorRect" parent="BossPanel/VBox"]
+custom_minimum_size = Vector2(150, 5)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.18, 0.06, 0.08, 0.95)
+
+[node name="BossBarFill" type="ColorRect" parent="BossPanel/VBox/BossBarBg"]
+offset_right = 150.0
+offset_bottom = 5.0
+mouse_filter = 2
+color = Color(0.88, 0.2, 0.22, 1)
+
+[node name="BiomeBanner" type="Label" parent="."]
+visible = false
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -90.0
+offset_top = 34.0
+offset_right = 90.0
+offset_bottom = 46.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.92, 0.6, 1)
+theme_override_font_sizes/font_size = 8
+text = "VERDANT CROSSING"
+horizontal_alignment = 1
+
+[node name="SkillPanel" type="PanelContainer" parent="."]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -152.0
+offset_top = -18.0
+offset_right = -4.0
+offset_bottom = -4.0
+grow_horizontal = 0
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="HBox" type="HBoxContainer" parent="SkillPanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 5
+
+[node name="Skill0Label" type="Label" parent="SkillPanel/HBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 5
+text = "1:SWEEP"
+
+[node name="Skill1Label" type="Label" parent="SkillPanel/HBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 5
+text = "2:STAB"
+
+[node name="Skill2Label" type="Label" parent="SkillPanel/HBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 5
+text = "3:BASH"
+
+[node name="Skill3Label" type="Label" parent="SkillPanel/HBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 5
+text = "4:SMITE"
+
+[node name="HintPanel" type="PanelContainer" parent="."]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 4.0
+offset_top = -18.0
+offset_right = 98.0
+offset_bottom = -4.0
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="HintLabel" type="Label" parent="HintPanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.84, 0.82, 0.72, 1)
+theme_override_font_sizes/font_size = 5
+text = "[TAB]MENU [H]KEYS"
+
+[node name="LegendPanel" type="PanelContainer" parent="."]
+visible = false
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 4.0
+offset_top = -78.0
+offset_right = 118.0
+offset_bottom = -20.0
+grow_vertical = 0
+mouse_filter = 2
+
+[node name="LegendVBox" type="VBoxContainer" parent="LegendPanel"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 1
+
+[node name="MoveLegend" type="Label" parent="LegendPanel/LegendVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 5
+text = "WASD:MOVE  SPC:ROLL"
+
+[node name="SprintLegend" type="Label" parent="LegendPanel/LegendVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 5
+text = "SHIFT:SPRINT TOGGLE"
+
+[node name="AttackLegend" type="Label" parent="LegendPanel/LegendVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 5
+text = "LMB:COMBO MMB:THRUST"
+
+[node name="GuardLegend" type="Label" parent="LegendPanel/LegendVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 5
+text = "RMB/F:GUARD/PARRY"
+
+[node name="SkillLegend" type="Label" parent="LegendPanel/LegendVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 5
+text = "1-4:SKILLS  R:FLASK"
+
+[node name="CommandLegend" type="Label" parent="LegendPanel/LegendVBox"]
+layout_mode = 2
+mouse_filter = 2
+theme_override_font_sizes/font_size = 5
+text = "Z/X/C:PARTY E:INTERACT"

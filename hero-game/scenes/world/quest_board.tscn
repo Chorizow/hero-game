@@ -1,0 +1,21 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/quest_board.gd" id="1_qb_script"]
+[ext_resource type="Texture2D" path="res://assets/textures/quest_board.png" id="2_qb_tex"]
+
+[node name="QuestBoard" type="Node2D"]
+script = ExtResource("1_qb_script")
+
+[node name="Visual" type="Sprite2D" parent="."]
+texture = ExtResource("2_qb_tex")
+
+[node name="PromptLabel" type="Label" parent="."]
+offset_left = -42.0
+offset_top = -20.0
+offset_right = 42.0
+offset_bottom = -10.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.92, 0.55, 1)
+theme_override_font_sizes/font_size = 5
+text = "[E] QUEST BOARD"
+horizontal_alignment = 1

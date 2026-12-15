@@ -1,0 +1,47 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/boss_enemy.gd" id="1_boss_script"]
+[ext_resource type="Script" path="res://scripts/components/health_component.gd" id="2_health_script"]
+[ext_resource type="Script" path="res://scripts/components/hurtbox_component.gd" id="3_hurtbox_script"]
+[ext_resource type="Texture2D" path="res://assets/textures/boss_cinder.png" id="4_boss_tex"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_boss"]
+radius = 9.0
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_boss_hurt"]
+size = Vector2(20, 22)
+
+[node name="BossEnemy" type="CharacterBody2D" groups=["boss", "enemy"]]
+collision_layer = 4
+collision_mask = 3
+motion_mode = 1
+script = ExtResource("1_boss_script")
+
+[node name="TelegraphRing" type="ColorRect" parent="."]
+visible = false
+offset_left = -46.0
+offset_top = -46.0
+offset_right = 46.0
+offset_bottom = 46.0
+mouse_filter = 2
+color = Color(1, 0.35, 0.15, 0.35)
+
+[node name="Visual" type="Sprite2D" parent="."]
+texture = ExtResource("4_boss_tex")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_boss")
+
+[node name="HealthComponent" type="Node" parent="."]
+script = ExtResource("2_health_script")
+max_hp = 380
+
+[node name="HurtboxComponent" type="Area2D" parent="." node_paths=PackedStringArray("health_component")]
+collision_layer = 4
+collision_mask = 0
+script = ExtResource("3_hurtbox_script")
+health_component = NodePath("../HealthComponent")
+invincibility_duration = 0.06
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="HurtboxComponent"]
+shape = SubResource("RectangleShape2D_boss_hurt")

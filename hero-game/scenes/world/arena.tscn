@@ -1,0 +1,111 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/entities/hero.tscn" id="1_hero_scene"]
+[ext_resource type="Script" path="res://scripts/party_manager.gd" id="2_party_manager_script"]
+[ext_resource type="PackedScene" path="res://scenes/ui/hud.tscn" id="3_hud_scene"]
+[ext_resource type="Texture2D" path="res://assets/textures/ground_tile.png" id="4_ground_tex"]
+[ext_resource type="Script" path="res://scripts/wave_manager.gd" id="5_wave_script"]
+[ext_resource type="Script" path="res://scripts/arena.gd" id="6_arena_script"]
+[ext_resource type="PackedScene" path="res://scenes/world/campfire.tscn" id="7_campfire_scene"]
+[ext_resource type="PackedScene" path="res://scenes/ui/campfire_menu.tscn" id="8_campfire_menu_scene"]
+[ext_resource type="Script" path="res://scripts/progression_manager.gd" id="9_prog_script"]
+[ext_resource type="PackedScene" path="res://scenes/ui/rpg_menu.tscn" id="10_rpg_menu_scene"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_wall_h"]
+size = Vector2(640, 16)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_wall_v"]
+size = Vector2(16, 360)
+
+[node name="Arena" type="Node2D"]
+script = ExtResource("6_arena_script")
+
+[node name="Ground" type="TextureRect" parent="."]
+texture_repeat = 2
+offset_left = -320.0
+offset_top = -180.0
+offset_right = 320.0
+offset_bottom = 180.0
+mouse_filter = 2
+texture = ExtResource("4_ground_tex")
+stretch_mode = 1
+
+[node name="InnerFloor" type="ColorRect" parent="."]
+offset_left = -120.0
+offset_top = -70.0
+offset_right = 120.0
+offset_bottom = 70.0
+mouse_filter = 2
+color = Color(0.24, 0.32, 0.26, 0.25)
+
+[node name="Walls" type="StaticBody2D" parent="."]
+collision_layer = 1
+collision_mask = 0
+
+[node name="TopWallVisual" type="ColorRect" parent="Walls"]
+offset_left = -320.0
+offset_top = -180.0
+offset_right = 320.0
+offset_bottom = -164.0
+mouse_filter = 2
+color = Color(0.1, 0.13, 0.12, 1)
+
+[node name="BottomWallVisual" type="ColorRect" parent="Walls"]
+offset_left = -320.0
+offset_top = 164.0
+offset_right = 320.0
+offset_bottom = 180.0
+mouse_filter = 2
+color = Color(0.1, 0.13, 0.12, 1)
+
+[node name="LeftWallVisual" type="ColorRect" parent="Walls"]
+offset_left = -320.0
+offset_top = -180.0
+offset_right = -304.0
+offset_bottom = 180.0
+mouse_filter = 2
+color = Color(0.1, 0.13, 0.12, 1)
+
+[node name="RightWallVisual" type="ColorRect" parent="Walls"]
+offset_left = 304.0
+offset_top = -180.0
+offset_right = 320.0
+offset_bottom = 180.0
+mouse_filter = 2
+color = Color(0.1, 0.13, 0.12, 1)
+
+[node name="TopWall" type="CollisionShape2D" parent="Walls"]
+position = Vector2(0, -172)
+shape = SubResource("RectangleShape2D_wall_h")
+
+[node name="BottomWall" type="CollisionShape2D" parent="Walls"]
+position = Vector2(0, 172)
+shape = SubResource("RectangleShape2D_wall_h")
+
+[node name="LeftWall" type="CollisionShape2D" parent="Walls"]
+position = Vector2(-312, 0)
+shape = SubResource("RectangleShape2D_wall_v")
+
+[node name="RightWall" type="CollisionShape2D" parent="Walls"]
+position = Vector2(312, 0)
+shape = SubResource("RectangleShape2D_wall_v")
+
+[node name="Campfire" parent="." instance=ExtResource("7_campfire_scene")]
+position = Vector2(-150, 0)
+
+[node name="Hero" parent="." instance=ExtResource("1_hero_scene")]
+
+[node name="ProgressionManager" type="Node" parent="."]
+script = ExtResource("9_prog_script")
+
+[node name="PartyManager" type="Node" parent="."]
+script = ExtResource("2_party_manager_script")
+
+[node name="WaveManager" type="Node" parent="."]
+script = ExtResource("5_wave_script")
+
+[node name="Hud" parent="." instance=ExtResource("3_hud_scene")]
+
+[node name="CampfireMenu" parent="." instance=ExtResource("8_campfire_menu_scene")]
+
+[node name="RpgMenu" parent="." instance=ExtResource("10_rpg_menu_scene")]

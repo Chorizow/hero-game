@@ -1,0 +1,137 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://scripts/hero.gd" id="1_hero_script"]
+[ext_resource type="Script" path="res://scripts/components/health_component.gd" id="2_health_script"]
+[ext_resource type="Script" path="res://scripts/components/hurtbox_component.gd" id="3_hurtbox_script"]
+[ext_resource type="Script" path="res://scripts/components/hitbox_component.gd" id="4_hitbox_script"]
+[ext_resource type="Texture2D" path="res://assets/textures/hero.png" id="5_hero_tex"]
+[ext_resource type="Texture2D" path="res://assets/textures/sword.png" id="6_sword_tex"]
+[ext_resource type="Texture2D" path="res://assets/textures/shield.png" id="7_shield_tex"]
+[ext_resource type="Texture2D" path="res://assets/textures/slash_arc.png" id="8_slash_tex"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_hero"]
+radius = 5.0
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_hurtbox"]
+size = Vector2(10, 12)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_sword"]
+size = Vector2(18, 22)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_heavy_thrust"]
+size = Vector2(38, 11)
+
+[node name="Hero" type="CharacterBody2D" groups=["party", "player"]]
+collision_layer = 2
+collision_mask = 5
+motion_mode = 1
+script = ExtResource("1_hero_script")
+
+[node name="Visual" type="Sprite2D" parent="."]
+texture = ExtResource("5_hero_tex")
+
+[node name="FacingIndicator" type="ColorRect" parent="."]
+offset_left = -1.0
+offset_top = 5.0
+offset_right = 1.0
+offset_bottom = 7.0
+mouse_filter = 2
+color = Color(0.96, 0.92, 0.55, 0.75)
+
+[node name="HpBarBg" type="ColorRect" parent="."]
+offset_left = -7.0
+offset_top = -12.0
+offset_right = 7.0
+offset_bottom = -10.0
+mouse_filter = 2
+color = Color(0.12, 0.12, 0.14, 0.9)
+
+[node name="HpBarFill" type="ColorRect" parent="HpBarBg"]
+offset_right = 14.0
+offset_bottom = 2.0
+mouse_filter = 2
+color = Color(0.28, 0.82, 0.44, 1)
+
+[node name="ChargeBarBg" type="ColorRect" parent="."]
+visible = false
+offset_left = -7.0
+offset_top = 10.0
+offset_right = 7.0
+offset_bottom = 12.0
+mouse_filter = 2
+color = Color(0.12, 0.12, 0.14, 0.9)
+
+[node name="ChargeBarFill" type="ColorRect" parent="ChargeBarBg"]
+offset_right = 0.0
+offset_bottom = 2.0
+mouse_filter = 2
+color = Color(1, 0.82, 0.28, 1)
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_hero")
+
+[node name="Camera2D" type="Camera2D" parent="."]
+position_smoothing_enabled = true
+position_smoothing_speed = 8.0
+
+[node name="HealthComponent" type="Node" parent="."]
+script = ExtResource("2_health_script")
+max_hp = 100
+
+[node name="HurtboxComponent" type="Area2D" parent="." node_paths=PackedStringArray("health_component")]
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("3_hurtbox_script")
+health_component = NodePath("../HealthComponent")
+invincibility_duration = 0.4
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="HurtboxComponent"]
+shape = SubResource("RectangleShape2D_hurtbox")
+
+[node name="AttackPivot" type="Node2D" parent="."]
+
+[node name="SwordVisual" type="Sprite2D" parent="AttackPivot"]
+position = Vector2(9, 4)
+texture = ExtResource("6_sword_tex")
+
+[node name="SlashVisual" type="Sprite2D" parent="AttackPivot"]
+visible = false
+position = Vector2(15, 0)
+texture = ExtResource("8_slash_tex")
+
+[node name="SwordHitbox" type="Area2D" parent="AttackPivot"]
+collision_layer = 8
+collision_mask = 4
+script = ExtResource("4_hitbox_script")
+damage = 25
+knockback_force = 140.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="AttackPivot/SwordHitbox"]
+position = Vector2(15, 0)
+shape = SubResource("RectangleShape2D_sword")
+
+[node name="HeavyHitbox" type="Area2D" parent="AttackPivot"]
+collision_layer = 8
+collision_mask = 4
+script = ExtResource("4_hitbox_script")
+damage = 55
+knockback_force = 210.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="AttackPivot/HeavyHitbox"]
+position = Vector2(24, 0)
+shape = SubResource("RectangleShape2D_heavy_thrust")
+
+[node name="ShieldPivot" type="Node2D" parent="."]
+
+[node name="ShieldAura" type="ColorRect" parent="ShieldPivot"]
+visible = false
+offset_left = 7.0
+offset_top = -7.0
+offset_right = 14.0
+offset_bottom = 7.0
+mouse_filter = 2
+color = Color(0.55, 0.95, 1, 0.65)
+
+[node name="ShieldVisual" type="Sprite2D" parent="ShieldPivot"]
+position = Vector2(6, -3)
+texture = ExtResource("7_shield_tex")

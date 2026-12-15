@@ -1,0 +1,201 @@
+extends RefCounted
+
+const STARTING_CLASSES := {
+	"vanguard": {
+		"id": "vanguard",
+		"name": "Vanguard",
+		"desc": "Balanced frontline knight",
+		"stats": {"str": 12, "dex": 9, "int": 6, "vit": 12, "end": 11},
+		"starter_weapon": "iron_longsword",
+	},
+	"mercenary": {
+		"id": "mercenary",
+		"name": "Mercenary",
+		"desc": "Swift dexterous duelist",
+		"stats": {"str": 9, "dex": 13, "int": 7, "vit": 10, "end": 11},
+		"starter_weapon": "curved_scimitar",
+	},
+	"spellblade": {
+		"id": "spellblade",
+		"name": "Spellblade",
+		"desc": "Arcane-infused warrior",
+		"stats": {"str": 8, "dex": 9, "int": 13, "vit": 9, "end": 10},
+		"starter_weapon": "runed_blade",
+	},
+	"paladin": {
+		"id": "paladin",
+		"name": "Paladin",
+		"desc": "Holy strength & smite",
+		"stats": {"str": 11, "dex": 7, "int": 11, "vit": 11, "end": 10},
+		"starter_weapon": "iron_longsword",
+	},
+}
+
+const CLASS_ORDER: Array[String] = ["vanguard", "mercenary", "spellblade", "paladin"]
+
+# Elden Ring-style weapons: ANY weapon can be equipped once stat requirements are met
+const WEAPONS := {
+	"iron_longsword": {
+		"id": "iron_longsword",
+		"name": "Iron Longsword",
+		"base_damage": 20,
+		"reach": 24.0,
+		"speed_mult": 1.0,
+		"req_str": 8,
+		"req_dex": 8,
+		"req_int": 0,
+		"scale_str": 0.8,
+		"scale_dex": 0.6,
+		"scale_int": 0.0,
+		"price": 60,
+		"craft_ore": 0,
+		"craft_ember": 0,
+	},
+	"curved_scimitar": {
+		"id": "curved_scimitar",
+		"name": "Curved Scimitar",
+		"base_damage": 18,
+		"reach": 22.0,
+		"speed_mult": 1.18,
+		"req_str": 7,
+		"req_dex": 11,
+		"req_int": 0,
+		"scale_str": 0.3,
+		"scale_dex": 1.1,
+		"scale_int": 0.0,
+		"price": 85,
+		"craft_ore": 2,
+		"craft_ember": 0,
+	},
+	"runed_blade": {
+		"id": "runed_blade",
+		"name": "Runed Blade",
+		"base_damage": 21,
+		"reach": 25.0,
+		"speed_mult": 1.04,
+		"req_str": 7,
+		"req_dex": 8,
+		"req_int": 12,
+		"scale_str": 0.3,
+		"scale_dex": 0.4,
+		"scale_int": 1.15,
+		"price": 110,
+		"craft_ore": 2,
+		"craft_ember": 2,
+	},
+	"estoc_rapier": {
+		"id": "estoc_rapier",
+		"name": "Estoc Rapier",
+		"base_damage": 23,
+		"reach": 30.0,
+		"speed_mult": 1.12,
+		"req_str": 8,
+		"req_dex": 13,
+		"req_int": 0,
+		"scale_str": 0.4,
+		"scale_dex": 1.25,
+		"scale_int": 0.0,
+		"price": 130,
+		"craft_ore": 3,
+		"craft_ember": 1,
+	},
+	"claymore": {
+		"id": "claymore",
+		"name": "Claymore",
+		"base_damage": 31,
+		"reach": 33.0,
+		"speed_mult": 0.88,
+		"req_str": 14,
+		"req_dex": 10,
+		"req_int": 0,
+		"scale_str": 1.35,
+		"scale_dex": 0.5,
+		"scale_int": 0.0,
+		"price": 165,
+		"craft_ore": 4,
+		"craft_ember": 1,
+	},
+	"sunlit_halberd": {
+		"id": "sunlit_halberd",
+		"name": "Sunlit Halberd",
+		"base_damage": 36,
+		"reach": 36.0,
+		"speed_mult": 0.9,
+		"req_str": 15,
+		"req_dex": 9,
+		"req_int": 12,
+		"scale_str": 1.2,
+		"scale_dex": 0.3,
+		"scale_int": 1.1,
+		"price": 240,
+		"craft_ore": 5,
+		"craft_ember": 3,
+	},
+}
+
+const WEAPON_ORDER: Array[String] = [
+	"iron_longsword",
+	"curved_scimitar",
+	"runed_blade",
+	"estoc_rapier",
+	"claymore",
+	"sunlit_halberd",
+]
+
+const SKILL_TREE := {
+	"iron_vitality": {
+		"id": "iron_vitality",
+		"name": "Iron Vitality",
+		"desc": "+25 Max HP",
+		"cost": 1,
+		"prereq": "",
+	},
+	"relentless_endurance": {
+		"id": "relentless_endurance",
+		"name": "Relentless",
+		"desc": "+25 Stamina & +10 Regen",
+		"cost": 1,
+		"prereq": "",
+	},
+	"arcane_flow": {
+		"id": "arcane_flow",
+		"name": "Arcane Flow",
+		"desc": "+30 Mana & +4 MP/s",
+		"cost": 1,
+		"prereq": "",
+	},
+	"blade_mastery": {
+		"id": "blade_mastery",
+		"name": "Blade Mastery",
+		"desc": "+18% Weapon Damage",
+		"cost": 1,
+		"prereq": "iron_vitality",
+	},
+	"aegis_guard": {
+		"id": "aegis_guard",
+		"name": "Aegis Guard",
+		"desc": "-30% Block Stam Drain",
+		"cost": 1,
+		"prereq": "relentless_endurance",
+	},
+	"divine_conduit": {
+		"id": "divine_conduit",
+		"name": "Divine Conduit",
+		"desc": "+25% Active Skill Dmg",
+		"cost": 1,
+		"prereq": "arcane_flow",
+	},
+}
+
+const SKILL_TREE_ORDER: Array[String] = [
+	"iron_vitality",
+	"relentless_endurance",
+	"arcane_flow",
+	"blade_mastery",
+	"aegis_guard",
+	"divine_conduit",
+]
+
+
+static func get_weapon(weapon_id: String) -> Dictionary:
+	return WEAPONS.get(weapon_id, WEAPONS["iron_longsword"])

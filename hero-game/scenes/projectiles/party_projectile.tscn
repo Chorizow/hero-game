@@ -1,0 +1,18 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/party_projectile.gd" id="1_pproj_script"]
+[ext_resource type="Texture2D" path="res://assets/textures/party_projectile.png" id="2_pproj_tex"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_pproj"]
+radius = 3.0
+
+[node name="PartyProjectile" type="Area2D"]
+collision_layer = 8
+collision_mask = 5
+script = ExtResource("1_pproj_script")
+
+[node name="Visual" type="Sprite2D" parent="."]
+texture = ExtResource("2_pproj_tex")
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_pproj")

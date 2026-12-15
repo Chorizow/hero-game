@@ -1,0 +1,75 @@
+extends Area2D
+class_name EnemyProjectile
+
+const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
+const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
+
+@export var speed: float = 155.0
+@export var damage: int = 14
+@export var knockback_force: float = 110.0
+@export var lifetime: float = 2.6
+
+var direction: Vector2 = Vector2.RIGHT
+var shooter: Node2D = null
+var _age: float = 0.0
+var _trail_timer: float = 0.0
+var _reflected: bool = false
+
+@onready var _visual: Sprite2D = $Visual
+
+
+func _ready() -> void:
+	TextureLoader.ensure_texture(_visual, "res://assets/textures/projectile.png")
+	rotation = direction.angle()
+	z_index = 15
+	area_entered.connect(_on_area_entered)
+	body_entered.connect(_on_body_entered)
+
+
+func _physics_process(delta: float) -> void:
+	global_position += direction * speed * delta
+	rotation = direction.angle()
+	_age += delta
+	_trail_timer += delta
+	if _trail_timer >= 0.045:
+		_trail_timer = 0.0
+		var col := Color(0.45, 0.96, 1.0, 0.85) if _reflected else Color(1.0, 0.65, 0.25, 0.8)
+		CombatVfx.spawn_sparks(get_parent(), global_position - direction * 5.0, -direction, col, 1, 0.35, 8.0, 18.0)
+	if _age >= lifetime:
+		queue_free()
+
+
+func _on_area_entered(area: Area2D) -> void:
+	if area == null or not area.has_method("receive_hit"):
+		return
+	var kb := direction * knockback_force
+	if area.receive_hit(damage, kb, self):
+		var outcome: String = area.last_hit_result if "last_hit_result" in area else "hit"
+		if outcome == "parried" and not _reflected:
+			_reflect(area.get_parent() as Node2D)
+		else:
+			CombatVfx.spawn_sparks(get_parent(), global_position, -direction, Color(1.0, 0.72, 0.3, 1.0), 6, 1.4, 20.0, 45.0)
+			queue_free()
+
+
+func _reflect(parrier: Node2D) -> void:
+	_reflected = true
+	_age = 0.0
+	if shooter != null and is_instance_valid(shooter):
+		direction = (shooter.global_position - global_position).normalized()
+	else:
+		direction = -direction
+	rotation = direction.angle()
+	shooter = parrier
+	speed *= 1.85
+	damage = 32
+	knockback_force = 160.0
+	collision_layer = 8
+	collision_mask = 5
+	if _visual != null:
+		_visual.self_modulate = Color(0.55, 0.96, 1.0, 1.0)
+
+
+func _on_body_entered(_body: Node2D) -> void:
+	CombatVfx.spawn_sparks(get_parent(), global_position, -direction, Color(1.0, 0.72, 0.3, 1.0), 5, 1.4, 18.0, 40.0)
+	queue_free()

@@ -1,0 +1,1122 @@
+extends CharacterBody2D
+class_name Hero
+
+signal stamina_changed(current_stamina: float, max_stamina: float)
+signal mana_changed(current_mana: float, max_mana: float)
+signal flasks_changed(current_flasks: int, max_flasks: int)
+
+const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
+const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
+const SkillData = preload("res://scripts/data/skill_data.gd")
+const ReachCursorScript = preload("res://scripts/vfx/attack_reach_cursor.gd")
+const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
+const GameSettings = preload("res://scripts/data/game_settings.gd")
+const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
+
+@export_group("Movement & Sprint")
+@export var move_speed: float = 95.0
+@export var sprint_speed_multiplier: float = 1.48
+@export var sprint_stamina_cost_per_sec: float = 18.0
+@export var attack_move_multiplier: float = 0.45
+@export var charge_move_multiplier: float = 0.32
+@export var guard_move_multiplier: float = 0.42
+
+@export_group("Stamina & Dodge Roll")
+@export var max_stamina: float = 100.0
+@export var stamina_regen_rate: float = 58.0
+@export var guard_stamina_regen_multiplier: float = 0.3
+@export var stamina_regen_delay: float = 0.32
+@export var roll_stamina_cost: float = 24.0
+@export var roll_speed: float = 235.0
+@export var roll_duration: float = 0.24
+@export var roll_cooldown: float = 0.32
+
+@export_group("Mana")
+@export var max_mana: float = 100.0
+@export var mana_regen_rate: float = 12.0
+@export var mana_regen_delay: float = 0.65
+
+@export_group("Shield Guard & Parry")
+@export var parry_window: float = 0.22
+@export var guard_frontal_dot: float = 0.15
+@export var parry_stamina_refund: float = 30.0
+@export var block_stamina_multiplier: float = 0.85
+@export var guard_break_duration: float = 0.65
+
+@export_group("Combat & Charged Heavy Thrust")
+@export var combo_window: float = 0.6
+@export var heavy_min_stamina: float = 22.0
+@export var heavy_max_stamina: float = 35.0
+@export var heavy_max_charge_time: float = 0.8
+@export var heavy_attack_duration: float = 0.18
+@export var heavy_cooldown: float = 0.38
+@export var knockback_decay: float = 700.0
+
+@export_group("Healing Flasks")
+@export var max_flasks: int = 3
+@export var flask_heal_amount: int = 45
+
+const COLOR_NORMAL := Color(1.0, 1.0, 1.0, 1.0)
+const COLOR_ROLL := Color(0.58, 0.92, 1.0, 0.78)
+const COLOR_SPRINT := Color(1.08, 1.08, 1.12, 1.0)
+const COLOR_PARRY_READY := Color(1.25, 1.32, 1.45, 1.0)
+const COLOR_CHARGING := Color(1.25, 1.12, 0.75, 1.0)
+const COLOR_CHARGED_FULL := Color(1.6, 1.35, 0.65, 1.0)
+const COLOR_HIT := Color(2.4, 2.4, 2.4, 1.0)
+const COLOR_GUARD_BROKEN := Color(1.2, 0.6, 0.6, 1.0)
+
+const COMBO_DAMAGES: Array[int] = [20, 24, 38]
+const COMBO_KNOCKBACKS: Array[float] = [120.0, 135.0, 185.0]
+const COMBO_DURATIONS: Array[float] = [0.12, 0.12, 0.16]
+const COMBO_COOLDOWNS: Array[float] = [0.19, 0.19, 0.34]
+const COMBO_HITSTOPS: Array[float] = [0.028, 0.032, 0.06]
+const COMBO_SHAKES: Array[float] = [1.5, 1.8, 3.6]
+
+var facing_direction: Vector2 = Vector2.RIGHT
+var guard_direction: Vector2 = Vector2.RIGHT
+var current_stamina: float = 100.0
+var current_mana: float = 100.0
+var current_flasks: int = 3
+var attack_power: int = 24
+var weapon_reach: float = 24.0
+var skill_damage_mult: float = 1.0
+
+var equipped_skills: Array[String] = [
+	"circular_sweep",
+	"dash_stab",
+	"shield_bash",
+	"divine_smite",
+]
+var skill_cooldowns: Array[float] = [0.0, 0.0, 0.0, 0.0]
+
+var _reach_cursor: Node2D = null
+var _stamina_regen_timer: float = 0.0
+var _mana_regen_timer: float = 0.0
+
+var _is_sprinting: bool = false
+var _sprint_dust_timer: float = 0.0
+
+var _is_rolling: bool = false
+var _roll_timer: float = 0.0
+var _roll_cooldown_timer: float = 0.0
+var _roll_direction: Vector2 = Vector2.ZERO
+
+var _is_guarding: bool = false
+var _parry_window_timer: float = 0.0
+var _guard_break_timer: float = 0.0
+var _shield_recoil: float = 0.0
+
+var _is_attacking: bool = false
+var _is_charging_heavy: bool = false
+var _heavy_charge_time: float = 0.0
+var _heavy_full_notified: bool = false
+var _is_heavy_thrusting: bool = false
+var _thrust_lunge_velocity: Vector2 = Vector2.ZERO
+
+var _is_dash_stabbing: bool = false
+var _dash_stab_timer: float = 0.0
+var _dash_stab_dir: Vector2 = Vector2.RIGHT
+var _dash_stab_speed: float = 285.0
+var _dash_stab_damage: int = 48
+var _dash_stab_knockback: float = 195.0
+var _dash_stab_hit_ids: Dictionary = {}
+
+var _attack_timer: float = 0.0
+var _attack_cooldown_timer: float = 0.0
+var _combo_step: int = 0
+var _combo_reset_timer: float = 0.0
+var _active_hitstop: float = 0.03
+var _active_shake: float = 1.5
+var _active_impact_frame: bool = false
+var _active_slash_color: Color = Color(0.98, 0.95, 0.72, 1.0)
+
+var _knockback_velocity: Vector2 = Vector2.ZERO
+var _hit_flash_timer: float = 0.0
+var _hitstop_active: bool = false
+var _shake_strength: float = 0.0
+var _sword_tween: Tween = null
+var _anim_time: float = 0.0
+var _roll_ghost_timer: float = 0.0
+var _weapon_tint: Color = Color(1.0, 1.0, 1.0, 1.0)
+var _weapon_scale: Vector2 = Vector2.ONE
+
+@onready var _visual: Sprite2D = $Visual
+@onready var _facing_indicator: ColorRect = $FacingIndicator
+@onready var _hp_fill: ColorRect = $HpBarBg/HpBarFill
+@onready var _charge_bar_bg: ColorRect = $ChargeBarBg
+@onready var _charge_bar_fill: ColorRect = $ChargeBarBg/ChargeBarFill
+@onready var _camera: Camera2D = $Camera2D
+@onready var _attack_pivot: Node2D = $AttackPivot
+@onready var _sword_visual: Sprite2D = $AttackPivot/SwordVisual
+@onready var _slash_visual: Sprite2D = $AttackPivot/SlashVisual
+@onready var _sword_hitbox: Area2D = $AttackPivot/SwordHitbox
+@onready var _heavy_hitbox: Area2D = $AttackPivot/HeavyHitbox
+@onready var _shield_pivot: Node2D = $ShieldPivot
+@onready var _shield_visual: Sprite2D = $ShieldPivot/ShieldVisual
+@onready var _shield_aura: ColorRect = $ShieldPivot/ShieldAura
+@onready var _hurtbox: Area2D = $HurtboxComponent
+@onready var _health: Node = $HealthComponent
+
+
+func _ready() -> void:
+	TextureLoader.ensure_texture(_visual, "res://assets/textures/hero.png")
+	TextureLoader.ensure_texture(_sword_visual, "res://assets/textures/sword.png")
+	TextureLoader.ensure_texture(_shield_visual, "res://assets/textures/shield.png")
+	TextureLoader.ensure_texture(_slash_visual, "res://assets/textures/slash_arc.png")
+
+	current_stamina = max_stamina
+	stamina_changed.emit(current_stamina, max_stamina)
+	current_mana = max_mana
+	mana_changed.emit(current_mana, max_mana)
+	current_flasks = max_flasks
+	flasks_changed.emit(current_flasks, max_flasks)
+
+	_slash_visual.visible = false
+	_shield_aura.visible = false
+	_charge_bar_bg.visible = false
+
+	_sword_hitbox.owner_node = self
+	_sword_hitbox.hit_landed.connect(_on_sword_hit_landed)
+	_heavy_hitbox.owner_node = self
+	_heavy_hitbox.hit_landed.connect(_on_sword_hit_landed)
+
+	_hurtbox.hurt.connect(_on_hurt)
+	_health.health_changed.connect(_on_health_changed)
+	_health.died.connect(_on_died)
+	_on_health_changed(_health.current_hp, _health.max_hp)
+
+	_reach_cursor = ReachCursorScript.new()
+	_reach_cursor.reach_radius = weapon_reach
+	add_child(_reach_cursor)
+
+	WorldShadow.attach(self, 5.5, 2.6, 7.0)
+	apply_camera_settings()
+	_update_visuals()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if GameSettings.scroll_wheel_zoom and event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			GameSettings.adjust_zoom(GameSettings.ZOOM_STEP)
+			apply_camera_settings()
+			return
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			GameSettings.adjust_zoom(-GameSettings.ZOOM_STEP)
+			apply_camera_settings()
+			return
+	if _guard_break_timer > 0.0:
+		return
+	if event.is_action_pressed("sprint"):
+		var move_vec := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+		if _is_sprinting:
+			_is_sprinting = false
+		elif move_vec != Vector2.ZERO and current_stamina > 5.0 and not _is_guarding and not _is_attacking and not _is_charging_heavy and not _is_rolling:
+			_is_sprinting = true
+	elif event.is_action_pressed("guard"):
+		_aim_guard_from_event(event)
+		_start_guard()
+	elif event.is_action_released("guard"):
+		_end_guard()
+	elif event.is_action_pressed("attack"):
+		_aim_at_mouse_if_click(event)
+		_try_light_attack()
+	elif event.is_action_pressed("heavy_attack"):
+		_aim_at_mouse_if_click(event)
+		_start_heavy_charge()
+	elif event.is_action_released("heavy_attack"):
+		if _is_charging_heavy:
+			_aim_at_mouse_if_click(event)
+			_release_heavy_thrust()
+	elif event.is_action_pressed("skill_1"):
+		_try_cast_skill(0)
+	elif event.is_action_pressed("skill_2"):
+		_try_cast_skill(1)
+	elif event.is_action_pressed("skill_3"):
+		_try_cast_skill(2)
+	elif event.is_action_pressed("skill_4"):
+		_try_cast_skill(3)
+	elif event.is_action_pressed("use_flask"):
+		_try_use_flask()
+
+
+func _aim_at_mouse_if_click(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var to_mouse := get_global_mouse_position() - global_position
+		if to_mouse != Vector2.ZERO:
+			facing_direction = to_mouse.normalized()
+
+
+func _aim_at_mouse_for_skill() -> void:
+	var to_mouse := get_global_mouse_position() - global_position
+	if to_mouse.length() > 4.0:
+		facing_direction = to_mouse.normalized()
+
+
+func _aim_guard_from_event(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var to_mouse := get_global_mouse_position() - global_position
+		if to_mouse != Vector2.ZERO:
+			guard_direction = to_mouse.normalized()
+			facing_direction = guard_direction
+			return
+	guard_direction = facing_direction
+
+
+func _physics_process(delta: float) -> void:
+	if _roll_cooldown_timer > 0.0:
+		_roll_cooldown_timer = maxf(0.0, _roll_cooldown_timer - delta)
+	if _attack_cooldown_timer > 0.0:
+		_attack_cooldown_timer = maxf(0.0, _attack_cooldown_timer - delta)
+	if _hit_flash_timer > 0.0:
+		_hit_flash_timer = maxf(0.0, _hit_flash_timer - delta)
+	if _guard_break_timer > 0.0:
+		_guard_break_timer = maxf(0.0, _guard_break_timer - delta)
+	if _shield_recoil > 0.0:
+		_shield_recoil = maxf(0.0, _shield_recoil - delta * 18.0)
+
+	for i in range(skill_cooldowns.size()):
+		if skill_cooldowns[i] > 0.0:
+			skill_cooldowns[i] = maxf(0.0, skill_cooldowns[i] - delta)
+
+	if _combo_reset_timer > 0.0:
+		_combo_reset_timer = maxf(0.0, _combo_reset_timer - delta)
+		if _combo_reset_timer <= 0.0:
+			_combo_step = 0
+
+	var input_dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+
+	# Sprint toggle stays on while moving and turns off automatically when stopped
+	if _is_sprinting:
+		if input_dir == Vector2.ZERO or _is_guarding or _is_attacking or _is_charging_heavy or _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0:
+			_is_sprinting = false
+		else:
+			var drain := sprint_stamina_cost_per_sec * delta
+			if current_stamina <= drain:
+				current_stamina = 0.0
+				stamina_changed.emit(current_stamina, max_stamina)
+				_stamina_regen_timer = stamina_regen_delay
+				_is_sprinting = false
+			else:
+				current_stamina -= drain
+				stamina_changed.emit(current_stamina, max_stamina)
+				_stamina_regen_timer = stamina_regen_delay
+				_sprint_dust_timer += delta
+				if _sprint_dust_timer >= 0.11:
+					_sprint_dust_timer = 0.0
+					CombatVfx.spawn_sparks(get_parent(), global_position + Vector2(0, 5), -input_dir, Color(0.82, 0.86, 0.84, 0.65), 2, 0.6, 12.0, 24.0)
+
+	_update_stamina(delta)
+	_update_mana(delta)
+	_update_camera_shake(delta)
+
+	_knockback_velocity = _knockback_velocity.move_toward(Vector2.ZERO, knockback_decay * delta)
+	_thrust_lunge_velocity = _thrust_lunge_velocity.move_toward(Vector2.ZERO, 900.0 * delta)
+
+	if _is_guarding and not Input.is_action_pressed("guard"):
+		_end_guard()
+
+	if _is_charging_heavy:
+		if not Input.is_action_pressed("heavy_attack"):
+			_release_heavy_thrust()
+		else:
+			_heavy_charge_time = minf(heavy_max_charge_time, _heavy_charge_time + delta)
+			if Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
+				var to_mouse := get_global_mouse_position() - global_position
+				if to_mouse != Vector2.ZERO:
+					facing_direction = to_mouse.normalized()
+			elif input_dir != Vector2.ZERO:
+				facing_direction = input_dir.normalized()
+
+			var ratio := clampf(_heavy_charge_time / heavy_max_charge_time, 0.0, 1.0)
+			_charge_bar_bg.visible = true
+			_charge_bar_fill.size.x = 14.0 * ratio
+			if ratio >= 0.98 and not _heavy_full_notified:
+				_heavy_full_notified = true
+				_charge_bar_fill.color = Color(1.0, 0.96, 0.55, 1.0)
+				var tip_pos := global_position + facing_direction * 6.0
+				CombatVfx.spawn_ring(get_parent(), tip_pos, Color(1.0, 0.88, 0.3, 0.85), 5.0, 22.0, 0.16)
+				CombatVfx.spawn_sparks(get_parent(), tip_pos, facing_direction, Color(1.0, 0.9, 0.35, 1.0), 8, 2.2, 24.0, 52.0)
+
+	if _is_guarding:
+		if _parry_window_timer > 0.0:
+			_parry_window_timer = maxf(0.0, _parry_window_timer - delta)
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+			var to_mouse := get_global_mouse_position() - global_position
+			if to_mouse != Vector2.ZERO:
+				guard_direction = to_mouse.normalized()
+				facing_direction = guard_direction
+		elif input_dir != Vector2.ZERO:
+			guard_direction = input_dir.normalized()
+			facing_direction = guard_direction
+	elif not _is_rolling and not _is_dash_stabbing and not _is_attacking and not _is_charging_heavy and _guard_break_timer <= 0.0:
+		var to_mouse := get_global_mouse_position() - global_position
+		if to_mouse.length() > 3.0:
+			facing_direction = to_mouse.normalized()
+		elif input_dir != Vector2.ZERO:
+			facing_direction = input_dir.normalized()
+
+	if _guard_break_timer <= 0.0 and Input.is_action_just_pressed("dash") and not _is_rolling and not _is_dash_stabbing and _roll_cooldown_timer <= 0.0:
+		if _consume_stamina(roll_stamina_cost):
+			_start_roll(input_dir)
+
+	if _is_attacking:
+		_attack_timer -= delta
+		if _attack_timer <= 0.0:
+			_end_attack()
+
+	if _is_dash_stabbing:
+		velocity = _dash_stab_dir * _dash_stab_speed
+		_dash_stab_timer -= delta
+		_check_dash_stab_hits()
+		if _dash_stab_timer <= 0.0:
+			_end_dash_stab()
+	elif _is_rolling:
+		velocity = _roll_direction * roll_speed
+		_roll_timer -= delta
+		_roll_ghost_timer += delta
+		if _roll_ghost_timer >= 0.07:
+			_roll_ghost_timer = 0.0
+			_spawn_roll_ghost()
+		if _roll_timer <= 0.0:
+			_end_roll()
+	elif _guard_break_timer > 0.0:
+		velocity = _knockback_velocity
+	else:
+		var mult := 1.0
+		if _is_guarding:
+			mult = guard_move_multiplier
+		elif _is_charging_heavy:
+			mult = charge_move_multiplier
+		elif _is_attacking:
+			mult = attack_move_multiplier
+		elif _is_sprinting:
+			mult = sprint_speed_multiplier
+		velocity = (input_dir * move_speed * mult) + _thrust_lunge_velocity + _knockback_velocity
+
+	move_and_slide()
+	_anim_time += delta * (11.0 if velocity.length() > 15.0 else 3.2)
+	_update_visuals()
+
+
+func _update_stamina(delta: float) -> void:
+	if _is_sprinting or _is_charging_heavy:
+		return
+	if _stamina_regen_timer > 0.0:
+		_stamina_regen_timer = maxf(0.0, _stamina_regen_timer - delta)
+		return
+	if current_stamina < max_stamina:
+		var rate := stamina_regen_rate * (guard_stamina_regen_multiplier if _is_guarding else 1.0)
+		current_stamina = minf(max_stamina, current_stamina + rate * delta)
+		stamina_changed.emit(current_stamina, max_stamina)
+
+
+func _update_mana(delta: float) -> void:
+	if _mana_regen_timer > 0.0:
+		_mana_regen_timer = maxf(0.0, _mana_regen_timer - delta)
+		return
+	if current_mana < max_mana:
+		current_mana = minf(max_mana, current_mana + mana_regen_rate * delta)
+		mana_changed.emit(current_mana, max_mana)
+
+
+func _consume_stamina(cost: float) -> bool:
+	if cost <= 0.0:
+		return true
+	if current_stamina < cost:
+		return false
+	current_stamina = maxf(0.0, current_stamina - cost)
+	_stamina_regen_timer = stamina_regen_delay
+	stamina_changed.emit(current_stamina, max_stamina)
+	return true
+
+
+func _consume_mana(cost: float) -> bool:
+	if cost <= 0.0:
+		return true
+	if current_mana < cost:
+		return false
+	current_mana = maxf(0.0, current_mana - cost)
+	_mana_regen_timer = mana_regen_delay
+	mana_changed.emit(current_mana, max_mana)
+	return true
+
+
+func _start_guard() -> void:
+	if _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0:
+		return
+	_is_sprinting = false
+	if _is_attacking:
+		_end_attack()
+	if _is_charging_heavy:
+		_cancel_heavy_charge()
+	_is_guarding = true
+	_parry_window_timer = parry_window
+	_shield_aura.visible = true
+	var shield_pos := global_position + guard_direction * 9.0
+	CombatVfx.spawn_ring(get_parent(), shield_pos, Color(0.55, 0.96, 1.0, 0.55), 5.0, 16.0, 0.14)
+
+
+func _end_guard() -> void:
+	_is_guarding = false
+	_parry_window_timer = 0.0
+	_shield_aura.visible = false
+
+
+func evaluate_incoming_hit(amount: int, knockback: Vector2, source: Node2D) -> String:
+	if not _is_guarding or _guard_break_timer > 0.0:
+		return "hit"
+
+	var incoming_from := Vector2.ZERO
+	if source != null and is_instance_valid(source):
+		incoming_from = (source.global_position - global_position).normalized()
+	elif knockback != Vector2.ZERO:
+		incoming_from = -knockback.normalized()
+
+	if incoming_from != Vector2.ZERO and incoming_from.dot(guard_direction) < guard_frontal_dot:
+		return "hit"
+
+	var shield_world_pos := global_position + (guard_direction * 10.0)
+
+	if _parry_window_timer > 0.0:
+		_parry_window_timer = 0.0
+		_shield_recoil = 2.0
+		_hurtbox.set_invincible_for(0.32)
+		current_stamina = minf(max_stamina, current_stamina + parry_stamina_refund)
+		stamina_changed.emit(current_stamina, max_stamina)
+		_hit_flash_timer = 0.12
+		SfxPlayer.play(self, "parry", 0.04)
+		add_screen_shake(4.8)
+		_apply_hitstop(0.095)
+		CombatVfx.spawn_impact_frame(get_tree(), Color(0.85, 0.98, 1.0, 0.42), 0.06)
+
+		CombatVfx.spawn_ring(get_parent(), shield_world_pos, Color(1.0, 0.92, 0.4, 0.9), 8.0, 44.0, 0.24)
+		CombatVfx.spawn_sparks(get_parent(), shield_world_pos, guard_direction, Color(1.0, 0.92, 0.45, 1.0), 14, 2.2, 42.0, 92.0)
+		CombatVfx.spawn_sparks(get_parent(), shield_world_pos, guard_direction, Color(0.45, 0.96, 1.0, 1.0), 8, 1.8, 30.0, 75.0)
+		CombatVfx.spawn_popup(get_parent(), global_position, "PARRY!", Color(1.0, 0.92, 0.35, 1.0))
+
+		if source != null and is_instance_valid(source) and source.has_method("on_parried"):
+			source.on_parried(self)
+		return "parried"
+
+	var stamina_cost := float(amount) * block_stamina_multiplier
+	_stamina_regen_timer = stamina_regen_delay
+	_shield_recoil = 3.5
+	_knockback_velocity = knockback * 0.45
+
+	if current_stamina >= stamina_cost:
+		current_stamina = maxf(0.0, current_stamina - stamina_cost)
+		stamina_changed.emit(current_stamina, max_stamina)
+		SfxPlayer.play(self, "block", 0.06)
+		_hurtbox.set_invincible_for(0.18)
+		add_screen_shake(2.0)
+		_apply_hitstop(0.035)
+		CombatVfx.spawn_ring(get_parent(), shield_world_pos, Color(0.55, 0.85, 1.0, 0.75), 6.0, 22.0, 0.16)
+		CombatVfx.spawn_sparks(get_parent(), shield_world_pos, guard_direction, Color(0.75, 0.92, 1.0, 1.0), 8, 1.5, 25.0, 58.0)
+		CombatVfx.spawn_popup(get_parent(), global_position, "BLOCK", Color(0.65, 0.88, 1.0, 1.0))
+		return "blocked"
+	else:
+		current_stamina = 0.0
+		stamina_changed.emit(current_stamina, max_stamina)
+		_end_guard()
+		_guard_break_timer = guard_break_duration
+		_knockback_velocity = knockback * 0.9
+		add_screen_shake(3.8)
+		CombatVfx.spawn_sparks(get_parent(), shield_world_pos, guard_direction, Color(1.0, 0.42, 0.3, 1.0), 12, 2.4, 30.0, 70.0)
+		CombatVfx.spawn_popup(get_parent(), global_position, "GUARD BREAK!", Color(1.0, 0.35, 0.3, 1.0))
+		return "blocked"
+
+
+func _start_roll(input_dir: Vector2) -> void:
+	_is_sprinting = false
+	if _is_attacking:
+		_end_attack()
+	if _is_charging_heavy:
+		_cancel_heavy_charge()
+	if _is_guarding:
+		_end_guard()
+	SfxPlayer.play(self, "roll", 0.06)
+	_is_rolling = true
+	_roll_timer = roll_duration
+	_roll_ghost_timer = 0.0
+	_roll_cooldown_timer = roll_cooldown
+	_roll_direction = input_dir.normalized() if input_dir != Vector2.ZERO else facing_direction
+	facing_direction = _roll_direction
+	_hurtbox.is_invincible = true
+	CombatVfx.spawn_sparks(get_parent(), global_position + Vector2(0, 4), -_roll_direction, Color(0.85, 0.9, 0.92, 0.75), 5, 0.9, 14.0, 32.0)
+
+
+func _end_roll() -> void:
+	_is_rolling = false
+	_hurtbox.is_invincible = false
+	if _visual != null:
+		_visual.rotation = 0.0
+
+
+func _try_cast_skill(slot_idx: int) -> void:
+	if slot_idx < 0 or slot_idx >= equipped_skills.size():
+		return
+	if _is_rolling or _is_dash_stabbing or _is_attacking or _is_charging_heavy or _guard_break_timer > 0.0:
+		return
+	if skill_cooldowns[slot_idx] > 0.0:
+		return
+
+	var skill_id := equipped_skills[slot_idx]
+	var cfg: Dictionary = SkillData.get_skill(skill_id)
+	if cfg.is_empty():
+		return
+
+	var stam_cost: float = cfg["stamina_cost"]
+	var mp_cost: float = cfg["mana_cost"]
+
+	if current_mana < mp_cost:
+		CombatVfx.spawn_popup(get_parent(), global_position, "LOW MANA", Color(0.45, 0.75, 1.0, 1.0))
+		return
+	if current_stamina < stam_cost:
+		CombatVfx.spawn_popup(get_parent(), global_position, "LOW STAM", Color(1.0, 0.82, 0.35, 1.0))
+		return
+
+	_consume_stamina(stam_cost)
+	_consume_mana(mp_cost)
+	skill_cooldowns[slot_idx] = cfg["cooldown"]
+
+	_is_sprinting = false
+	if _is_guarding:
+		_end_guard()
+	_aim_at_mouse_for_skill()
+	SfxPlayer.play(self, "skill", 0.05)
+
+	match skill_id:
+		"circular_sweep":
+			_execute_circular_sweep(cfg)
+		"dash_stab":
+			_execute_dash_stab(cfg)
+		"shield_bash":
+			_execute_shield_bash(cfg)
+		"divine_smite":
+			_execute_divine_smite(cfg)
+
+
+func _execute_circular_sweep(cfg: Dictionary) -> void:
+	_is_attacking = true
+	_attack_timer = 0.22
+	_attack_cooldown_timer = 0.25
+	var col: Color = cfg["color"]
+
+	if _sword_tween != null and _sword_tween.is_running():
+		_sword_tween.kill()
+	_attack_pivot.rotation = facing_direction.angle()
+	_sword_visual.position = Vector2(15, 0)
+	_sword_visual.rotation = 0.0
+	_sword_tween = create_tween()
+	_sword_tween.tween_property(_attack_pivot, "rotation", _attack_pivot.rotation + TAU, 0.2).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+
+	CombatVfx.spawn_ring(get_parent(), global_position, col, 12.0, float(cfg["radius"]) * 2.1, 0.22)
+	CombatVfx.spawn_sparks(get_parent(), global_position, facing_direction, col, 14, PI, 35.0, 82.0)
+	CombatVfx.spawn_popup(get_parent(), global_position, "SWEEP!", col)
+
+	var scaled_dmg := int(roundf(float(cfg["damage"]) * skill_damage_mult))
+	var hits := _hit_enemies_in_circle(global_position, cfg["radius"], scaled_dmg, cfg["knockback"], 0.0, col)
+	if hits > 0:
+		add_screen_shake(4.0)
+		_apply_hitstop(0.055)
+		CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.95, 0.78, 0.35), 0.05)
+
+
+func _execute_dash_stab(cfg: Dictionary) -> void:
+	_is_dash_stabbing = true
+	_dash_stab_timer = cfg["dash_duration"]
+	_dash_stab_dir = facing_direction
+	_dash_stab_speed = cfg["dash_speed"]
+	_dash_stab_damage = int(roundf(float(cfg["damage"]) * skill_damage_mult))
+	_dash_stab_knockback = cfg["knockback"]
+	_dash_stab_hit_ids.clear()
+	_hurtbox.set_invincible_for(0.16)
+
+	var col: Color = cfg["color"]
+	_attack_pivot.rotation = _dash_stab_dir.angle()
+	_sword_visual.position = Vector2(18, 0)
+	_sword_visual.rotation = 0.0
+
+	CombatVfx.spawn_thrust_beam(get_parent(), global_position, _dash_stab_dir, 46.0, 7.0, col, 0.22)
+	CombatVfx.spawn_sparks(get_parent(), global_position, _dash_stab_dir, col, 10, 0.6, 35.0, 85.0)
+	CombatVfx.spawn_popup(get_parent(), global_position, "DASH STAB!", col)
+
+
+func _check_dash_stab_hits() -> void:
+	var col := Color(0.68, 0.94, 1.0, 1.0)
+	var hits := _hit_enemies_in_box(global_position, _dash_stab_dir, 28.0, 16.0, _dash_stab_damage, _dash_stab_knockback, 0.0, col, _dash_stab_hit_ids)
+	if hits > 0:
+		add_screen_shake(4.2)
+		_apply_hitstop(0.05)
+		CombatVfx.spawn_impact_frame(get_tree(), Color(0.82, 0.98, 1.0, 0.35), 0.045)
+
+
+func _end_dash_stab() -> void:
+	_is_dash_stabbing = false
+	_attack_cooldown_timer = 0.22
+
+
+func _execute_shield_bash(cfg: Dictionary) -> void:
+	_is_attacking = true
+	_attack_timer = 0.2
+	_attack_cooldown_timer = 0.26
+	_thrust_lunge_velocity = facing_direction * 150.0
+	_shield_recoil = -4.0
+
+	var col: Color = cfg["color"]
+	var slam_pos := global_position + facing_direction * 16.0
+	CombatVfx.spawn_ring(get_parent(), slam_pos, col, 8.0, 34.0, 0.22)
+	CombatVfx.spawn_sparks(get_parent(), slam_pos, facing_direction, col, 12, 1.3, 30.0, 72.0)
+	CombatVfx.spawn_popup(get_parent(), global_position, "SHIELD BASH!", col)
+
+	var scaled_dmg := int(roundf(float(cfg["damage"]) * skill_damage_mult))
+	var hits := _hit_enemies_in_box(global_position, facing_direction, cfg["length"], cfg["width"], scaled_dmg, cfg["knockback"], cfg["stun_duration"], col)
+	if hits > 0:
+		add_screen_shake(5.0)
+		_apply_hitstop(0.075)
+		CombatVfx.spawn_impact_frame(get_tree(), Color(0.75, 0.94, 1.0, 0.4), 0.055)
+
+
+func _execute_divine_smite(cfg: Dictionary) -> void:
+	_is_attacking = true
+	_attack_timer = 0.26
+	_attack_cooldown_timer = 0.32
+	var col: Color = cfg["color"]
+
+	if _sword_tween != null and _sword_tween.is_running():
+		_sword_tween.kill()
+	_attack_pivot.rotation = facing_direction.angle()
+	_sword_visual.position = Vector2(14, 0)
+	_sword_visual.rotation = -1.6
+	_sword_tween = create_tween()
+	_sword_tween.tween_property(_sword_visual, "rotation", 1.6, 0.18).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+
+	# Wide, medium-short holy beam slash
+	CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, cfg["length"], cfg["width"], col, 0.26)
+	CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 18.0, Color(1.0, 0.98, 0.72, 0.9), 10.0, 42.0, 0.24)
+	CombatVfx.spawn_sparks(get_parent(), global_position + facing_direction * 24.0, facing_direction, col, 16, 1.4, 38.0, 96.0)
+	CombatVfx.spawn_popup(get_parent(), global_position, "DIVINE SMITE!", col)
+	add_screen_shake(5.5)
+
+	var scaled_dmg := int(roundf(float(cfg["damage"]) * skill_damage_mult))
+	var hits := _hit_enemies_in_box(global_position, facing_direction, cfg["length"], cfg["width"], scaled_dmg, cfg["knockback"], cfg["stun_duration"], col)
+	if hits > 0:
+		_apply_hitstop(0.085)
+		CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.96, 0.65, 0.48), 0.065)
+
+
+func _hit_enemies_in_circle(origin: Vector2, radius: float, damage: int, knockback_force: float, stun_duration: float, vfx_color: Color) -> int:
+	var hit_count := 0
+	for node in get_tree().get_nodes_in_group("enemy"):
+		var enemy := node as Node2D
+		if enemy == null or not is_instance_valid(enemy):
+			continue
+		if origin.distance_to(enemy.global_position) > radius:
+			continue
+		if _apply_skill_hit_to_enemy(enemy, damage, (enemy.global_position - origin).normalized(), knockback_force, stun_duration, vfx_color):
+			hit_count += 1
+	return hit_count
+
+
+func _hit_enemies_in_box(origin: Vector2, dir: Vector2, length: float, width: float, damage: int, knockback_force: float, stun_duration: float, vfx_color: Color, exclude_ids: Dictionary = {}) -> int:
+	var hit_count := 0
+	var norm_dir := dir.normalized() if dir != Vector2.ZERO else Vector2.RIGHT
+	var perp := Vector2(-norm_dir.y, norm_dir.x)
+	var half_w := width * 0.5
+
+	for node in get_tree().get_nodes_in_group("enemy"):
+		var enemy := node as Node2D
+		if enemy == null or not is_instance_valid(enemy):
+			continue
+		var eid := enemy.get_instance_id()
+		if exclude_ids.has(eid):
+			continue
+		var rel := enemy.global_position - origin
+		var forward := rel.dot(norm_dir)
+		var side := absf(rel.dot(perp))
+		if forward < -6.0 or forward > length + 8.0 or side > half_w + 8.0:
+			continue
+		if _apply_skill_hit_to_enemy(enemy, damage, norm_dir, knockback_force, stun_duration, vfx_color):
+			exclude_ids[eid] = true
+			hit_count += 1
+	return hit_count
+
+
+func _apply_skill_hit_to_enemy(enemy: Node2D, damage: int, knock_dir: Vector2, knockback_force: float, stun_duration: float, vfx_color: Color) -> bool:
+	var hurtbox := enemy.get_node_or_null("HurtboxComponent")
+	if hurtbox == null or not hurtbox.has_method("receive_hit"):
+		return false
+	var kb_dir := knock_dir if knock_dir != Vector2.ZERO else facing_direction
+	var landed: bool = hurtbox.receive_hit(damage, kb_dir * knockback_force, self)
+	if landed:
+		CombatVfx.spawn_sparks(get_parent(), enemy.global_position, kb_dir, vfx_color, 8, 1.5, 30.0, 76.0)
+		if stun_duration > 0.0 and enemy.has_method("apply_stun"):
+			enemy.apply_stun(stun_duration, self)
+	return landed
+
+
+func _try_light_attack() -> void:
+	if _is_attacking or _is_charging_heavy or _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0 or _attack_cooldown_timer > 0.0:
+		return
+	_is_sprinting = false
+	if _is_guarding:
+		_end_guard()
+
+	var idx := clampi(_combo_step, 0, COMBO_DAMAGES.size() - 1)
+	_is_attacking = true
+	_is_heavy_thrusting = false
+	_attack_timer = COMBO_DURATIONS[idx]
+	_attack_cooldown_timer = COMBO_COOLDOWNS[idx]
+	_active_hitstop = COMBO_HITSTOPS[idx]
+	_active_shake = COMBO_SHAKES[idx]
+	_active_impact_frame = (idx == 2)
+
+	var combo_mult := 1.0 if idx == 0 else (1.18 if idx == 1 else 1.65)
+	_sword_hitbox.damage = int(roundf(float(attack_power) * combo_mult))
+	_sword_hitbox.knockback_force = COMBO_KNOCKBACKS[idx]
+
+	var reach_scale := clampf(weapon_reach / 24.0, 0.85, 1.6)
+	var scale_mult := (1.3 if idx == 2 else 1.0) * reach_scale
+	_attack_pivot.scale = Vector2(scale_mult, scale_mult)
+	_attack_pivot.rotation = facing_direction.angle()
+
+	var start_angle := -1.25
+	var end_angle := 1.25
+	if idx == 0:
+		_active_slash_color = Color(0.98, 0.95, 0.72, 0.92)
+		_slash_visual.flip_v = false
+	elif idx == 1:
+		_active_slash_color = Color(0.75, 0.94, 1.0, 0.92)
+		_slash_visual.flip_v = true
+		start_angle = 1.25
+		end_angle = -1.25
+	else:
+		_active_slash_color = Color(1.0, 0.78, 0.28, 1.0)
+		_slash_visual.flip_v = false
+		start_angle = -1.65
+		end_angle = 1.75
+		_thrust_lunge_velocity = facing_direction * 95.0
+
+	SfxPlayer.play(self, "slash", 0.08)
+	_play_sword_swing(start_angle, end_angle, _attack_timer, _active_slash_color)
+	_sword_hitbox.activate()
+
+	_combo_step = (idx + 1) % COMBO_DAMAGES.size()
+	_combo_reset_timer = combo_window
+
+
+func _start_heavy_charge() -> void:
+	if _is_attacking or _is_charging_heavy or _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0 or _attack_cooldown_timer > 0.0:
+		return
+	if current_stamina < heavy_min_stamina:
+		return
+	_is_sprinting = false
+	if _is_guarding:
+		_end_guard()
+	_is_charging_heavy = true
+	_heavy_charge_time = 0.0
+	_heavy_full_notified = false
+	_charge_bar_bg.visible = true
+	_charge_bar_fill.size.x = 0.0
+	_charge_bar_fill.color = Color(1.0, 0.75, 0.25, 1.0)
+
+
+func _cancel_heavy_charge() -> void:
+	_is_charging_heavy = false
+	_heavy_charge_time = 0.0
+	_heavy_full_notified = false
+	_charge_bar_bg.visible = false
+
+
+func _release_heavy_thrust() -> void:
+	var charge_ratio := clampf(_heavy_charge_time / heavy_max_charge_time, 0.0, 1.0)
+	var is_full := charge_ratio >= 0.85
+	var stamina_cost := lerpf(heavy_min_stamina, heavy_max_stamina, charge_ratio)
+	_cancel_heavy_charge()
+
+	if not _consume_stamina(minf(current_stamina, stamina_cost)):
+		return
+
+	_is_attacking = true
+	_is_heavy_thrusting = true
+	_attack_timer = heavy_attack_duration
+	_attack_cooldown_timer = heavy_cooldown
+	_combo_step = 0
+	_combo_reset_timer = 0.0
+
+	var dmg := int(roundf(float(attack_power) * lerpf(1.75, 3.25, charge_ratio)))
+	var kb := lerpf(170.0, 255.0, charge_ratio)
+	_active_hitstop = 0.085 if is_full else 0.055
+	_active_shake = 5.2 if is_full else 3.2
+	_active_impact_frame = true
+	_active_slash_color = Color(1.0, 0.88, 0.35, 1.0) if is_full else Color(1.0, 0.58, 0.25, 0.95)
+
+	_heavy_hitbox.damage = dmg
+	_heavy_hitbox.knockback_force = kb
+	_attack_pivot.scale = Vector2.ONE
+	_attack_pivot.rotation = facing_direction.angle()
+	_thrust_lunge_velocity = facing_direction * lerpf(135.0, 210.0, charge_ratio)
+
+	if _sword_tween != null and _sword_tween.is_running():
+		_sword_tween.kill()
+	_sword_visual.rotation = 0.0
+	_sword_visual.position = Vector2(2.0, 0.0)
+	_sword_tween = create_tween()
+	_sword_tween.tween_property(_sword_visual, "position", Vector2(22.0, 0.0), 0.07).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+
+	var beam_len := lerpf(32.0, 44.0, charge_ratio)
+	var beam_thick := 9.0 if is_full else 6.0
+	SfxPlayer.play(self, "heavy", 0.05)
+	CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, beam_len, beam_thick, _active_slash_color, 0.2)
+	CombatVfx.spawn_sparks(get_parent(), global_position + facing_direction * 14.0, facing_direction, _active_slash_color, 10 if is_full else 6, 0.55, 40.0, 95.0)
+
+	_heavy_hitbox.activate()
+
+
+func _play_sword_swing(start_rot: float, end_rot: float, duration: float, slash_color: Color) -> void:
+	if _sword_tween != null and _sword_tween.is_running():
+		_sword_tween.kill()
+	_sword_visual.position = Vector2(12, 0)
+	_sword_visual.rotation = start_rot
+	_slash_visual.visible = true
+	_slash_visual.self_modulate = slash_color
+	_slash_visual.scale = Vector2(0.85, 0.85)
+
+	_sword_tween = create_tween()
+	_sword_tween.set_parallel(true)
+	_sword_tween.tween_property(_sword_visual, "rotation", end_rot, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	_sword_tween.tween_property(_slash_visual, "scale", Vector2(1.15, 1.15), duration).set_ease(Tween.EASE_OUT)
+	_sword_tween.tween_property(_slash_visual, "self_modulate:a", 0.0, duration).set_ease(Tween.EASE_IN)
+
+	var swing_pos := global_position + facing_direction * 14.0
+	CombatVfx.spawn_sparks(get_parent(), swing_pos, facing_direction, slash_color, 5, 1.2, 22.0, 48.0)
+
+
+func _end_attack() -> void:
+	_is_attacking = false
+	_is_heavy_thrusting = false
+	_slash_visual.visible = false
+	_attack_pivot.scale = Vector2.ONE
+	_sword_hitbox.deactivate()
+	_heavy_hitbox.deactivate()
+
+
+func _on_sword_hit_landed(hurtbox_hit: Area2D) -> void:
+	SfxPlayer.play(self, "hit", 0.08)
+	add_screen_shake(_active_shake)
+	_apply_hitstop(_active_hitstop)
+	if _active_impact_frame:
+		CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.96, 0.82, 0.42), 0.055)
+	var impact_pos := hurtbox_hit.global_position if hurtbox_hit != null else global_position + facing_direction * 18.0
+	CombatVfx.spawn_sparks(get_parent(), impact_pos, facing_direction, _active_slash_color, 12 if _active_impact_frame else 8, 1.8, 36.0, 86.0)
+	CombatVfx.spawn_ring(get_parent(), impact_pos, _active_slash_color, 6.0, 26.0 if _active_impact_frame else 16.0, 0.16)
+
+
+func _on_hurt(amount: int, knockback: Vector2, _source: Node2D) -> void:
+	SfxPlayer.play(self, "hit", 0.08)
+	_knockback_velocity = knockback
+	_hit_flash_timer = 0.12
+	add_screen_shake(3.5)
+	CombatVfx.spawn_sparks(get_parent(), global_position, -knockback.normalized(), Color(1.0, 0.35, 0.3, 1.0), 7, 1.6, 25.0, 55.0)
+	CombatVfx.spawn_popup(get_parent(), global_position, "-%d" % amount, Color(1.0, 0.32, 0.32, 1.0))
+
+
+func _on_health_changed(current_hp: int, max_hp: int) -> void:
+	if _hp_fill != null and max_hp > 0:
+		var ratio := clampf(float(current_hp) / float(max_hp), 0.0, 1.0)
+		_hp_fill.size.x = 14.0 * ratio
+
+
+func _on_died() -> void:
+	CombatVfx.spawn_popup(get_parent(), global_position, "SECOND WIND!", Color(0.4, 1.0, 0.6, 1.0))
+	_health.reset_health()
+	refill_flasks()
+	refill_mana()
+
+
+func _try_use_flask() -> void:
+	if current_flasks <= 0:
+		CombatVfx.spawn_popup(get_parent(), global_position, "NO FLASKS", Color(0.9, 0.5, 0.4, 1.0))
+		return
+	if _health.current_hp >= _health.max_hp:
+		CombatVfx.spawn_popup(get_parent(), global_position, "FULL HP", Color(0.75, 0.9, 0.75, 1.0))
+		return
+	SfxPlayer.play(self, "flask", 0.04)
+	current_flasks -= 1
+	flasks_changed.emit(current_flasks, max_flasks)
+	_health.heal(flask_heal_amount)
+	CombatVfx.spawn_ring(get_parent(), global_position, Color(0.35, 1.0, 0.55, 0.85), 6.0, 26.0, 0.22)
+	CombatVfx.spawn_sparks(get_parent(), global_position, Vector2.UP, Color(0.45, 1.0, 0.65, 1.0), 8, 2.2, 20.0, 48.0)
+	CombatVfx.spawn_popup(get_parent(), global_position, "+%d HP" % flask_heal_amount, Color(0.4, 1.0, 0.6, 1.0))
+
+
+func refill_flasks() -> void:
+	current_flasks = max_flasks
+	flasks_changed.emit(current_flasks, max_flasks)
+
+
+func refill_mana() -> void:
+	current_mana = max_mana
+	mana_changed.emit(current_mana, max_mana)
+
+
+func apply_rpg_stats(p_max_stam: float, p_stam_regen: float, p_max_mana: float, p_mana_regen: float, p_block_mult: float, p_atk: int, p_reach: float, p_skill_mult: float) -> void:
+	max_stamina = p_max_stam
+	current_stamina = minf(current_stamina, max_stamina)
+	stamina_regen_rate = p_stam_regen
+	stamina_changed.emit(current_stamina, max_stamina)
+
+	max_mana = p_max_mana
+	current_mana = minf(current_mana, max_mana)
+	mana_regen_rate = p_mana_regen
+	mana_changed.emit(current_mana, max_mana)
+
+	block_stamina_multiplier = p_block_mult
+	attack_power = p_atk
+	weapon_reach = p_reach
+	skill_damage_mult = p_skill_mult
+	if _reach_cursor != null:
+		_reach_cursor.reach_radius = weapon_reach
+
+
+func set_weapon_appearance(weapon_id: String) -> void:
+	match weapon_id:
+		"claymore":
+			_weapon_tint = Color(0.92, 0.94, 1.0, 1.0)
+			_weapon_scale = Vector2(1.32, 1.2)
+		"runed_blade":
+			_weapon_tint = Color(0.62, 0.92, 1.35, 1.0)
+			_weapon_scale = Vector2(1.15, 1.08)
+		"twin_scimitar", "rapier":
+			_weapon_tint = Color(1.05, 0.98, 0.85, 1.0)
+			_weapon_scale = Vector2(1.08, 0.85)
+		"warhammer":
+			_weapon_tint = Color(1.15, 0.82, 0.58, 1.0)
+			_weapon_scale = Vector2(1.22, 1.35)
+		_:
+			_weapon_tint = Color(1.0, 1.0, 1.0, 1.0)
+			_weapon_scale = Vector2.ONE
+	if _sword_visual != null:
+		_sword_visual.scale = _weapon_scale
+
+
+func apply_camera_settings() -> void:
+	if _camera != null:
+		var z := clampf(GameSettings.camera_zoom, GameSettings.ZOOM_MIN, GameSettings.ZOOM_MAX)
+		_camera.zoom = Vector2(z, z)
+
+
+func _spawn_roll_ghost() -> void:
+	if get_parent() == null or _visual == null or _visual.texture == null:
+		return
+	var ghost := Sprite2D.new()
+	ghost.texture = _visual.texture
+	ghost.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	ghost.flip_h = _visual.flip_h
+	ghost.global_position = global_position + _visual.position
+	ghost.rotation = _visual.rotation
+	ghost.modulate = Color(0.48, 0.92, 1.0, 0.5)
+	get_parent().add_child(ghost)
+	var tw := ghost.create_tween()
+	tw.tween_property(ghost, "modulate:a", 0.0, 0.16)
+	tw.finished.connect(ghost.queue_free)
+
+
+func add_screen_shake(strength: float) -> void:
+	_shake_strength = maxf(_shake_strength, strength * GameSettings.screen_shake_scale)
+
+
+func _update_camera_shake(delta: float) -> void:
+	if _camera == null:
+		return
+	var look_offset := Vector2.ZERO
+	if GameSettings.camera_look_ahead:
+		var to_mouse := get_global_mouse_position() - global_position
+		look_offset = to_mouse.limit_length(90.0) * 0.14
+	var shake_offset := Vector2.ZERO
+	if _shake_strength > 0.05:
+		shake_offset = Vector2(
+			roundf(randf_range(-_shake_strength, _shake_strength)),
+			roundf(randf_range(-_shake_strength, _shake_strength))
+		)
+		_shake_strength = lerpf(_shake_strength, 0.0, minf(1.0, delta * 18.0))
+	else:
+		_shake_strength = 0.0
+	_camera.offset = _camera.offset.lerp(look_offset, minf(1.0, delta * 6.5)) + shake_offset
+
+
+func _apply_hitstop(duration: float) -> void:
+	if _hitstop_active or duration <= 0.0:
+		return
+	_hitstop_active = true
+	Engine.time_scale = 0.05
+	await get_tree().create_timer(duration, true, false, true).timeout
+	Engine.time_scale = 1.0
+	_hitstop_active = false
+
+
+func _update_visuals() -> void:
+	if _visual != null:
+		if _hit_flash_timer > 0.0:
+			_visual.self_modulate = COLOR_HIT
+		elif _guard_break_timer > 0.0:
+			_visual.self_modulate = COLOR_GUARD_BROKEN
+		elif _is_rolling:
+			_visual.self_modulate = COLOR_ROLL
+			var roll_progress := 1.0 - clampf(_roll_timer / maxf(0.01, roll_duration), 0.0, 1.0)
+			var spin_dir := 1.0 if _roll_direction.x >= 0.0 else -1.0
+			_visual.rotation = roll_progress * TAU * spin_dir
+		elif _is_guarding and _parry_window_timer > 0.0:
+			_visual.self_modulate = COLOR_PARRY_READY
+		elif _is_charging_heavy:
+			_visual.self_modulate = COLOR_CHARGED_FULL if _heavy_full_notified else COLOR_CHARGING
+		elif _is_sprinting:
+			_visual.self_modulate = COLOR_SPRINT
+		else:
+			_visual.self_modulate = COLOR_NORMAL
+		if not _is_rolling:
+			_visual.rotation = 0.0
+			if velocity.length() > 15.0:
+				_visual.position.y = -absf(sin(_anim_time)) * 1.4
+				_visual.scale = Vector2(1.0, 1.0)
+			else:
+				_visual.position.y = 0.0
+				var breath := sin(_anim_time) * 0.035
+				_visual.scale = Vector2(1.0 - breath * 0.5, 1.0 + breath)
+		if absf(facing_direction.x) > 0.1:
+			_visual.flip_h = facing_direction.x < 0.0
+
+	if _is_charging_heavy:
+		_attack_pivot.rotation = facing_direction.angle()
+		var jitter := randf_range(-0.8, 0.8) if _heavy_full_notified else 0.0
+		_sword_visual.position = Vector2(1.0 + jitter, jitter)
+		_sword_visual.rotation = 0.0
+		_sword_visual.scale = _weapon_scale
+		_sword_visual.self_modulate = Color(1.6, 1.4, 0.7, 1.0) if _heavy_full_notified else Color(1.25, 1.15, 0.85, 1.0)
+	elif not _is_attacking and not _is_dash_stabbing:
+		_attack_pivot.rotation = facing_direction.angle()
+		_sword_visual.position = Vector2(9, 4)
+		_sword_visual.rotation = 0.0
+		_sword_visual.scale = _weapon_scale
+		_sword_visual.self_modulate = _weapon_tint
+
+	if _is_guarding:
+		_shield_pivot.rotation = guard_direction.angle()
+		_shield_visual.position = Vector2(9.0 - _shield_recoil, 0.0)
+		_shield_aura.visible = true
+		if _parry_window_timer > 0.0:
+			_shield_aura.color = Color(1.0, 0.92, 0.45, 0.72)
+			_shield_visual.self_modulate = Color(1.4, 1.35, 1.0, 1.0)
+		else:
+			_shield_aura.color = Color(0.45, 0.75, 1.0, 0.42)
+			_shield_visual.self_modulate = Color(1.0, 1.1, 1.25, 1.0)
+	else:
+		_shield_pivot.rotation = facing_direction.angle()
+		_shield_visual.position = Vector2(5.0 - _shield_recoil, -5.0)
+		_shield_visual.self_modulate = COLOR_NORMAL
+		_shield_aura.visible = false
+
+	if _facing_indicator != null:
+		var dir := guard_direction if _is_guarding else facing_direction
+		var offset := dir * 6.0
+		_facing_indicator.position = offset - (_facing_indicator.size * 0.5)

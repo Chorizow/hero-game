@@ -1,0 +1,176 @@
+extends Node2D
+
+const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
+const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
+
+var _time: float = 0.0
+var _sway_items: Array[Dictionary] = [] # {sprite, phase, amp, speed}
+var _braziers: Array[Dictionary] = [] # {sprite, glow, phase}
+var _particles: Array[Dictionary] = [] # {pos, vel, col, size, life, max_life, biome}
+var _wind_streaks: Array[Dictionary] = [] # {pos, len, speed, alpha}
+
+
+func _ready() -> void:
+	z_index = 2
+	_init_particles()
+
+
+func spawn_sway_foliage(parent_y_sort: Node2D, pos: Vector2, tex_path: String, phase: float, amp: float = 0.14) -> void:
+	var sp := Sprite2D.new()
+	sp.texture = TextureLoader.load_tex(tex_path)
+	sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sp.position = pos
+	sp.offset = Vector2(0, -4)
+	sp.z_index = 0
+	parent_y_sort.add_child(sp)
+	_sway_items.append({
+		"sprite": sp,
+		"phase": phase,
+		"amp": amp,
+		"speed": randf_range(2.2, 3.1),
+	})
+
+
+func spawn_static_prop(parent_y_sort: Node2D, pos: Vector2, tex_path: String, shadow_rx: float = 7.0, y_offset: float = -8.0, solid_radius: float = 0.0) -> Node2D:
+	var holder: Node2D
+	if solid_radius > 0.0:
+		var body := StaticBody2D.new()
+		body.collision_layer = 1
+		body.collision_mask = 0
+		var col := CollisionShape2D.new()
+		var shape := CircleShape2D.new()
+		shape.radius = solid_radius
+		col.shape = shape
+		body.add_child(col)
+		holder = body
+	else:
+		holder = Node2D.new()
+	holder.position = pos
+	var sp := Sprite2D.new()
+	sp.texture = TextureLoader.load_tex(tex_path)
+	sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sp.position = Vector2(0, y_offset)
+	holder.add_child(sp)
+	if shadow_rx > 0.0:
+		WorldShadow.attach(holder, shadow_rx, shadow_rx * 0.42, 3.0)
+	parent_y_sort.add_child(holder)
+	return holder
+
+
+func spawn_brazier(parent_y_sort: Node2D, pos: Vector2, phase: float) -> void:
+	var holder := spawn_static_prop(parent_y_sort, pos, "res://assets/textures/brazier.png", 5.5, -5.0, 5.0)
+	var glow := ColorRect.new()
+	glow.offset_left = -16.0
+	glow.offset_top = -18.0
+	glow.offset_right = 16.0
+	glow.offset_bottom = 12.0
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glow.color = Color(1.0, 0.56, 0.18, 0.18)
+	glow.z_index = -1
+	holder.add_child(glow)
+	var sp := holder.get_child(1) as Sprite2D
+	_braziers.append({
+		"sprite": sp,
+		"glow": glow,
+		"phase": phase,
+	})
+
+
+func _init_particles() -> void:
+	for i in range(42):
+		var biome := i % 3 # 0=verdant, 1=ashen, 2=crypt
+		_particles.append(_make_particle(biome))
+	for _j in range(10):
+		_wind_streaks.append({
+			"pos": Vector2(randf_range(-740.0, 740.0), randf_range(-520.0, 520.0)),
+			"len": randf_range(12.0, 24.0),
+			"speed": randf_range(38.0, 62.0),
+			"alpha": randf_range(0.08, 0.18),
+		})
+
+
+func _make_particle(biome: int) -> Dictionary:
+	var pos := Vector2.ZERO
+	var vel := Vector2.ZERO
+	var col := Color.WHITE
+	var sz := 1.5
+	if biome == 0:
+		pos = Vector2(randf_range(-340.0, 270.0), randf_range(-160.0, 520.0))
+		vel = Vector2(randf_range(8.0, 18.0), randf_range(-4.0, 6.0))
+		col = Color(0.84, 0.94, 0.62, 0.55)
+		sz = 1.6
+	elif biome == 1:
+		pos = Vector2(randf_range(290.0, 760.0), randf_range(-520.0, 520.0))
+		vel = Vector2(randf_range(4.0, 14.0), randf_range(-18.0, -8.0))
+		col = Color(1.0, 0.52, 0.2, 0.72)
+		sz = 1.7
+	else:
+		pos = Vector2(randf_range(-740.0, -270.0), randf_range(-550.0, -210.0))
+		vel = Vector2(randf_range(-5.0, 5.0), randf_range(-7.0, 4.0))
+		col = Color(0.55, 0.85, 1.0, 0.42)
+		sz = 1.4
+	var max_l := randf_range(2.2, 4.8)
+	return {
+		"pos": pos,
+		"vel": vel,
+		"col": col,
+		"size": sz,
+		"life": randf_range(0.0, max_l),
+		"max_life": max_l,
+		"biome": biome,
+	}
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	var wind_gust := 0.5 + 0.5 * sin(_time * 0.75)
+
+	for item in _sway_items:
+		var sp: Sprite2D = item["sprite"]
+		if sp != null and is_instance_valid(sp):
+			var w := sin(_time * float(item["speed"]) + float(item["phase"]))
+			sp.skew = w * float(item["amp"]) * (0.75 + 0.5 * wind_gust)
+
+	for b in _braziers:
+		var pulse := 0.5 + 0.5 * sin(_time * 8.5 + float(b["phase"]))
+		var sp: Sprite2D = b["sprite"]
+		var glow: ColorRect = b["glow"]
+		if sp != null and is_instance_valid(sp):
+			sp.scale = Vector2(lerpf(0.96, 1.04, pulse), lerpf(0.96, 1.06, pulse))
+			sp.skew = sin(_time * 5.2 + float(b["phase"])) * 0.06
+		if glow != null and is_instance_valid(glow):
+			glow.color.a = lerpf(0.12, 0.24, pulse)
+
+	for i in range(_particles.size()):
+		var p: Dictionary = _particles[i]
+		p["life"] = float(p["life"]) + delta
+		p["pos"] = (p["pos"] as Vector2) + (p["vel"] as Vector2) * delta
+		if float(p["life"]) >= float(p["max_life"]):
+			_particles[i] = _make_particle(int(p["biome"]))
+
+	for w in _wind_streaks:
+		var wp: Vector2 = w["pos"]
+		wp.x += float(w["speed"]) * delta
+		wp.y += sin(_time * 1.6 + wp.x * 0.02) * 5.0 * delta
+		if wp.x > 780.0:
+			wp.x = -780.0
+			wp.y = randf_range(-520.0, 520.0)
+		w["pos"] = wp
+
+	queue_redraw()
+
+
+func _draw() -> void:
+	for p in _particles:
+		var ratio := float(p["life"]) / maxf(0.01, float(p["max_life"]))
+		var fade := sin(ratio * PI)
+		var col: Color = p["col"]
+		col.a *= fade
+		var pos: Vector2 = p["pos"]
+		var sz: float = p["size"]
+		draw_rect(Rect2(pos - Vector2(sz * 0.5, sz * 0.5), Vector2(sz, sz)), col)
+
+	for w in _wind_streaks:
+		var wp: Vector2 = w["pos"]
+		var col := Color(0.88, 0.94, 0.96, float(w["alpha"]))
+		draw_line(wp, wp + Vector2(float(w["len"]), 0.0), col, 1.0)

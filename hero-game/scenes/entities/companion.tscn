@@ -1,0 +1,98 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scripts/companion.gd" id="1_comp_script"]
+[ext_resource type="Script" path="res://scripts/components/health_component.gd" id="2_health_script"]
+[ext_resource type="Script" path="res://scripts/components/hurtbox_component.gd" id="3_hurtbox_script"]
+[ext_resource type="Script" path="res://scripts/components/hitbox_component.gd" id="4_hitbox_script"]
+[ext_resource type="Texture2D" path="res://assets/textures/companion.png" id="5_comp_tex"]
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_comp"]
+radius = 5.0
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_hurtbox"]
+size = Vector2(10, 12)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_weapon"]
+size = Vector2(16, 18)
+
+[node name="Companion" type="CharacterBody2D" groups=["companion", "party"]]
+collision_layer = 2
+collision_mask = 5
+motion_mode = 1
+script = ExtResource("1_comp_script")
+
+[node name="Visual" type="Sprite2D" parent="."]
+texture = ExtResource("5_comp_tex")
+
+[node name="FacingIndicator" type="ColorRect" parent="."]
+offset_left = 4.0
+offset_top = -2.0
+offset_right = 8.0
+offset_bottom = 2.0
+mouse_filter = 2
+color = Color(0.55, 0.96, 0.82, 1)
+
+[node name="HpBarBg" type="ColorRect" parent="."]
+offset_left = -7.0
+offset_top = -12.0
+offset_right = 7.0
+offset_bottom = -10.0
+mouse_filter = 2
+color = Color(0.12, 0.12, 0.14, 0.9)
+
+[node name="HpBarFill" type="ColorRect" parent="HpBarBg"]
+offset_right = 14.0
+offset_bottom = 2.0
+mouse_filter = 2
+color = Color(0.28, 0.84, 0.68, 1)
+
+[node name="RevivePrompt" type="Label" parent="."]
+visible = false
+offset_left = -22.0
+offset_top = -22.0
+offset_right = 24.0
+offset_bottom = -12.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.45, 1, 0.72, 1)
+theme_override_font_sizes/font_size = 6
+text = "[E] REVIVE"
+horizontal_alignment = 1
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("CircleShape2D_comp")
+
+[node name="HealthComponent" type="Node" parent="."]
+script = ExtResource("2_health_script")
+max_hp = 85
+
+[node name="HurtboxComponent" type="Area2D" parent="." node_paths=PackedStringArray("health_component")]
+collision_layer = 2
+collision_mask = 0
+script = ExtResource("3_hurtbox_script")
+health_component = NodePath("../HealthComponent")
+invincibility_duration = 0.35
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="HurtboxComponent"]
+shape = SubResource("RectangleShape2D_hurtbox")
+
+[node name="AttackPivot" type="Node2D" parent="."]
+
+[node name="SlashVisual" type="ColorRect" parent="AttackPivot"]
+visible = false
+offset_left = 7.0
+offset_top = -9.0
+offset_right = 22.0
+offset_bottom = 9.0
+mouse_filter = 2
+color = Color(0.62, 0.98, 0.86, 0.85)
+
+[node name="WeaponHitbox" type="Area2D" parent="AttackPivot"]
+collision_layer = 8
+collision_mask = 4
+script = ExtResource("4_hitbox_script")
+damage = 15
+knockback_force = 95.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="AttackPivot/WeaponHitbox"]
+position = Vector2(14, 0)
+shape = SubResource("RectangleShape2D_weapon")
