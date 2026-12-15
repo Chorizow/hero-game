@@ -113,13 +113,22 @@ func close_menu() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if event.is_action_pressed("open_inventory") or (event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_I or event.physical_keycode == KEY_I)):
+	var is_inv: bool = event.is_action_pressed("open_inventory")
+	var is_esc: bool = event.is_action_pressed("ui_cancel")
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo:
+			if ke.keycode == KEY_I or ke.physical_keycode == KEY_I:
+				is_inv = true
+			elif ke.keycode == KEY_ESCAPE or ke.physical_keycode == KEY_ESCAPE:
+				is_esc = true
+	if is_inv:
 		if visible:
 			close_menu()
 		elif not get_tree().paused:
 			open_inventory()
 		get_viewport().set_input_as_handled()
-	elif visible and (event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE))):
+	elif visible and is_esc:
 		close_menu()
 		get_viewport().set_input_as_handled()
 

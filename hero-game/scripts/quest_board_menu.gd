@@ -22,7 +22,11 @@ func _ready() -> void:
 func _input(event: InputEvent) -> void:
 	if not visible:
 		return
-	var is_esc := event.is_action_pressed("ui_cancel") or (event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE))
+	var is_esc: bool = event.is_action_pressed("ui_cancel")
+	if not is_esc and event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo and (ke.keycode == KEY_ESCAPE or ke.physical_keycode == KEY_ESCAPE):
+			is_esc = true
 	if is_esc or event.is_action_pressed("interact"):
 		close_menu()
 		get_viewport().set_input_as_handled()

@@ -48,8 +48,15 @@ func close_menu() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	var is_k := event.is_action_pressed("open_skill_tree") or (event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_K or event.physical_keycode == KEY_K))
-	var is_esc := event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE)
+	var is_k: bool = event.is_action_pressed("open_skill_tree")
+	var is_esc: bool = event.is_action_pressed("ui_cancel")
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo:
+			if ke.keycode == KEY_K or ke.physical_keycode == KEY_K:
+				is_k = true
+			elif ke.keycode == KEY_ESCAPE or ke.physical_keycode == KEY_ESCAPE:
+				is_esc = true
 	if is_k:
 		if visible:
 			close_menu()

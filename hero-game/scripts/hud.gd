@@ -605,8 +605,15 @@ func _any_other_modal_open() -> bool:
 
 
 func _input(event: InputEvent) -> void:
-	var is_map := event.is_action_pressed("open_map") or (event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_M or event.physical_keycode == KEY_M))
-	var is_esc := event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE)
+	var is_map: bool = event.is_action_pressed("open_map")
+	var is_esc: bool = false
+	if event is InputEventKey:
+		var ke := event as InputEventKey
+		if ke.pressed and not ke.echo:
+			if ke.keycode == KEY_M or ke.physical_keycode == KEY_M:
+				is_map = true
+			elif ke.keycode == KEY_ESCAPE or ke.physical_keycode == KEY_ESCAPE:
+				is_esc = true
 	if is_map:
 		if _settings_menu != null and _settings_menu.visible:
 			return
