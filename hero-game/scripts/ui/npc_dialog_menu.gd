@@ -104,7 +104,7 @@ func _rebuild() -> void:
 	var prog: Node = world.get_node_or_null("ProgressionManager") if world != null else null
 	var inv: Node = world.get_node_or_null("InventoryManager") if world != null else null
 	var party: Node = world.get_node_or_null("PartyManager") if world != null else null
-	var coins_str := inv.format_coins() if (inv != null and inv.has_method("format_coins")) else "0C"
+	var coins_str: String = String(inv.format_coins()) if (inv != null and inv.has_method("format_coins")) else "0C"
 
 	_title_lbl.text = "%s — %s   |   COINS: %s" % [_npc_name.to_upper(), _role_title, coins_str]
 	_status_lbl.text = _status_msg

@@ -177,7 +177,7 @@ static func save_settings() -> void:
 			for ev in InputMap.action_get_events(act):
 				if ev is InputEventKey:
 					var ke := ev as InputEventKey
-					var code: int = ke.physical_keycode if ke.physical_keycode != 0 else ke.keycode
+					var code: int = int(ke.physical_keycode) if ke.physical_keycode != KEY_NONE else int(ke.keycode)
 					if code != 0:
 						cfg.set_value("keys", act, code)
 						break

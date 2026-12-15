@@ -181,7 +181,7 @@ func apply_vocation(p_vocation: String) -> void:
 		if sheet_tex != null:
 			_visual.texture = sheet_tex
 			_visual.hframes = 4
-			_visual.vframes = 3
+			_visual.vframes = 3 if sheet_tex.get_height() >= 84 else 1
 			_visual.frame_coords = Vector2i(0, 0)
 		else:
 			_visual.hframes = 1

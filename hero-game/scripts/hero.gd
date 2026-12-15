@@ -271,15 +271,17 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if GameSettings.scroll_wheel_zoom and event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			GameSettings.adjust_zoom(GameSettings.ZOOM_STEP)
-			apply_camera_settings()
-			return
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			GameSettings.adjust_zoom(-GameSettings.ZOOM_STEP)
-			apply_camera_settings()
-			return
+	if GameSettings.scroll_wheel_zoom and event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed:
+			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				GameSettings.adjust_zoom(GameSettings.ZOOM_STEP)
+				apply_camera_settings()
+				return
+			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				GameSettings.adjust_zoom(-GameSettings.ZOOM_STEP)
+				apply_camera_settings()
+				return
 	if _guard_break_timer > 0.0:
 		return
 	if event.is_action_pressed("sprint"):

@@ -47,14 +47,14 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var ke := event as InputEventKey
 		if ke.pressed and not ke.echo:
-			var code: int = ke.physical_keycode if ke.physical_keycode != 0 else ke.keycode
+			var code: int = int(ke.physical_keycode) if ke.physical_keycode != KEY_NONE else int(ke.keycode)
 			if code == KEY_ESCAPE:
 				_rebinding_action = ""
 				_rebind_status.text = "Rebind cancelled."
 				_refresh_controls()
 			elif code > 0:
 				GameSettings.rebind_action_key(_rebinding_action, code)
-				_rebind_status.text = "Bound %s to [%s]." % [_rebinding_action.to_upper(), OS.get_keycode_string(code).to_upper()]
+				_rebind_status.text = "Bound %s to [%s]." % [_rebinding_action.to_upper(), OS.get_keycode_string(code as Key).to_upper()]
 				_rebinding_action = ""
 				SfxPlayer.play(self, "quest", 0.04)
 				_refresh_controls()

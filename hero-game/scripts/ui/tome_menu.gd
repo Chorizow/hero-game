@@ -681,8 +681,8 @@ func _refresh_active_tab() -> void:
 		"WORLD MAP",
 	]
 	_header_title.text = titles[_active_tab]
-	var coins_str := _inv.format_coins() if (_inv != null and _inv.has_method("format_coins")) else "0C"
-	var lv := int(_prog.level) if (_prog != null and "level" in _prog) else 1
+	var coins_str: String = String(_inv.format_coins()) if (_inv != null and _inv.has_method("format_coins")) else "0C"
+	var lv: int = int(_prog.level) if (_prog != null and "level" in _prog) else 1
 	_header_sub.text = "LV %d   |   COINS: %s   |   [Q] SWAP WEAPON" % [lv, coins_str]
 
 	for i in range(_tab_buttons.size()):
