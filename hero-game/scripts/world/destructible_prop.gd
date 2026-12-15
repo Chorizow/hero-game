@@ -4,6 +4,7 @@ const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
+const WorldDropScript = preload("res://scripts/world/world_drop.gd")
 
 var prop_kind: String = "crate" # "crate" or "barrel"
 var gold_drop: int = 4
@@ -57,8 +58,10 @@ func break_prop(knockback: Vector2) -> void:
 		CombatVfx.spawn_sparks(parent_world, global_position, dir, Color(0.45, 0.30, 0.18, 1.0), 6, 2.6, 16.0, 44.0)
 		CombatVfx.spawn_ring(parent_world, global_position, Color(0.85, 0.74, 0.52, 0.65), 4.0, 16.0, 0.16)
 		if gold_drop > 0:
-			var prog := parent_world.get_node_or_null("ProgressionManager")
-			if prog != null and prog.has_method("grant_rewards"):
-				prog.grant_rewards(0, gold_drop, 0, 0, global_position)
-				SfxPlayer.play(self, "coin", 0.08, -2.0)
+			var drop := Node2D.new()
+			drop.set_script(WorldDropScript)
+			drop.drop_kind = "coin"
+			drop.amount = gold_drop
+			drop.global_position = global_position
+			parent_world.add_child(drop)
 	queue_free()

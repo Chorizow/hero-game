@@ -7,6 +7,7 @@ const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const VocationData = preload("res://scripts/data/vocation_data.gd")
+const ItemData = preload("res://scripts/data/item_data.gd")
 const PartyProjectileScene = preload("res://scenes/projectiles/party_projectile.tscn")
 
 enum CommandMode {
@@ -478,3 +479,28 @@ func _update_visuals() -> void:
 	if _facing_indicator != null:
 		var offset := dir * 6.0
 		_facing_indicator.position = offset - (_facing_indicator.size * 0.5)
+
+
+func apply_custom_equipment(inv: Node) -> void:
+	if not is_permanent or inv == null:
+		return
+	var wid: String = inv.get_equipped_weapon_id(false)
+	var wcfg: Dictionary = ItemData.get_item(wid)
+	if not wcfg.is_empty():
+		var st: String = String(wcfg.get("style", "melee_1h"))
+		_is_ranged = st in ["bow", "crossbow", "staff", "wand"]
+		_attack_damage = maxi(10, int(roundf(float(wcfg.get("damage", 20)) * 0.85)))
+		_attack_knockback = float(wcfg.get("knockback", 110.0))
+		attack_range = 135.0 if _is_ranged else clampf(float(wcfg.get("reach", 28.0)) + 4.0, 24.0, 48.0)
+		recover_duration = clampf(0.52 / maxf(0.4, float(wcfg.get("speed_mult", 1.0))), 0.24, 0.95)
+		if _weapon_hitbox != null:
+			_weapon_hitbox.damage = _attack_damage
+			_weapon_hitbox.knockback_force = _attack_knockback
+	var arm: Dictionary = inv.get_armor_totals(false)
+	if _health != null:
+		var new_max := 95 + int(arm.get("armor", 0)) * 2
+		if _health.max_hp != new_max:
+			var diff := new_max - _health.max_hp
+			_health.max_hp = new_max
+			_health.current_hp = clampi(_health.current_hp + maxi(0, diff), 1, new_max)
+			_health.health_changed.emit(_health.current_hp, _health.max_hp)

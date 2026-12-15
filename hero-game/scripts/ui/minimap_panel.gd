@@ -105,6 +105,15 @@ func _draw_circular_minimap() -> void:
 			else:
 				draw_circle(center + rel, 1.4, Color(0.95, 0.32, 0.30, 0.9))
 
+	# Souls Death Pile (pulsing cyan-gold beacon)
+	for node in get_tree().get_nodes_in_group("death_pile"):
+		var dp := node as Node2D
+		if dp != null and is_instance_valid(dp):
+			var drel := (dp.global_position - hero_pos) * scale_px
+			var dpos := center + (drel if drel.length() <= max_r else drel.normalized() * (radius - 2.0))
+			draw_circle(dpos, 2.6 + 0.6 * sin(_pulse), Color(0.55, 1.0, 0.78, 0.98))
+			draw_arc(dpos, 4.0, 0.0, TAU, 10, Color(1.0, 0.88, 0.35, 0.95), 1.0)
+
 	# Companions
 	for node in get_tree().get_nodes_in_group("companion"):
 		var comp := node as Node2D

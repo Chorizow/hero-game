@@ -45,9 +45,10 @@ func _open_chest() -> void:
 
 	var world := get_parent()
 	var pm := world.get_node_or_null("ProgressionManager") if world != null else null
+	var inv := world.get_node_or_null("InventoryManager") if world != null else null
 	var hud := world.get_node_or_null("Hud") if world != null else null
 	if pm != null:
-		pm.grant_rewards(25, gold_reward, ore_reward, ember_reward, global_position)
+		pm.grant_rewards(25, 0 if inv != null else gold_reward, ore_reward, ember_reward, global_position)
 		if weapon_reward_id != "" and not pm.owned_weapons.has(weapon_reward_id):
 			pm.owned_weapons[weapon_reward_id] = 0
 			pm.progression_changed.emit()
@@ -55,6 +56,16 @@ func _open_chest() -> void:
 			CombatVfx.spawn_popup(world, global_position + Vector2(0, -18), "FOUND: " + w["name"].to_upper() + "!", Color(1.0, 0.92, 0.42, 1.0))
 			if hud != null and hud.has_method("show_toast"):
 				hud.show_toast("FOUND WEAPON: " + w["name"].to_upper(), Color(1.0, 0.92, 0.42, 1.0))
+	if inv != null and gold_reward > 0 and world != null:
+		var drop_script := load("res://scripts/world/world_drop.gd")
+		if drop_script != null:
+			var c := Node2D.new()
+			c.set_script(drop_script)
+			c.drop_kind = "coin"
+			c.item_id = "coin_silver"
+			c.amount = gold_reward
+			c.global_position = global_position + Vector2(0, 6)
+			world.add_child(c)
 
 	CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.88, 0.38, 0.85), 6.0, 30.0, 0.28)
 	CombatVfx.spawn_sparks(world, global_position, Vector2.UP, Color(1.0, 0.9, 0.42, 1.0), 10, 2.2, 22.0, 56.0)

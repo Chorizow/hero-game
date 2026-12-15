@@ -9,6 +9,10 @@ const ChargerScene = preload("res://scenes/entities/enemy_charger.tscn")
 const BossScene = preload("res://scenes/entities/boss_enemy.tscn")
 const ChestScene = preload("res://scenes/world/loot_chest.tscn")
 const DestructibleScript = preload("res://scripts/world/destructible_prop.gd")
+const InventoryManagerScript = preload("res://scripts/inventory_manager.gd")
+const InventoryMenuScript = preload("res://scripts/ui/inventory_menu.gd")
+const StorageChestScript = preload("res://scripts/world/storage_chest.gd")
+const WorldDropScript = preload("res://scripts/world/world_drop.gd")
 
 var _current_biome: String = ""
 var _ambient: Node2D = null
@@ -34,6 +38,8 @@ func _ready() -> void:
 	TextureLoader.ensure_texture($CryptGround, "res://assets/textures/crypt_tile.png")
 
 	_upgrade_roads_to_textured()
+	_setup_gungeon_bloom()
+	_setup_inventory_systems()
 
 	_ambient = Node2D.new()
 	_ambient.name = "AmbientProps"
@@ -223,8 +229,12 @@ func _spawn_enemy(scene: PackedScene, pos: Vector2, tag: String, xp_val: int, go
 			var ore := 1 if randf() <= ore_ch else 0
 			var ember := 1 if randf() <= ember_ch else 0
 			var drop_pos := enemy.global_position if is_instance_valid(enemy) else pos
-			if _prog != null and _prog.has_method("grant_rewards"):
-				_prog.grant_rewards(xp_val, gold_val, ore, ember, drop_pos)
+			_spawn_world_drop(drop_pos, "xp", "", 1, xp_val)
+			_spawn_world_drop(drop_pos, "coin", "", 1, gold_val)
+			if randf() < 0.35:
+				_spawn_world_drop(drop_pos, "item", "iron_arrow" if randf() < 0.5 else "steel_bolt", 6, 0)
+			if _prog != null and (ore > 0 or ember > 0) and _prog.has_method("grant_rewards"):
+				_prog.grant_rewards(0, 0, ore, ember, drop_pos)
 			if _quests != null and _quests.has_method("record_kill"):
 				_quests.record_kill(tag)
 		)
@@ -274,3 +284,49 @@ func _spawn_destructibles() -> void:
 		prop.gold_drop = s[2]
 		prop.global_position = s[0]
 		add_child(prop)
+
+
+func _setup_gungeon_bloom() -> void:
+	var we := WorldEnvironment.new()
+	we.name = "GungeonBloomEnv"
+	var env := Environment.new()
+	env.background_mode = Environment.BG_CANVAS
+	env.glow_enabled = true
+	env.glow_bloom = 0.22
+	env.glow_intensity = 0.78
+	env.glow_hdr_threshold = 0.96
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	we.environment = env
+	add_child(we)
+
+
+func _setup_inventory_systems() -> void:
+	if get_node_or_null("InventoryManager") == null:
+		var im := Node.new()
+		im.name = "InventoryManager"
+		im.set_script(InventoryManagerScript)
+		add_child(im)
+	if get_node_or_null("InventoryMenu") == null:
+		var menu := CanvasLayer.new()
+		menu.name = "InventoryMenu"
+		menu.set_script(InventoryMenuScript)
+		add_child(menu)
+	# Haven Storage Chest pre-stocked with sample weapons, armor sets, ammo & coins
+	var hub_chest := Node2D.new()
+	hub_chest.name = "HavenStorageChest"
+	hub_chest.set_script(StorageChestScript)
+	hub_chest.chest_title = "HAVEN STORAGE CHEST"
+	hub_chest.use_hub_chest = true
+	hub_chest.global_position = Vector2(-24, 30)
+	add_child(hub_chest)
+
+
+func _spawn_world_drop(pos: Vector2, kind: String, item_id: String, qty: int, amount: int) -> void:
+	var d := Node2D.new()
+	d.set_script(WorldDropScript)
+	d.drop_kind = kind
+	d.item_id = item_id
+	d.qty = qty
+	d.amount = amount
+	d.global_position = pos
+	add_child(d)

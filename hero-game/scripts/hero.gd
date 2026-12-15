@@ -12,10 +12,13 @@ const ReachCursorScript = preload("res://scripts/vfx/attack_reach_cursor.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const GameSettings = preload("res://scripts/data/game_settings.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
+const ItemData = preload("res://scripts/data/item_data.gd")
+const DeathPileScript = preload("res://scripts/world/death_pile.gd")
+const PartyProjectileScene = preload("res://scenes/projectiles/party_projectile.tscn")
 
 @export_group("Movement & Sprint")
-@export var move_speed: float = 95.0
-@export var sprint_speed_multiplier: float = 1.48
+@export var move_speed: float = 74.0
+@export var sprint_speed_multiplier: float = 1.42
 @export var sprint_stamina_cost_per_sec: float = 18.0
 @export var attack_move_multiplier: float = 0.45
 @export var charge_move_multiplier: float = 0.32
@@ -27,9 +30,9 @@ const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 @export var guard_stamina_regen_multiplier: float = 0.3
 @export var stamina_regen_delay: float = 0.32
 @export var roll_stamina_cost: float = 24.0
-@export var roll_speed: float = 235.0
-@export var roll_duration: float = 0.24
-@export var roll_cooldown: float = 0.32
+@export var roll_speed: float = 192.0
+@export var roll_duration: float = 0.30
+@export var roll_cooldown: float = 0.46
 
 @export_group("Mana")
 @export var max_mana: float = 100.0
@@ -81,13 +84,22 @@ var attack_power: int = 24
 var weapon_reach: float = 24.0
 var skill_damage_mult: float = 1.0
 
+var equipped_weapon_id: String = "iron_longsword"
+var weapon_style: String = "melee_1h"
+var weapon_speed_mult: float = 1.0
+var weapon_knockback: float = 130.0
+var weapon_two_handed: bool = false
+var weapon_ammo_type: String = ""
+var _armor_damage_reduction: float = 0.0
+var _armor_move_mult: float = 1.0
+var _bulwark_timer: float = 0.0
+var _phantom_timer: float = 0.0
 var equipped_skills: Array[String] = [
 	"circular_sweep",
 	"dash_stab",
-	"shield_bash",
-	"divine_smite",
+	"bulwark_aura",
 ]
-var skill_cooldowns: Array[float] = [0.0, 0.0, 0.0, 0.0]
+var skill_cooldowns: Array[float] = [0.0, 0.0, 0.0]
 
 var _reach_cursor: Node2D = null
 var _stamina_regen_timer: float = 0.0
@@ -258,6 +270,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_buffer_input("skill_4")
 	elif event.is_action_pressed("use_flask"):
 		_try_use_flask()
+	elif event.is_action_pressed("command_toggle"):
+		_try_quick_swap_weapon()
 
 
 func _aim_at_mouse_if_click(event: InputEvent) -> void:
@@ -294,6 +308,10 @@ func _physics_process(delta: float) -> void:
 		_guard_break_timer = maxf(0.0, _guard_break_timer - delta)
 	if _shield_recoil > 0.0:
 		_shield_recoil = maxf(0.0, _shield_recoil - delta * 18.0)
+	if _bulwark_timer > 0.0:
+		_bulwark_timer = maxf(0.0, _bulwark_timer - delta)
+	if _phantom_timer > 0.0:
+		_phantom_timer = maxf(0.0, _phantom_timer - delta)
 
 	for i in range(skill_cooldowns.size()):
 		if skill_cooldowns[i] > 0.0:
@@ -416,7 +434,8 @@ func _physics_process(delta: float) -> void:
 			mult = attack_move_multiplier
 		elif _is_sprinting:
 			mult = sprint_speed_multiplier
-		velocity = (input_dir * move_speed * mult) + _thrust_lunge_velocity + _knockback_velocity
+		var buff_spd := 1.24 if _phantom_timer > 0.0 else 1.0
+		velocity = (input_dir * move_speed * mult * _armor_move_mult * buff_spd) + _thrust_lunge_velocity + _knockback_velocity
 
 	move_and_slide()
 	_consume_buffered_input(input_dir)
@@ -629,13 +648,12 @@ func _try_cast_skill(slot_idx: int) -> bool:
 		return false
 
 	var skill_id := equipped_skills[slot_idx]
-	var cfg: Dictionary = SkillData.get_skill(skill_id)
+	var cfg: Dictionary = ItemData.get_active_skill(skill_id)
 	if cfg.is_empty():
 		return false
 
-	var stam_cost: float = cfg["stamina_cost"]
-	var mp_cost: float = cfg["mana_cost"]
-
+	var stam_cost: float = float(cfg.get("stamina", 0.0))
+	var mp_cost: float = float(cfg.get("mana", 0.0))
 	if current_mana < mp_cost:
 		CombatVfx.spawn_popup(get_parent(), global_position, "LOW MANA", Color(0.45, 0.75, 1.0, 1.0))
 		return false
@@ -645,7 +663,7 @@ func _try_cast_skill(slot_idx: int) -> bool:
 
 	_consume_stamina(stam_cost)
 	_consume_mana(mp_cost)
-	skill_cooldowns[slot_idx] = cfg["cooldown"]
+	skill_cooldowns[slot_idx] = float(cfg.get("cooldown", 4.0))
 
 	_is_sprinting = false
 	if _is_guarding:
@@ -653,15 +671,84 @@ func _try_cast_skill(slot_idx: int) -> bool:
 	_aim_at_mouse_for_skill()
 	SfxPlayer.play(self, "skill", 0.05)
 
-	match skill_id:
-		"circular_sweep":
-			_execute_circular_sweep(cfg)
-		"dash_stab":
-			_execute_dash_stab(cfg)
-		"shield_bash":
-			_execute_shield_bash(cfg)
-		"divine_smite":
-			_execute_divine_smite(cfg)
+	var kind: String = String(cfg.get("kind", "aoe"))
+	var col: Color = cfg.get("color", Color(1.5, 1.35, 0.72, 1.0))
+	var dmg := int(roundf(float(cfg.get("damage", 40)) * skill_damage_mult))
+	var kb := float(cfg.get("knockback", 180.0))
+	var stun := float(cfg.get("stun", 0.0))
+	var sname: String = String(cfg.get("name", "SKILL")).to_upper()
+
+	match kind:
+		"aoe":
+			_is_attacking = true
+			_attack_timer = 0.24
+			_attack_cooldown_timer = 0.28
+			var rad := float(cfg.get("radius", 48.0))
+			CombatVfx.spawn_ring(get_parent(), global_position, col, 10.0, rad * 2.1, 0.24)
+			CombatVfx.spawn_sparks(get_parent(), global_position, facing_direction, col, 16, PI, 38.0, 88.0)
+			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
+			var hits := _hit_enemies_in_circle(global_position, rad, dmg, kb, stun, col)
+			if hits > 0:
+				add_screen_shake(4.5)
+				_apply_hitstop(0.065)
+				CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.95, 0.78, 0.35), 0.05)
+		"dash":
+			_is_dash_stabbing = true
+			_dash_stab_timer = float(cfg.get("duration", 0.22))
+			_dash_stab_dir = facing_direction
+			_dash_stab_speed = float(cfg.get("speed", 270.0))
+			_dash_stab_damage = dmg
+			_dash_stab_knockback = kb
+			_dash_stab_hit_ids.clear()
+			_hurtbox.set_invincible_for(0.18)
+			CombatVfx.spawn_thrust_beam(get_parent(), global_position, _dash_stab_dir, 48.0, 8.0, col, 0.22)
+			CombatVfx.spawn_sparks(get_parent(), global_position, _dash_stab_dir, col, 12, 0.65, 36.0, 88.0)
+			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
+		"beam":
+			_is_attacking = true
+			_attack_timer = 0.26
+			_attack_cooldown_timer = 0.32
+			var length := float(cfg.get("length", 60.0))
+			var width := float(cfg.get("width", 24.0))
+			CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, length, width, col, 0.26)
+			CombatVfx.spawn_sparks(get_parent(), global_position + facing_direction * 20.0, facing_direction, col, 16, 1.3, 40.0, 96.0)
+			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
+			add_screen_shake(4.8)
+			var hits := _hit_enemies_in_box(global_position, facing_direction, length, width, dmg, kb, stun, col)
+			if hits > 0:
+				_apply_hitstop(0.08)
+				CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.96, 0.72, 0.42), 0.055)
+		"proj_fan":
+			_is_attacking = true
+			_attack_timer = 0.18
+			_attack_cooldown_timer = 0.26
+			var cnt := int(cfg.get("count", 3))
+			var spread := float(cfg.get("spread", 0.35))
+			var base_ang := facing_direction.angle()
+			for k in range(cnt):
+				var frac := 0.0 if cnt <= 1 else (float(k) / float(cnt - 1) - 0.5)
+				var dir := Vector2.from_angle(base_ang + frac * spread)
+				_fire_hero_projectile(dir, dmg, kb, col)
+			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
+			add_screen_shake(2.6)
+		"armor_buff":
+			var buff_id: String = String(cfg.get("buff", "bulwark"))
+			if buff_id == "bulwark":
+				_bulwark_timer = 4.5
+				CombatVfx.spawn_ring(get_parent(), global_position, col, 10.0, 96.0, 0.28)
+				_hit_enemies_in_circle(global_position, float(cfg.get("radius", 52.0)), dmg, kb, stun, col)
+			elif buff_id == "phantom":
+				_phantom_timer = 4.2
+				current_stamina = max_stamina
+				stamina_changed.emit(current_stamina, max_stamina)
+				CombatVfx.spawn_ring(get_parent(), global_position, col, 8.0, 72.0, 0.22)
+			elif buff_id == "ember":
+				current_mana = minf(max_mana, current_mana + 35.0)
+				mana_changed.emit(current_mana, max_mana)
+				CombatVfx.spawn_ring(get_parent(), global_position, col, 12.0, 118.0, 0.28)
+				_hit_enemies_in_circle(global_position, float(cfg.get("radius", 60.0)), dmg, kb, stun, col)
+			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
+			add_screen_shake(3.4)
 	return true
 
 
@@ -831,48 +918,94 @@ func _try_light_attack() -> bool:
 	if _is_guarding:
 		_end_guard()
 
+	# Ranged weapon styles: Bow, Crossbow, Staff, Wand
+	if weapon_style in ["bow", "crossbow", "staff", "wand"]:
+		var world := get_parent()
+		var inv := world.get_node_or_null("InventoryManager") if world != null else null
+		var ammo_bonus := 0
+		if weapon_ammo_type != "":
+			if inv != null and inv.has_method("consume_ammo"):
+				if not inv.consume_ammo(weapon_ammo_type, 1):
+					CombatVfx.spawn_popup(world, global_position, "NO AMMO!", Color(1.0, 0.45, 0.35, 1.0))
+					SfxPlayer.play(self, "click", 0.02)
+					return false
+			ammo_bonus = int(ItemData.get_item(weapon_ammo_type).get("damage_bonus", 4))
+		elif weapon_style in ["staff", "wand"]:
+			var mp_use := 8.0 if weapon_style == "staff" else 4.0
+			if not _consume_mana(mp_use):
+				CombatVfx.spawn_popup(world, global_position, "LOW MANA!", Color(0.45, 0.78, 1.0, 1.0))
+				return false
+
+		_is_attacking = true
+		var spd := maxf(0.45, weapon_speed_mult)
+		_attack_timer = 0.14 / spd
+		_attack_cooldown_timer = 0.28 / spd
+		var p_col := Color(1.45, 1.38, 0.82, 1.0)
+		if weapon_style == "staff":
+			p_col = Color(1.25, 0.85, 1.85, 1.0)
+		elif weapon_style == "wand":
+			p_col = Color(1.85, 0.95, 0.42, 1.0)
+		elif weapon_style == "crossbow":
+			p_col = Color(1.35, 1.55, 1.75, 1.0)
+		_fire_hero_projectile(facing_direction, attack_power + ammo_bonus, weapon_knockback, p_col)
+		_thrust_lunge_velocity = -facing_direction * (55.0 if weapon_style == "crossbow" else 28.0) # Gungeon recoil!
+		_squash_scale = Vector2(0.88, 1.12)
+		SfxPlayer.play(self, "skill" if weapon_style in ["staff", "wand"] else "slash", 0.09)
+		add_screen_shake(2.2 if weapon_style == "crossbow" else 1.1)
+		return true
+
+	# Melee weapon styles: 1H, 2H heavy, Spear thrust, Dual flurry
 	var idx := clampi(_combo_step, 0, COMBO_DAMAGES.size() - 1)
+	var spd_m := maxf(0.45, weapon_speed_mult)
 	_is_attacking = true
 	_is_heavy_thrusting = false
-	_attack_timer = COMBO_DURATIONS[idx]
-	_attack_cooldown_timer = COMBO_COOLDOWNS[idx]
-	_active_hitstop = COMBO_HITSTOPS[idx]
-	_active_shake = COMBO_SHAKES[idx]
-	_active_impact_frame = (idx == 2)
+	_attack_timer = (COMBO_DURATIONS[idx] + 0.03) / spd_m
+	_attack_cooldown_timer = (COMBO_COOLDOWNS[idx] + 0.07) / spd_m
+	_active_hitstop = COMBO_HITSTOPS[idx] * (1.45 if weapon_two_handed else 1.05)
+	_active_shake = COMBO_SHAKES[idx] * (1.4 if weapon_two_handed else 1.0)
+	_active_impact_frame = (idx == 2) or (weapon_style == "melee_2h" and idx >= 1)
 
 	var combo_mult := 1.0 if idx == 0 else (1.18 if idx == 1 else 1.65)
 	_sword_hitbox.damage = int(roundf(float(attack_power) * combo_mult))
-	_sword_hitbox.knockback_force = COMBO_KNOCKBACKS[idx]
+	_sword_hitbox.knockback_force = weapon_knockback * (1.35 if idx == 2 else 1.0)
 
-	var reach_scale := clampf(weapon_reach / 24.0, 0.85, 1.6)
-	var scale_mult := (1.3 if idx == 2 else 1.0) * reach_scale
+	var reach_scale := clampf(weapon_reach / 24.0, 0.85, 1.75)
+	var scale_mult := (1.28 if idx == 2 else 1.0) * reach_scale
 	_attack_pivot.scale = Vector2(scale_mult, scale_mult)
 	_attack_pivot.rotation = facing_direction.angle()
 
 	var start_angle := -1.25
 	var end_angle := 1.25
-	if idx == 0:
-		_active_slash_color = Color(0.98, 0.95, 0.72, 0.92)
+	if weapon_style == "spear":
+		start_angle = -0.18
+		end_angle = 0.18
+		_thrust_lunge_velocity = facing_direction * 115.0
+		_active_slash_color = Color(1.15, 1.55, 1.75, 0.96)
+		CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, weapon_reach + 10.0, 6.0, _active_slash_color, 0.14)
+	elif idx == 0:
+		_active_slash_color = Color(1.45, 1.38, 0.82, 0.95)
 		_slash_visual.flip_v = false
 	elif idx == 1:
-		_active_slash_color = Color(0.75, 0.94, 1.0, 0.92)
+		_active_slash_color = Color(0.95, 1.45, 1.75, 0.95)
 		_slash_visual.flip_v = true
 		start_angle = 1.25
 		end_angle = -1.25
 	else:
-		_active_slash_color = Color(1.0, 0.78, 0.28, 1.0)
+		_active_slash_color = Color(1.68, 1.15, 0.42, 1.0)
 		_slash_visual.flip_v = false
 		start_angle = -1.65
 		end_angle = 1.75
-		_thrust_lunge_velocity = facing_direction * 95.0
+		_thrust_lunge_velocity = facing_direction * (110.0 if weapon_two_handed else 85.0)
+		if weapon_style == "melee_2h":
+			CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 18.0, _active_slash_color, 8.0, 40.0, 0.22)
 
-	SfxPlayer.play(self, "slash", 0.08)
+	SfxPlayer.play(self, "heavy" if weapon_two_handed else "slash", 0.08)
 	_play_sword_swing(start_angle, end_angle, _attack_timer, _active_slash_color)
 	_sword_hitbox.activate()
 
 	_combo_step = (idx + 1) % COMBO_DAMAGES.size()
-	_combo_reset_timer = combo_window
-	_squash_scale = Vector2(1.12, 0.88)
+	_combo_reset_timer = combo_window + 0.15
+	_squash_scale = Vector2(1.16, 0.84) if weapon_two_handed else Vector2(1.10, 0.90)
 	return true
 
 
@@ -983,6 +1116,13 @@ func _on_sword_hit_landed(hurtbox_hit: Area2D) -> void:
 	CombatVfx.spawn_ring(get_parent(), impact_pos, _active_slash_color, 6.0, 26.0 if _active_impact_frame else 16.0, 0.16)
 
 
+func modify_incoming_damage(amount: int) -> int:
+	var reduction := _armor_damage_reduction
+	if _bulwark_timer > 0.0:
+		reduction = clampf(reduction + 0.35, 0.0, 0.72)
+	return maxi(1, int(roundf(float(amount) * (1.0 - reduction))))
+
+
 func _on_hurt(amount: int, knockback: Vector2, _source: Node2D) -> void:
 	SfxPlayer.play(self, "hit", 0.08)
 	_knockback_velocity = knockback
@@ -999,10 +1139,49 @@ func _on_health_changed(current_hp: int, max_hp: int) -> void:
 
 
 func _on_died() -> void:
-	CombatVfx.spawn_popup(get_parent(), global_position, "SECOND WIND!", Color(0.4, 1.0, 0.6, 1.0))
+	var world := get_parent()
+	var inv := world.get_node_or_null("InventoryManager") if world != null else null
+	var prog := world.get_node_or_null("ProgressionManager") if world != null else null
+	var hud := world.get_node_or_null("Hud") if world != null else null
+
+	# Souls-like Death Penalty: drop ALL unspent XP & ALL carried Coins (keep all inventory items!)
+	var drop_xp := 0
+	var drop_coins := 0
+	if prog != null and "xp" in prog:
+		drop_xp = int(prog.xp)
+		prog.xp = 0
+	if inv != null and inv.has_method("get_total_coins"):
+		drop_coins = inv.get_total_coins()
+		inv.set_total_coins(0)
+	if prog != null and "gold" in prog:
+		prog.gold = 0
+		if prog.has_signal("progression_changed"):
+			prog.progression_changed.emit()
+
+	# Dying again before recovery destroys the previous unrecovered pile!
+	if inv != null and "active_death_pile" in inv and inv.active_death_pile != null and is_instance_valid(inv.active_death_pile):
+		inv.active_death_pile.queue_free()
+		inv.active_death_pile = null
+
+	if world != null and (drop_xp > 0 or drop_coins > 0):
+		var pile := Node2D.new()
+		pile.set_script(DeathPileScript)
+		pile.dropped_xp = drop_xp
+		pile.dropped_coins = drop_coins
+		pile.global_position = global_position
+		world.add_child(pile)
+		if inv != null and "active_death_pile" in inv:
+			inv.active_death_pile = pile
+
+	# Respawn at last rested Campfire
+	if inv != null and "respawn_position" in inv:
+		global_position = inv.respawn_position
 	_health.reset_health()
 	refill_flasks()
 	refill_mana()
+	SfxPlayer.play(self, "boss_slam", 0.04)
+	if hud != null and hud.has_method("show_biome_banner"):
+		hud.show_biome_banner("YOU DIED — XP & COINS DROPPED")
 
 
 func _try_use_flask() -> void:
@@ -1203,3 +1382,78 @@ func _update_visuals() -> void:
 		var dir := guard_direction if _is_guarding else facing_direction
 		var offset := dir * 6.0
 		_facing_indicator.position = offset - (_facing_indicator.size * 0.5)
+
+
+func _fire_hero_projectile(dir: Vector2, dmg: int, kb: float, tint_col: Color) -> void:
+	if get_parent() == null:
+		return
+	var proj := PartyProjectileScene.instantiate()
+	proj.global_position = global_position + (dir * 10.0)
+	proj.direction = dir.normalized()
+	proj.damage = dmg
+	proj.knockback_force = kb
+	proj.shooter = self
+	proj.tint = tint_col
+	get_parent().add_child(proj)
+
+
+func _try_quick_swap_weapon() -> void:
+	var world := get_parent()
+	var inv := world.get_node_or_null("InventoryManager") if world != null else null
+	if inv == null or not inv.has_method("cycle_quick_weapon"):
+		return
+	var new_id: String = inv.cycle_quick_weapon()
+	var nm: String = String(ItemData.get_item(new_id).get("name", new_id))
+	SfxPlayer.play(self, "click", 0.08)
+	CombatVfx.spawn_popup(world, global_position, nm.to_upper(), Color(1.0, 0.92, 0.55, 1.0))
+
+
+func apply_equipment_from_inventory(inv: Node) -> void:
+	if inv == null:
+		return
+	equipped_weapon_id = inv.get_equipped_weapon_id(true)
+	var wcfg: Dictionary = ItemData.get_item(equipped_weapon_id)
+	if not wcfg.is_empty():
+		weapon_style = String(wcfg.get("style", "melee_1h"))
+		weapon_two_handed = bool(wcfg.get("two_handed", false))
+		weapon_speed_mult = float(wcfg.get("speed_mult", 1.0))
+		weapon_knockback = float(wcfg.get("knockback", 130.0))
+		weapon_ammo_type = String(wcfg.get("ammo_type", ""))
+		attack_power = int(wcfg.get("damage", 24))
+		weapon_reach = float(wcfg.get("reach", 26.0))
+		_weapon_tint = wcfg.get("tint", Color.WHITE)
+		_weapon_scale = wcfg.get("scale", Vector2.ONE)
+		if _reach_cursor != null:
+			_reach_cursor.reach_radius = minf(weapon_reach, 52.0)
+		if _sword_visual != null:
+			_sword_visual.scale = _weapon_scale
+			_sword_visual.self_modulate = _weapon_tint
+		if _shield_visual != null:
+			_shield_visual.visible = not weapon_two_handed
+
+	var arm: Dictionary = inv.get_armor_totals(true)
+	_armor_damage_reduction = clampf(float(arm.get("armor", 0)) * 0.012, 0.0, 0.55)
+	var active_set: String = String(arm.get("active_set", ""))
+	var sb: Dictionary = ItemData.get_set_bonus(active_set) if active_set != "" else {}
+	_armor_move_mult = float(sb.get("move_mult", 1.0))
+	skill_damage_mult = float(sb.get("skill_mult", 1.0))
+	block_stamina_multiplier = 0.85 * float(sb.get("block_mult", 1.0))
+
+	if _health != null:
+		var bonus_hp := int(sb.get("bonus_hp", 0)) + int(arm.get("armor", 0))
+		var target_max := 100 + bonus_hp
+		if _health.max_hp != target_max:
+			var diff := target_max - _health.max_hp
+			_health.max_hp = target_max
+			_health.current_hp = clampi(_health.current_hp + maxi(0, diff), 1, target_max)
+			_health.health_changed.emit(_health.current_hp, _health.max_hp)
+
+	# Bind 2 Weapon Skills (1, 2) + 1 Armor Active Skill (3)!
+	var wsks: Array = wcfg.get("skills", ["circular_sweep", "dash_stab"])
+	var ask: String = String(arm.get("armor_skill", "bulwark_aura"))
+	equipped_skills = [
+		String(wsks[0]) if wsks.size() > 0 else "circular_sweep",
+		String(wsks[1]) if wsks.size() > 1 else "dash_stab",
+		ask,
+	]
+	skill_cooldowns = [0.0, 0.0, 0.0]

@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const SkillData = preload("res://scripts/data/skill_data.gd")
+const ItemData = preload("res://scripts/data/item_data.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const GameSettings = preload("res://scripts/data/game_settings.gd")
@@ -55,6 +56,8 @@ var _hp_target_w: float = BAR_MAX_WIDTH
 var _cross_root: Control = null
 var _skill_slots: Array[Dictionary] = []
 var _flask_slot_count: Label = null
+var _weapon_strip_lbl: Label = null
+var _inv_manager: Node = null
 
 var _minimap_root: Control = null
 var _minimap_ctrl: Control = null
@@ -162,7 +165,7 @@ func _build_dd2_bottom_center_bars() -> void:
 	_bars_root.anchor_bottom = 1.0
 	_bars_root.offset_left = -84.0
 	_bars_root.offset_right = 84.0
-	_bars_root.offset_top = -34.0
+	_bars_root.offset_top = -42.0
 	_bars_root.offset_bottom = -8.0
 	_bars_root.pivot_offset = Vector2(84.0, 26.0)
 	_bars_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -184,6 +187,15 @@ func _build_dd2_bottom_center_bars() -> void:
 	vbox.add_theme_constant_override("separation", 2)
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(vbox)
+
+	_weapon_strip_lbl = Label.new()
+	_weapon_strip_lbl.text = "IRON LONGSWORD   [Q]SWAP   [I]BAG"
+	_weapon_strip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_weapon_strip_lbl.add_theme_font_size_override("font_size", 5)
+	_weapon_strip_lbl.add_theme_color_override("font_color", Color(0.95, 0.90, 0.68, 0.92))
+	_weapon_strip_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiTheme.apply_to_control(_weapon_strip_lbl)
+	vbox.add_child(_weapon_strip_lbl)
 
 	# HP bar with smooth golden damage trail
 	var hp_bg := ColorRect.new()
@@ -243,16 +255,15 @@ func _build_dd2_cross_skill_cluster() -> void:
 	_cross_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_cross_root)
 
-	# Cross positions: 0=Left(1), 1=Right(2), 2=Top(3), 3=Bottom(4)
+	# DD2 Cross: Left=[1] Weapon Skill 1, Right=[2] Weapon Skill 2, Top=[3] Armor Skill, Bottom=[R] Flask
 	var cross_offsets: Array[Vector2] = [
-		Vector2(28, 25), # 1 (Left)
-		Vector2(70, 25), # 2 (Right)
-		Vector2(49, 4),  # 3 (Top)
-		Vector2(49, 46), # 4 (Bottom)
+		Vector2(28, 25), # 1 (Left - Weapon Skill 1)
+		Vector2(70, 25), # 2 (Right - Weapon Skill 2)
+		Vector2(49, 4),  # 3 (Top - Armor Skill)
 	]
 
 	_skill_slots.clear()
-	for i in range(4):
+	for i in range(3):
 		var slot := PanelContainer.new()
 		slot.position = cross_offsets[i]
 		slot.custom_minimum_size = Vector2(20, 20)
@@ -305,9 +316,9 @@ func _build_dd2_cross_skill_cluster() -> void:
 			"cd_lbl": cd_lbl,
 		})
 
-	# Sleek Flask [R] slot nestled to the lower-left of the cross
+	# Flask [R] forms the Bottom slot of the DD2 Cross!
 	var f_slot := PanelContainer.new()
-	f_slot.position = Vector2(2, 46)
+	f_slot.position = Vector2(49, 46)
 	f_slot.custom_minimum_size = Vector2(20, 20)
 	f_slot.size = Vector2(20, 20)
 	f_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -546,7 +557,7 @@ func _any_other_modal_open() -> bool:
 	var world := get_parent()
 	if world == null:
 		return false
-	for mname in ["RpgMenu", "CampfireMenu", "QuestBoardMenu"]:
+	for mname in ["RpgMenu", "CampfireMenu", "QuestBoardMenu", "InventoryMenu"]:
 		var m := world.get_node_or_null(mname)
 		if m != null and "visible" in m and m.visible:
 			return true
@@ -685,6 +696,7 @@ func _bind_scene_nodes() -> void:
 			_prog_manager.progression_changed.connect(_on_progression_changed)
 			_on_progression_changed()
 
+		_inv_manager = world.get_node_or_null("InventoryManager")
 		_quest_manager = world.get_node_or_null("QuestManager")
 		if _quest_manager != null:
 			if _quest_manager.has_signal("quests_changed"):
@@ -726,17 +738,27 @@ func _refresh_skill_bar() -> void:
 		return
 	if not ("equipped_skills" in _hero and "skill_cooldowns" in _hero):
 		return
+	if _weapon_strip_lbl != null and "equipped_weapon_id" in _hero:
+		var wcfg: Dictionary = ItemData.get_item(_hero.equipped_weapon_id)
+		var wname: String = String(wcfg.get("name", "WEAPON")).to_upper()
+		var ammo_str := ""
+		var atype: String = String(wcfg.get("ammo_type", ""))
+		if atype != "" and _inv_manager != null and _inv_manager.has_method("count_ammo"):
+			ammo_str = " | AMMO:%d" % _inv_manager.count_ammo(atype)
+		_weapon_strip_lbl.text = "%s%s  [Q]SWAP [I]BAG" % [wname, ammo_str]
+
 	for i in range(mini(_skill_slots.size(), _hero.equipped_skills.size())):
 		var skill_id: String = _hero.equipped_skills[i]
-		var cfg: Dictionary = SkillData.get_skill(skill_id)
+		var cfg: Dictionary = ItemData.get_active_skill(skill_id)
 		var slot: Dictionary = _skill_slots[i]
 		var icon: TextureRect = slot["icon"]
 		var cd_rect: ColorRect = slot["cd_rect"]
 		var cd_lbl: Label = slot["cd_lbl"]
 		if cfg.is_empty():
 			continue
-		if icon.texture == null and SKILL_ICON_PATHS.has(skill_id):
-			icon.texture = TextureLoader.load_tex(SKILL_ICON_PATHS[skill_id])
+		var ipath: String = String(cfg.get("icon", ""))
+		if ipath != "":
+			icon.texture = TextureLoader.load_tex(ipath)
 		var cd: float = _hero.skill_cooldowns[i]
 		var max_cd: float = maxf(0.1, float(cfg.get("cooldown", 3.0)))
 		if cd > 0.05:
@@ -750,8 +772,8 @@ func _refresh_skill_bar() -> void:
 		else:
 			cd_rect.visible = false
 			cd_lbl.visible = false
-			var has_mp: bool = _hero.current_mana >= float(cfg["mana_cost"])
-			var has_st: bool = _hero.current_stamina >= float(cfg["stamina_cost"])
+			var has_mp: bool = _hero.current_mana >= float(cfg.get("mana", 0.0))
+			var has_st: bool = _hero.current_stamina >= float(cfg.get("stamina", 0.0))
 			if not has_mp or not has_st:
 				icon.modulate = Color(0.55, 0.35, 0.35, 0.9)
 			else:

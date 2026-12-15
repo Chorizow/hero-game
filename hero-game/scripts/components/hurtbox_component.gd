@@ -42,6 +42,9 @@ func receive_hit(amount: int, knockback: Vector2 = Vector2.ZERO, source: Node2D 
 			last_hit_result = "blocked"
 			return true
 
+	if owner_body != null and owner_body.has_method("modify_incoming_damage"):
+		amount = maxi(1, int(owner_body.modify_incoming_damage(amount)))
+
 	if invincibility_duration > 0.0:
 		set_invincible_for(invincibility_duration)
 
