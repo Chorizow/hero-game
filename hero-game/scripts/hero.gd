@@ -346,8 +346,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_buffer_input("skill_4")
 	elif event.is_action_pressed("use_flask"):
 		_try_use_flask()
-	elif event.is_action_pressed("command_toggle"):
-		_try_quick_swap_weapon()
 
 
 func _aim_at_mouse_if_click(event: InputEvent) -> void:
@@ -1329,21 +1327,8 @@ func _try_light_attack() -> bool:
 
 	# Ranged weapon styles: Bow, Crossbow, Staff, Wand
 	if weapon_style in ["bow", "crossbow", "staff", "wand"]:
-		var world := get_parent()
-		var inv: Node = world.get_node_or_null("InventoryManager") if world != null else null
-		var ammo_bonus := 0
-		if weapon_ammo_type != "":
-			if inv != null and inv.has_method("consume_ammo"):
-				if not inv.consume_ammo(weapon_ammo_type, 1):
-					CombatVfx.spawn_popup(world, global_position, "NO AMMO!", Color(1.0, 0.45, 0.35, 1.0))
-					SfxPlayer.play(self, "click", 0.02)
-					return false
-			ammo_bonus = int(ItemData.get_item(weapon_ammo_type).get("damage_bonus", 4))
-		elif weapon_style in ["staff", "wand"]:
-			var mp_use := 8.0 if weapon_style == "staff" else 4.0
-			if not _consume_mana(mp_use):
-				CombatVfx.spawn_popup(world, global_position, "LOW MANA!", Color(0.45, 0.78, 1.0, 1.0))
-				return false
+		# Infinite bow/crossbow ammo & 0-mana magic light attacks (still consume stamina!)
+		var ammo_bonus: int = 4 if weapon_style in ["bow", "crossbow"] else 0
 
 		_consume_stamina(light_stam)
 		_is_attacking = true
@@ -1589,14 +1574,20 @@ func _release_heavy_thrust() -> void:
 			CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, len_dg, 14.0, Color(0.75, 0.55, 1.0, 1.0), 0.22)
 			_hit_enemies_in_box(global_position, facing_direction, len_dg, 20.0, dmg, kb * 0.7, 0.4, Color(0.75, 0.55, 1.0, 1.0))
 			add_screen_shake(4.0)
-		"staff":
-			# Channeled Arcane Nova at cursor position
+		"staff", "wand":
+			# Magic Heavy Attacks consume Mana (Light Attacks are 0-mana)
+			var magic_heavy_mp: float = lerpf(14.0, 24.0, charge_ratio)
+			if not _consume_mana(magic_heavy_mp):
+				CombatVfx.spawn_popup(get_parent(), global_position, "LOW MANA!", Color(0.45, 0.78, 1.0, 1.0))
+				_end_attack()
+				return
 			var to_cur_st := get_global_mouse_position() - global_position
 			var nova_pos := global_position + to_cur_st.limit_length(145.0)
 			var nova_rad := lerpf(42.0, 72.0, charge_ratio)
 			var nova_col := Color(0.76, 0.48, 1.0, 1.0)
 			CombatVfx.spawn_sanctuary_zone(get_parent(), nova_pos, nova_rad, nova_col, 0.65)
 			CombatVfx.spawn_ring(get_parent(), nova_pos, nova_col, 8.0, nova_rad * 2.2, 0.28)
+			CombatVfx.spawn_attack_light(get_parent(), nova_pos, Color(0.74, 0.46, 1.0, 1.0), 1.65, 0.36, 1.7)
 			CombatVfx.spawn_sparks(get_parent(), nova_pos, Vector2.UP, nova_col, 18, PI, 36.0, 92.0)
 			_hit_enemies_in_circle(nova_pos, nova_rad, dmg, kb, 0.55 if is_full else 0.2, nova_col)
 			add_screen_shake(4.8)
@@ -1873,31 +1864,25 @@ func _process(delta: float) -> void:
 func _setup_torch_light() -> void:
 	if _torch_light != null:
 		return
-	var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0.0, 0.0, 0.0, 0.0))
-	var cx: float = 63.5
-	var cy: float = 63.5
-	var max_r: float = 62.0
-	for y in range(0, 128, 2):
-		for x in range(0, 128, 2):
-			var dx: float = (float(x) + 0.5) - cx
-			var dy: float = (float(y) + 0.5) - cy
-			var d: float = sqrt(dx * dx + dy * dy) / max_r
+	# Smooth radial quadratic gradient light (explicitly approved for all light sources!)
+	var sz: int = 192
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var c: float = float(sz - 1) * 0.5
+	for y in range(sz):
+		for x in range(sz):
+			var dx: float = (float(x) - c) / c
+			var dy: float = (float(y) - c) / c
+			var d: float = sqrt(dx * dx + dy * dy)
 			if d >= 1.0:
-				continue
-			# 7-band crisp 16-bit stepped radial falloff (no smooth gradient)
-			var band: float = floor((1.0 - d) * 7.0) / 7.0
-			var intensity: float = clampf(band * band * 0.85 + band * 0.25, 0.0, 1.0)
-			var col := Color(1.0, 0.88, 0.66, intensity)
-			img.set_pixel(x, y, col)
-			img.set_pixel(x + 1, y, col)
-			img.set_pixel(x, y + 1, col)
-			img.set_pixel(x + 1, y + 1, col)
+				img.set_pixel(x, y, Color(0.0, 0.0, 0.0, 0.0))
+			else:
+				var intensity: float = pow(1.0 - d, 2.0)
+				img.set_pixel(x, y, Color(1.0, 0.90, 0.72, intensity))
 	var tex := ImageTexture.create_from_image(img)
 	_torch_light = PointLight2D.new()
 	_torch_light.name = "HeroTorchLight"
 	_torch_light.texture = tex
-	_torch_light.color = Color(1.0, 0.84, 0.56, 1.0)
+	_torch_light.color = Color(1.0, 0.85, 0.58, 1.0)
 	_torch_light.energy = _torch_base_energy
 	_torch_light.texture_scale = _torch_base_scale
 	_torch_light.blend_mode = Light2D.BLEND_MODE_ADD

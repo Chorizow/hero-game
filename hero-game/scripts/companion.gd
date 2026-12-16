@@ -175,7 +175,7 @@ func _setup_overhead_ui() -> void:
 	_chatter_lbl.add_theme_color_override("font_color", Color(0.98, 0.95, 0.86, 1.0))
 	_chatter_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_to_control(_chatter_lbl)
-		_chatter_panel.add_child(_chatter_lbl)
+	_chatter_panel.add_child(_chatter_lbl)
 	add_child(_chatter_panel)
 
 	_revive_bar_bg = ColorRect.new()

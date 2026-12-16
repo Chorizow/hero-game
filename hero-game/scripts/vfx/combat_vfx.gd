@@ -332,6 +332,48 @@ static func spawn_impact_frame(tree: SceneTree, flash_color: Color = Color(1.0, 
 	)
 
 
+static var _smooth_light_tex: ImageTexture = null
+
+
+static func get_smooth_light_texture() -> ImageTexture:
+	if _smooth_light_tex != null:
+		return _smooth_light_tex
+	var sz: int = 128
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var c: float = float(sz - 1) * 0.5
+	var max_r: float = c
+	for y in range(sz):
+		for x in range(sz):
+			var dx: float = (float(x) - c) / max_r
+			var dy: float = (float(y) - c) / max_r
+			var d: float = sqrt(dx * dx + dy * dy)
+			if d >= 1.0:
+				img.set_pixel(x, y, Color(0.0, 0.0, 0.0, 0.0))
+			else:
+				var falloff: float = pow(1.0 - d, 2.2)
+				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, falloff))
+	_smooth_light_tex = ImageTexture.create_from_image(img)
+	return _smooth_light_tex
+
+
+static func spawn_attack_light(scene_root: Node, world_pos: Vector2, color: Color, radius_scale: float = 1.25, duration: float = 0.28, energy_val: float = 1.55) -> void:
+	if scene_root == null:
+		return
+	var lt := PointLight2D.new()
+	lt.texture = get_smooth_light_texture()
+	lt.color = color
+	lt.energy = energy_val
+	lt.texture_scale = radius_scale
+	lt.blend_mode = Light2D.BLEND_MODE_ADD
+	lt.global_position = world_pos
+	scene_root.add_child(lt)
+	var tw := lt.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(lt, "energy", 0.0, maxf(0.08, duration)).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lt, "texture_scale", radius_scale * 1.25, maxf(0.08, duration)).set_ease(Tween.EASE_OUT)
+	tw.finished.connect(lt.queue_free)
+
+
 static func shake_camera(tree: SceneTree, strength: float) -> void:
 	if tree == null:
 		return

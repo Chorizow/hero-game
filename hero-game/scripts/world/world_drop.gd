@@ -30,6 +30,7 @@ const GEAR_SWAP_RADIUS: float = 28.0
 
 
 func _ready() -> void:
+	add_to_group("world_drop")
 	var ang: float = randf() * TAU
 	_vel = Vector2(cos(ang), sin(ang)) * randf_range(22.0, 44.0)
 
@@ -229,7 +230,8 @@ func _swap_gear_with_hero(hero: Node2D) -> void:
 					old_drop.item_id = prev_id
 					old_drop.qty = 1
 					old_drop.global_position = global_position
-					world.add_child(old_drop)
+					var drop_parent: Node = get_parent() if get_parent() != null else world
+					drop_parent.add_child(old_drop)
 	queue_free()
 
 

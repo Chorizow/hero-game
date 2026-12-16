@@ -2,9 +2,9 @@ extends Node2D
 
 # DungeonRunManager — Warframe x Isaac x Hades Act 1 Roguelite Expedition Loop.
 # Places the elevated room floor at z_index = -10 and all room actors (enemies,
-# chests, NPCs, drops) in a dedicated Y-sorted actor layer at z_index = 0 so
-# Hero, Companions, and Enemies are always cleanly visible. Includes a live
-# parchment Room Objective Banner showing exact per-room win conditions.
+# Y-sorted pillars, destructibles, cover props, traps, chests, NPCs, drops) in a
+# dedicated Y-sorted actor layer at z_index = 0. Tracks traversed rooms in a 2D
+# grid for the Isaac/Gungeon-style floorplan outline minimap.
 
 signal run_started()
 signal room_entered(room_index: int, room_title: String)
@@ -21,6 +21,9 @@ const EnemySpecialScript = preload("res://scripts/entities/enemy_special.gd")
 const GiantBossScript = preload("res://scripts/entities/giant_boss.gd")
 const HubNpcScript = preload("res://scripts/world/hub_npc.gd")
 const WorldDropScript = preload("res://scripts/world/world_drop.gd")
+const DestructibleScript = preload("res://scripts/world/destructible_prop.gd")
+const FloorTrapScript = preload("res://scripts/world/floor_trap.gd")
+const AmbientPropsScript = preload("res://scripts/vfx/ambient_props.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 
@@ -31,6 +34,12 @@ var is_in_run: bool = false
 var current_room_idx: int = -1
 var rooms_cleared: int = 0
 var run_seed: int = 0
+
+# Traversed-Room Floorplan Map Tracking (for Isaac/Gungeon-style minimap)
+var visited_rooms: Dictionary = {} # Vector2i -> {"kind": String, "cleared": bool, "shape": String}
+var room_edges: Array[Array] = [] # [[Vector2i, Vector2i], ...]
+var current_grid_pos: Vector2i = Vector2i.ZERO
+
 var _room_plan: Array[Dictionary] = []
 var _active_room_node: Node2D = null
 var _actor_layer: Node2D = null
@@ -58,6 +67,16 @@ func _ready() -> void:
 	_build_room_transition_overlay()
 
 
+func get_traversed_map_data() -> Dictionary:
+	return {
+		"in_run": is_in_run,
+		"visited": visited_rooms,
+		"edges": room_edges,
+		"current": current_grid_pos,
+		"room_title": _room_title,
+	}
+
+
 func _build_objective_banner() -> void:
 	_obj_layer = CanvasLayer.new()
 	_obj_layer.name = "RoomObjectiveHud"
@@ -81,7 +100,7 @@ func _build_objective_banner() -> void:
 	_obj_title_lbl = Label.new()
 	_obj_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_obj_title_lbl.add_theme_font_override("font", UiTheme.get_pixel_font())
-	_obj_title_lbl.add_theme_font_size_override("font_size", 6)
+	_obj_title_lbl.add_theme_font_size_override("font_size", 5)
 	_obj_title_lbl.add_theme_color_override("font_color", Color(0.22, 0.13, 0.08, 1.0))
 	_obj_title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_obj_title_lbl)
@@ -93,8 +112,6 @@ func _build_objective_banner() -> void:
 	_obj_status_lbl.add_theme_color_override("font_color", Color(0.64, 0.14, 0.14, 1.0))
 	_obj_status_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_obj_status_lbl)
-
-
 
 
 func _build_room_transition_overlay() -> void:
@@ -161,25 +178,25 @@ func _refresh_objective_banner() -> void:
 	var alive: int = _count_alive_enemies()
 	if _room_cleared_flag or alive <= 0:
 		if _room_kind == "respite":
-			_obj_status_lbl.text = "WIN: REST AT WAYSTONE OR ENTER NORTH EXIT"
+			_obj_status_lbl.text = "REST OR ENTER EXIT"
 			_obj_status_lbl.add_theme_color_override("font_color", Color(0.14, 0.42, 0.22, 1.0))
 		elif _room_kind == "boss":
-			_obj_status_lbl.text = "VICTORY! ENTER NORTH GATE TO RETURN TO HAVEN"
+			_obj_status_lbl.text = "VICTORY! ENTER NORTH EXIT"
 			_obj_status_lbl.add_theme_color_override("font_color", Color(0.14, 0.44, 0.20, 1.0))
 		else:
-			_obj_status_lbl.text = "ROOM CLEARED! WALK INTO A GLOWING EXIT DOOR"
+			_obj_status_lbl.text = "CLEARED — ENTER GLOWING EXIT"
 			_obj_status_lbl.add_theme_color_override("font_color", Color(0.14, 0.44, 0.20, 1.0))
 	else:
 		if _room_kind == "boss":
-			_obj_status_lbl.text = "WIN: DEFEAT BRAM, THE MOSSBOUND GIANT"
+			_obj_status_lbl.text = "DEFEAT BRAM, MOSSBOUND GIANT"
 		elif _room_kind == "miniboss":
-			_obj_status_lbl.text = "WIN: DEFEAT IRONJAW BRUTE & GUARDS (%d/%d LEFT)" % [alive, _room_total_enemies]
+			_obj_status_lbl.text = "IRONJAW & GUARDS (%d/%d)" % [alive, _room_total_enemies]
 		elif _room_kind == "treasure":
-			_obj_status_lbl.text = "WIN: CLEAR GUARDIANS (%d/%d) & CLAIM CHEST" % [alive, _room_total_enemies]
+			_obj_status_lbl.text = "GUARDIANS (%d/%d) & CHEST" % [alive, _room_total_enemies]
 		elif _room_kind == "hybrid":
-			_obj_status_lbl.text = "WIN: CLEAR FOES (%d/%d) & SPEAK WITH TRAVELER" % [alive, _room_total_enemies]
+			_obj_status_lbl.text = "FOES (%d/%d) & TRAVELER" % [alive, _room_total_enemies]
 		else:
-			_obj_status_lbl.text = "WIN: DEFEAT ALL FOES (%d/%d REMAINING)" % [alive, _room_total_enemies]
+			_obj_status_lbl.text = "FOES REMAINING: %d/%d" % [alive, _room_total_enemies]
 		_obj_status_lbl.add_theme_color_override("font_color", Color(0.68, 0.14, 0.12, 1.0))
 
 
@@ -198,6 +215,9 @@ func start_expedition(hero: Node2D) -> void:
 		return
 	is_in_run = true
 	rooms_cleared = 0
+	visited_rooms.clear()
+	room_edges.clear()
+	current_grid_pos = Vector2i.ZERO
 	run_seed = int(Time.get_unix_time_from_system()) % 99999
 	_build_act1_run_plan(run_seed)
 	run_started.emit()
@@ -213,70 +233,89 @@ func _build_act1_run_plan(seed_val: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val
 	var npc_pick: String = "blacksmith" if (rng.randi() % 2 == 0) else "merchant"
+	var shape_pool_mid: Array[String] = ["cavern", "l_shape", "u_shape", "cross"]
+	var s1: String = shape_pool_mid[rng.randi() % shape_pool_mid.size()]
+	var s2: String = shape_pool_mid[(rng.randi() + 1) % shape_pool_mid.size()]
 	_room_plan = [
 		{
 			"title": "ROOM 1/8 — VERDANT GATE",
 			"size": "small",
+			"shape": "cavern",
 			"theme": "verdant",
 			"kind": "combat",
 			"pillars": 2,
+			"grid": Vector2i(0, 0),
 			"exits": [{"side": "N", "next": 1, "preview": "treasure"}, {"side": "E", "next": 2, "preview": "hybrid"}],
 		},
 		{
 			"title": "ROOM 2/8 — OVERGROWN SHRINE",
 			"size": "medium",
+			"shape": s1,
 			"theme": "verdant",
 			"kind": "treasure",
 			"pillars": 2,
+			"grid": Vector2i(0, -1),
 			"exits": [{"side": "N", "next": 3, "preview": "combat"}],
 		},
 		{
 			"title": "ROOM 2/8 — TRAVELER'S CLEARING",
 			"size": "medium",
+			"shape": "l_shape",
 			"theme": "verdant",
 			"kind": "hybrid",
 			"npc_role": npc_pick,
 			"pillars": 2,
+			"grid": Vector2i(1, 0),
 			"exits": [{"side": "N", "next": 3, "preview": "combat"}],
 		},
 		{
 			"title": "ROOM 3/8 — HOLLOW CROSSROADS",
 			"size": "large",
+			"shape": "cross",
 			"theme": "ruin",
 			"kind": "combat",
 			"pillars": 4,
+			"grid": Vector2i(0, -2),
 			"exits": [{"side": "N", "next": 4, "preview": "miniboss"}],
 		},
 		{
 			"title": "ROOM 4/8 — IRONJAW'S BASTION",
 			"size": "medium",
+			"shape": s2,
 			"theme": "ruin",
 			"kind": "miniboss",
 			"pillars": 2,
+			"grid": Vector2i(0, -3),
 			"exits": [{"side": "N", "next": 5, "preview": "respite"}],
 		},
 		{
 			"title": "ROOM 5/8 — WAYSTONE SANCTUARY",
-			"size": "small",
+			"size": "square",
+			"shape": "square",
 			"theme": "sanctum",
 			"kind": "respite",
 			"pillars": 0,
+			"grid": Vector2i(0, -4),
 			"exits": [{"side": "N", "next": 6, "preview": "combat"}],
 		},
 		{
 			"title": "ROOM 6/8 — MIASMA GAUNTLET",
 			"size": "large",
+			"shape": "u_shape",
 			"theme": "ruin",
 			"kind": "combat",
 			"pillars": 4,
+			"grid": Vector2i(0, -5),
 			"exits": [{"side": "N", "next": 7, "preview": "boss"}],
 		},
 		{
 			"title": "ROOM 7/8 — MOSSBOUND SANCTUM",
 			"size": "large",
+			"shape": "cavern",
 			"theme": "sanctum",
 			"kind": "boss",
 			"pillars": 4,
+			"grid": Vector2i(0, -6),
 			"exits": [{"side": "N", "next": -1, "preview": "haven"}],
 		},
 	]
@@ -285,6 +324,10 @@ func _build_act1_run_plan(seed_val: int) -> void:
 func _clear_active_room() -> void:
 	_active_enemies.clear()
 	_room_total_enemies = 0
+	# Purge any stray ground drops so items NEVER persist into the next room!
+	for drop in get_tree().get_nodes_in_group("world_drop"):
+		if drop != null and is_instance_valid(drop):
+			drop.queue_free()
 	if _actor_layer != null and is_instance_valid(_actor_layer):
 		_actor_layer.queue_free()
 		_actor_layer = null
@@ -320,12 +363,21 @@ func _load_room(idx: int, hero: Node2D) -> void:
 		return_to_haven(hero, "ACT 1 EXPEDITION COMPLETE — RETURNED TO HAVEN", true)
 		return
 
+	var prev_grid: Vector2i = current_grid_pos
+	var had_prev: bool = (current_room_idx >= 0)
+
 	_clear_active_room()
 	current_room_idx = idx
 	_room_cleared_flag = false
 	var cfg: Dictionary = _room_plan[idx]
 	_room_kind = String(cfg["kind"])
 	_room_title = String(cfg["title"])
+	var shape_key: String = String(cfg.get("shape", "rect"))
+	var grid_p: Vector2i = cfg.get("grid", Vector2i(0, -idx)) as Vector2i
+	current_grid_pos = grid_p
+	if had_prev and prev_grid != grid_p:
+		room_edges.append([prev_grid, grid_p])
+	visited_rooms[grid_p] = {"kind": _room_kind, "cleared": false, "shape": shape_key}
 
 	# 1) Floor & walls at z_index = -10 (never covers actors)
 	var room := Node2D.new()
@@ -333,7 +385,7 @@ func _load_room(idx: int, hero: Node2D) -> void:
 	room.set_script(DungeonRoomScript)
 	room.global_position = RUN_ORIGIN
 	add_child(room)
-	room.configure(String(cfg["size"]), String(cfg["theme"]), int(cfg["pillars"]), run_seed + idx * 17)
+	room.configure(String(cfg["size"]), String(cfg["theme"]), int(cfg["pillars"]), run_seed + idx * 17, shape_key)
 	_active_room_node = room
 
 	# 2) Dedicated Y-sorted actor layer at z_index = 0 (same layer as Hero & Companions)
@@ -357,9 +409,10 @@ func _load_room(idx: int, hero: Node2D) -> void:
 	var spawn_p: Vector2 = room.get_spawn_position()
 	_teleport_party_cleanly(hero, spawn_p)
 
-	# 4) Spawn enemies, chests, NPCs into _actor_layer
+	# 4) Spawn Y-sorted pillars, destructibles, cover rocks, spike traps, enemies, chests, NPCs
 	var rng := RandomNumberGenerator.new()
 	rng.seed = run_seed + idx * 91
+	_spawn_room_fixtures(room, _room_kind, rng)
 	_populate_room_contents(room, cfg, _room_kind, rng)
 	_room_total_enemies = _active_enemies.size()
 
@@ -367,6 +420,9 @@ func _load_room(idx: int, hero: Node2D) -> void:
 		room.set_doors_locked(true)
 	else:
 		_room_cleared_flag = true
+		var vr: Dictionary = visited_rooms.get(current_grid_pos, {})
+		vr["cleared"] = true
+		visited_rooms[current_grid_pos] = vr
 		room.set_doors_locked(false)
 
 	_refresh_objective_banner()
@@ -374,7 +430,7 @@ func _load_room(idx: int, hero: Node2D) -> void:
 	var world := get_parent()
 	if world != null:
 		if world.has_method("set_lighting_mode"):
-			world.set_lighting_mode(false)
+			world.set_lighting_mode(true)
 		var music := world.get_node_or_null("MusicPlayer")
 		if music != null and music.has_method("play_track"):
 			if _room_kind == "boss":
@@ -399,6 +455,57 @@ func _load_room(idx: int, hero: Node2D) -> void:
 				cs.play_cutscene("bram_entrance")
 
 
+func _spawn_room_fixtures(room: Node2D, kind: String, rng: RandomNumberGenerator) -> void:
+	if _actor_layer == null:
+		return
+	var ambient := AmbientPropsScript.new()
+
+	# 1) Real Y-sorted 3/4 Ruin Pillars (base-only collision so Hero walks cleanly behind tops!)
+	for ppos in room.get_pillar_positions():
+		ambient.spawn_static_prop(_actor_layer, ppos, "res://assets/textures/ruin_pillar.png", 12.0, -24.0, 12.0)
+
+	# 2) Destructible props: crates, barrels, urns, shrubs
+	var destruct_pool: Array[String] = ["crate", "barrel", "urn", "shrub"]
+	var d_count: int = 3 if kind == "respite" else rng.randi_range(5, 8)
+	for _i in range(d_count):
+		var pt: Vector2 = room.get_random_prop_point(rng, 68.0)
+		if pt == Vector2.INF:
+			continue
+		var prop := StaticBody2D.new()
+		prop.set_script(DestructibleScript)
+		prop.prop_kind = destruct_pool[rng.randi() % destruct_pool.size()]
+		prop.gold_drop = rng.randi_range(2, 5)
+		prop.global_position = pt
+		_actor_layer.add_child(prop)
+
+	# 3) Indestructible cover: boulders & crumbling low stone walls
+	if kind != "respite":
+		var cover_count: int = rng.randi_range(2, 4)
+		for c_i in range(cover_count):
+			var cpt: Vector2 = room.get_random_prop_point(rng, 76.0)
+			if cpt == Vector2.INF:
+				continue
+			if c_i % 2 == 0:
+				ambient.spawn_static_prop(_actor_layer, cpt, "res://assets/textures/boulder.png", 10.0, -8.0, 8.0)
+			else:
+				ambient.spawn_static_prop(_actor_layer, cpt, "res://assets/textures/crumbling_wall.png", 16.0, -10.0, 12.0)
+
+	# 4) Roll-through timed spike floor traps in combat / miniboss / boss rooms
+	if kind in ["combat", "miniboss", "boss"]:
+		var trap_count: int = 2 if kind == "combat" else 3
+		for t_i in range(trap_count):
+			var tpt: Vector2 = room.get_random_prop_point(rng, 44.0)
+			if tpt == Vector2.INF:
+				continue
+			var trap := Area2D.new()
+			trap.set_script(FloorTrapScript)
+			trap.phase_offset = float(t_i) * 1.15
+			trap.global_position = tpt
+			_actor_layer.add_child(trap)
+
+	ambient.free()
+
+
 func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: RandomNumberGenerator) -> void:
 	match kind:
 		"combat":
@@ -417,7 +524,7 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 		"treasure":
 			for i in range(3):
 				_spawn_run_scene_enemy(MarauderScene if i < 2 else ArcherScene, room.get_random_combat_point(rng), "raider", 42, 26)
-			_spawn_run_chest(room.global_position + Vector2(0.0, -40.0), 95, 3, 2, "claymore_greatsword")
+			_spawn_run_chest(room.global_position + Vector2(0.0, -32.0), 95, 3, 2, "claymore_greatsword")
 		"hybrid":
 			for i in range(3):
 				var sp2: Vector2 = room.get_random_combat_point(rng)
@@ -435,16 +542,16 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			npc.npc_role = role
 			npc.role_title = ntitle
 			npc.texture_path = ntex
-			npc.global_position = room.global_position + Vector2(-110.0, -70.0)
+			npc.global_position = room.global_position + Vector2(96.0, -64.0)
 			_actor_layer.add_child(npc)
 		"miniboss":
-			_spawn_run_special("miniboss", room.global_position + Vector2(0.0, -50.0), "miniboss", 180, 140)
-			_spawn_run_scene_enemy(ArcherScene, room.global_position + Vector2(-120.0, -80.0), "raider", 42, 26)
-			_spawn_run_scene_enemy(ArcherScene, room.global_position + Vector2(120.0, -80.0), "raider", 42, 26)
-			_spawn_run_chest(room.global_position + Vector2(0.0, -145.0), 120, 4, 2, "twin_fang_blades")
+			_spawn_run_special("miniboss", room.global_position + Vector2(0.0, -45.0), "miniboss", 180, 140)
+			_spawn_run_scene_enemy(ArcherScene, room.global_position + Vector2(-96.0, -76.0), "raider", 42, 26)
+			_spawn_run_scene_enemy(ArcherScene, room.global_position + Vector2(96.0, -76.0), "raider", 42, 26)
+			_spawn_run_chest(room.global_position + Vector2(0.0, -135.0), 120, 4, 2, "twin_fang_blades")
 		"respite":
 			var cf := CampfireScene.instantiate()
-			cf.global_position = room.global_position + Vector2(0.0, -20.0)
+			cf.global_position = room.global_position + Vector2(0.0, -18.0)
 			if "bonfire_name" in cf:
 				cf.bonfire_name = "Wilds Sanctuary Waystone"
 			_actor_layer.add_child(cf)
@@ -454,14 +561,14 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			lyraen.npc_role = "firekeeper"
 			lyraen.role_title = "WAYKEEPER"
 			lyraen.texture_path = "res://assets/textures/npc_firekeeper.png"
-			lyraen.global_position = room.global_position + Vector2(-64.0, -34.0)
+			lyraen.global_position = room.global_position + Vector2(-60.0, -30.0)
 			_actor_layer.add_child(lyraen)
-			_spawn_run_chest(room.global_position + Vector2(72.0, -32.0), 75, 2, 2, "")
+			_spawn_run_chest(room.global_position + Vector2(68.0, -28.0), 75, 2, 2, "")
 		"boss":
 			var giant := CharacterBody2D.new()
 			giant.name = "MossboundGiant"
 			giant.set_script(GiantBossScript)
-			giant.global_position = room.global_position + Vector2(0.0, -85.0)
+			giant.global_position = room.global_position + Vector2(0.0, -75.0)
 			_actor_layer.add_child(giant)
 			_track_run_enemy(giant, "boss_bram", 380, 260, true)
 
@@ -552,6 +659,9 @@ func _check_room_clear() -> void:
 	if not _room_cleared_flag and alive <= 0:
 		_room_cleared_flag = true
 		rooms_cleared += 1
+		var vr: Dictionary = visited_rooms.get(current_grid_pos, {})
+		vr["cleared"] = true
+		visited_rooms[current_grid_pos] = vr
 		if _active_room_node != null and is_instance_valid(_active_room_node):
 			_active_room_node.set_doors_locked(false)
 		var world := get_parent()
@@ -569,6 +679,8 @@ func on_hero_run_death(hero: Node2D) -> void:
 func return_to_haven(hero: Node2D, banner_text: String, victory: bool) -> void:
 	is_in_run = false
 	current_room_idx = -1
+	visited_rooms.clear()
+	room_edges.clear()
 	_clear_active_room()
 	_refresh_objective_banner()
 

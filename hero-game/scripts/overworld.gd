@@ -221,12 +221,11 @@ func _setup_bonfires_and_hub_npcs() -> void:
 	if haven_cf != null and "bonfire_name" in haven_cf:
 		haven_cf.bonfire_name = "Haven Hamlet Waystone"
 
-	# Safe Sanctuary NPCs arranged tightly around Haven Plaza
-	_spawn_hub_npc("Lyraen", "firekeeper", "WAYKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(-34, -32))
-	_spawn_hub_npc("Borrak", "blacksmith", "BLACKSMITH", "res://assets/textures/npc_blacksmith.png", Vector2(-112, 18))
-	_spawn_hub_npc("Maren", "merchant", "MERCHANT", "res://assets/textures/npc_merchant.png", Vector2(110, 14))
-	_spawn_hub_npc("Guildmaster Vex", "guildmaster", "GUILDMASTER", "res://assets/textures/npc_guildmaster.png", Vector2(74, -32))
-
+	# Safe Sanctuary NPCs stationed right at their profession stalls & halls
+	_spawn_hub_npc("Lyraen", "firekeeper", "WAYKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(-28, -24))
+	_spawn_hub_npc("Borrak", "blacksmith", "BLACKSMITH", "res://assets/textures/npc_blacksmith.png", Vector2(-128, 34))
+	_spawn_hub_npc("Maren", "merchant", "MERCHANT", "res://assets/textures/npc_merchant.png", Vector2(126, 26))
+	_spawn_hub_npc("Guildmaster Vex", "guildmaster", "GUILDMASTER", "res://assets/textures/npc_guildmaster.png", Vector2(118, -68))
 
 
 func _spawn_hub_npc(p_name: String, p_role: String, p_title: String, p_tex: String, pos: Vector2) -> void:
@@ -246,11 +245,17 @@ func _populate_scenery() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2026
 
-	# Cozy Haven Hamlet structures tightly framing the sanctuary plaza
-	_ambient.spawn_static_prop(self, Vector2(-142, -96), "res://assets/textures/house_cottage.png", 18.0, -16.0, 14.0)
-	_ambient.spawn_static_prop(self, Vector2(142, -96), "res://assets/textures/house_cottage.png", 18.0, -16.0, 14.0)
-	_ambient.spawn_static_prop(self, Vector2(-144, 16), "res://assets/textures/forge_smithy.png", 14.0, -10.0, 10.0)
-	_ambient.spawn_static_prop(self, Vector2(144, -2), "res://assets/textures/market_stall.png", 14.0, -10.0, 10.0)
+	# Profession stalls & town buildings tightly framing the Haven Plaza (all Y-sorted at ground base)
+	_ambient.spawn_static_prop(self, Vector2(-146, -84), "res://assets/textures/house_cottage.png", 26.0, -28.0, 22.0)
+	_ambient.spawn_static_prop(self, Vector2(120, -86), "res://assets/textures/guild_hall.png", 30.0, -30.0, 26.0)
+	_ambient.spawn_static_prop(self, Vector2(-146, 26), "res://assets/textures/forge_smithy.png", 26.0, -24.0, 22.0)
+	_ambient.spawn_static_prop(self, Vector2(142, 18), "res://assets/textures/market_stall.png", 22.0, -20.0, 18.0)
+
+	# Warm forge hearth & plaza braziers
+	_ambient.spawn_brazier(self, Vector2(-114, 24), 1.1)
+	_ambient.spawn_brazier(self, Vector2(114, 16), 2.5)
+	_ambient.spawn_brazier(self, Vector2(-42, -124), 0.4)
+	_ambient.spawn_brazier(self, Vector2(42, -124), 2.1)
 
 	# Perimeter fences & warm lantern posts
 	for fp in [Vector2(-156, 86), Vector2(-92, 114), Vector2(92, 114), Vector2(156, 86)]:
@@ -258,20 +263,47 @@ func _populate_scenery() -> void:
 	for lp in [Vector2(-68, -18), Vector2(68, -18), Vector2(-58, -106), Vector2(58, -106)]:
 		_ambient.spawn_static_prop(self, lp, "res://assets/textures/lantern_post.png", 4.0, -8.0, 3.5)
 
-	_ambient.spawn_static_prop(self, Vector2(92, -30), "res://assets/textures/signpost.png", 4.5, -5.0, 4.0)
-	_ambient.spawn_brazier(self, Vector2(-42, -124), 0.4)
-	_ambient.spawn_brazier(self, Vector2(42, -124), 2.1)
+	_ambient.spawn_static_prop(self, Vector2(88, -68), "res://assets/textures/signpost.png", 4.5, -5.0, 4.0)
 
-	# Lush border oaks & mossy stones hugging the village perimeter wall
+	# Lush tall border oaks & pines hugging the village perimeter wall
 	var border_oaks: Array[Vector2] = [
 		Vector2(-186, -132), Vector2(-104, -142), Vector2(104, -142), Vector2(186, -132),
 		Vector2(-188, -32), Vector2(188, -32), Vector2(-186, 128), Vector2(0, 136), Vector2(186, 128),
 	]
 	for p in border_oaks:
-		_ambient.spawn_static_prop(self, p, "res://assets/textures/tree_oak.png", 9.0, -11.0, 7.0)
+		_ambient.spawn_static_prop(self, p, "res://assets/textures/tree_oak.png", 10.0, -28.0, 10.0)
 
 	for p in [Vector2(-118, 92), Vector2(64, 108), Vector2(172, 62)]:
 		_ambient.spawn_static_prop(self, p, "res://assets/textures/rock_moss.png", 6.0, -4.0, 5.5)
+
+	# Lived-in unplayable outer world backdrop beyond Haven's sanctuary walls
+	var outer_buildings: Array[Array] = [
+		[Vector2(-268, -172), "res://assets/textures/watchtower_ruin.png", 18.0, -32.0, 16.0],
+		[Vector2(268, -172), "res://assets/textures/watchtower_ruin.png", 18.0, -32.0, 16.0],
+		[Vector2(-286, -24), "res://assets/textures/house_cottage.png", 26.0, -28.0, 22.0],
+		[Vector2(288, -18), "res://assets/textures/house_cottage.png", 26.0, -28.0, 22.0],
+		[Vector2(-264, 152), "res://assets/textures/crumbling_wall.png", 16.0, -10.0, 12.0],
+		[Vector2(264, 152), "res://assets/textures/crumbling_wall.png", 16.0, -10.0, 12.0],
+	]
+	for ob in outer_buildings:
+		_ambient.spawn_static_prop(self, ob[0] as Vector2, String(ob[1]), float(ob[2]), float(ob[3]), float(ob[4]))
+
+	# Dense outer pine & oak forest ringing Haven beyond the playable fence
+	for ring_i in range(44):
+		var ang: float = (float(ring_i) / 44.0) * TAU + rng.randf_range(-0.04, 0.04)
+		var rx: float = 236.0 + rng.randf_range(0.0, 120.0)
+		var ry: float = 184.0 + rng.randf_range(0.0, 96.0)
+		var pos := Vector2(cos(ang) * rx, sin(ang) * ry)
+		if absf(pos.x) < 52.0 and pos.y < -140.0:
+			continue
+		var tree_tex: String = "res://assets/textures/tree_pine.png" if (ring_i % 2 == 0) else "res://assets/textures/tree_oak.png"
+		_ambient.spawn_static_prop(self, pos, tree_tex, 10.0, -28.0, 10.0)
+
+	# Outer boulders & distant watchfire braziers
+	for bpos in [Vector2(-240, -90), Vector2(246, -86), Vector2(-235, 96), Vector2(240, 104), Vector2(-148, 196), Vector2(148, 196)]:
+		_ambient.spawn_static_prop(self, bpos, "res://assets/textures/boulder.png", 10.0, -8.0, 8.0)
+	_ambient.spawn_brazier(self, Vector2(-238, -142), 0.9)
+	_ambient.spawn_brazier(self, Vector2(238, -142), 1.8)
 
 	# Swaying grass tufts & wildflowers inside Haven's grassy corners
 	for i in range(18):

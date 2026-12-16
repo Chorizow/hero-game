@@ -1,21 +1,22 @@
 extends Node2D
 
-# Elevated 3/4 Diorama Roguelite Room (16-bit pixel-art architecture, tall walls,
-# cast shadows, interior cover pillars, and glowing pixel rune exit doors).
-# Always renders at z_index = -10 (non-relative) so Hero, Companions, and Enemies
-# at z_index = 0 are 100% visible and Y-sorted cleanly above the floor.
+# Elevated 3/4 Roguelite Room with varied Act 1 geometries (rect, square, cavern,
+# l_shape, u_shape, cross), organic cavernous natural floors (no tile grid!),
+# wall-aligned carved archway doors with icon-only badges (zero text!), and
+# pillar placement coordinates for real Y-sorted StaticBody2D pillars.
 
 signal door_entered(next_room_index: int)
 
-const UiTheme = preload("res://scripts/ui/ui_theme.gd")
+const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
 
 const ROOM_SIZES: Dictionary = {
-	"small": Vector2(560.0, 360.0),
-	"medium": Vector2(720.0, 460.0),
-	"large": Vector2(880.0, 520.0),
+	"small": Vector2(540.0, 360.0),
+	"square": Vector2(480.0, 440.0),
+	"medium": Vector2(680.0, 440.0),
+	"large": Vector2(820.0, 490.0),
 }
 
 const PREVIEW_COLORS: Dictionary = {
@@ -29,26 +30,34 @@ const PREVIEW_COLORS: Dictionary = {
 	"haven": Color(0.46, 0.94, 0.82, 1.0),
 }
 
-const PREVIEW_LABELS: Dictionary = {
-	"combat": "BATTLE",
-	"treasure": "TREASURE",
-	"npc": "TRAVELER",
-	"hybrid": "TRIAL+NPC",
-	"respite": "WAYSTONE",
-	"miniboss": "CHAMPION",
-	"boss": "BRAM BOSS",
-	"haven": "HAVEN",
+const DOOR_ICON_PATHS: Dictionary = {
+	"combat": "res://assets/textures/icons/door_combat.png",
+	"treasure": "res://assets/textures/icons/door_treasure.png",
+	"npc": "res://assets/textures/icons/door_npc.png",
+	"hybrid": "res://assets/textures/icons/door_hybrid.png",
+	"respite": "res://assets/textures/icons/door_respite.png",
+	"miniboss": "res://assets/textures/icons/door_miniboss.png",
+	"boss": "res://assets/textures/icons/door_boss.png",
+	"haven": "res://assets/textures/icons/door_haven.png",
 }
 
-var room_size: Vector2 = Vector2(720.0, 460.0)
+var room_size: Vector2 = Vector2(680.0, 440.0)
 var room_theme: String = "verdant" # verdant, ruin, sanctum
+var room_shape: String = "rect" # rect, square, cavern, l_shape, u_shape, cross
 var doors_locked: bool = false
-var _pillars: Array[Rect2] = []
-var _doors: Array[Dictionary] = [] # {side, next_idx, preview_kind, pos, area, label}
+
+var _cutouts: Array[Rect2] = []
+var _pillar_positions: Array[Vector2] = []
+var _doors: Array[Dictionary] = [] # {side, next_idx, preview_kind, pos, area, icon_spr, light}
 var _anim_t: float = 0.0
 var _entry_cooldown: float = 0.65
 var _door_triggered: bool = false
-var _floor_accents: Array[Dictionary] = []
+
+# Organic cavernous floor details (no uniform tile grid!)
+var _earth_patches: Array[Dictionary] = []
+var _flagstones: Array[Dictionary] = []
+var _cracks: Array[Dictionary] = []
+var _cavern_outcrops: Array[Rect2] = []
 
 
 func _ready() -> void:
@@ -56,45 +65,137 @@ func _ready() -> void:
 	z_as_relative = false
 
 
-func configure(size_key: String, theme_key: String, pillar_count: int, seed_val: int) -> void:
+func configure(size_key: String, theme_key: String, pillar_count: int, seed_val: int, shape_key: String = "rect") -> void:
 	z_index = -10
 	z_as_relative = false
-	room_size = ROOM_SIZES.get(size_key, Vector2(720.0, 460.0))
+	room_shape = shape_key
+	if shape_key == "square":
+		room_size = ROOM_SIZES["square"]
+	else:
+		room_size = ROOM_SIZES.get(size_key, Vector2(680.0, 440.0))
 	room_theme = theme_key
 	_entry_cooldown = 0.65
 	_door_triggered = false
+
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_val
 
-	_pillars.clear()
-	_floor_accents.clear()
+	_cutouts.clear()
+	_pillar_positions.clear()
+	_earth_patches.clear()
+	_flagstones.clear()
+	_cracks.clear()
+	_cavern_outcrops.clear()
+
 	var hw: float = room_size.x * 0.5
 	var hh: float = room_size.y * 0.5
 
-	# Symmetric 3/4 cover pillars away from center and doors
-	if pillar_count >= 2:
-		var px: float = floorf(hw * 0.46)
-		var py: float = floorf(hh * 0.42)
-		_pillars.append(Rect2(Vector2(-px - 18.0, -py - 18.0), Vector2(36.0, 36.0)))
-		_pillars.append(Rect2(Vector2(px - 18.0, -py - 18.0), Vector2(36.0, 36.0)))
-	if pillar_count >= 4:
-		var px2: float = floorf(hw * 0.46)
-		var py2: float = floorf(hh * 0.42)
-		_pillars.append(Rect2(Vector2(-px2 - 18.0, py2 - 18.0), Vector2(36.0, 36.0)))
-		_pillars.append(Rect2(Vector2(px2 - 18.0, py2 - 18.0), Vector2(36.0, 36.0)))
+	# Build shape-specific solid wall cutouts (keeping S spawn & N/E/W doors open)
+	if room_shape == "l_shape":
+		_cutouts.append(Rect2(Vector2(-hw, -hh), Vector2(floorf(hw * 0.54), floorf(hh * 0.56))))
+	elif room_shape == "u_shape":
+		_cutouts.append(Rect2(Vector2(-hw, -floorf(hh * 0.28)), Vector2(floorf(hw * 0.52), floorf(hh * 0.56))))
+	elif room_shape == "cross":
+		var cw: float = floorf(hw * 0.34)
+		var ch: float = floorf(hh * 0.34)
+		_cutouts.append(Rect2(Vector2(-hw, -hh), Vector2(cw, ch)))
+		_cutouts.append(Rect2(Vector2(hw - cw, -hh), Vector2(cw, ch)))
+		_cutouts.append(Rect2(Vector2(-hw, hh - ch), Vector2(cw, ch)))
+		_cutouts.append(Rect2(Vector2(hw - cw, hh - ch), Vector2(cw, ch)))
+	elif room_shape == "cavern":
+		# Stepped organic rocky outcrops along perimeter corners for a cavernous silhouette
+		var cw2: float = floorf(hw * 0.24)
+		var ch2: float = floorf(hh * 0.24)
+		_cutouts.append(Rect2(Vector2(-hw, -hh), Vector2(cw2, ch2)))
+		_cutouts.append(Rect2(Vector2(hw - cw2, -hh), Vector2(cw2, ch2)))
+		_cutouts.append(Rect2(Vector2(-hw, hh - ch2), Vector2(cw2, ch2)))
+		_cutouts.append(Rect2(Vector2(hw - cw2, hh - ch2), Vector2(cw2, ch2)))
+		for i in range(10):
+			var side_pick: int = i % 4
+			var rx: float = 0.0
+			var ry: float = 0.0
+			var rw: float = float(rng.randi_range(26, 48))
+			var rh: float = float(rng.randi_range(18, 32))
+			if side_pick == 0:
+				rx = rng.randf_range(-hw + cw2 + 12.0, -52.0) if (i < 5) else rng.randf_range(52.0, hw - cw2 - rw - 12.0)
+				ry = -hh
+			elif side_pick == 1:
+				rx = rng.randf_range(-hw + cw2 + 12.0, -52.0) if (i < 5) else rng.randf_range(52.0, hw - cw2 - rw - 12.0)
+				ry = hh - rh
+			elif side_pick == 2:
+				rx = -hw
+				ry = rng.randf_range(-hh + ch2 + 12.0, -48.0) if (i < 5) else rng.randf_range(48.0, hh - ch2 - rh - 12.0)
+			else:
+				rx = hw - rw
+				ry = rng.randf_range(-hh + ch2 + 12.0, -48.0) if (i < 5) else rng.randf_range(48.0, hh - ch2 - rh - 12.0)
+			_cavern_outcrops.append(Rect2(Vector2(floorf(rx), floorf(ry)), Vector2(rw, rh)))
 
-	for _i in range(34):
-		var ax: float = floorf(rng.randf_range(-hw + 32.0, hw - 32.0) / 2.0) * 2.0
-		var ay: float = floorf(rng.randf_range(-hh + 32.0, hh - 32.0) / 2.0) * 2.0
-		_floor_accents.append({
-			"pos": Vector2(ax, ay),
-			"w": float(rng.randi_range(6, 18)) * 2.0,
-			"h": float(rng.randi_range(4, 12)) * 2.0,
-			"kind": rng.randi() % 3,
+	# Candidate symmetric pillar positions (filtered against cutouts)
+	var px: float = floorf(hw * 0.44)
+	var py: float = floorf(hh * 0.40)
+	var candidates: Array[Vector2] = [
+		Vector2(-px, -py),
+		Vector2(px, -py),
+		Vector2(-px, py),
+		Vector2(px, py),
+	]
+	for cand in candidates:
+		if _pillar_positions.size() >= pillar_count:
+			break
+		if not _is_point_blocked(cand, 32.0):
+			_pillar_positions.append(cand)
+
+	# Generate natural organic earth/moss veins (irregular stepped blobs)
+	for _e in range(28):
+		var ex: float = floorf(rng.randf_range(-hw + 20.0, hw - 20.0) / 2.0) * 2.0
+		var ey: float = floorf(rng.randf_range(-hh + 20.0, hh - 20.0) / 2.0) * 2.0
+		_earth_patches.append({
+			"pos": Vector2(ex, ey),
+			"w": float(rng.randi_range(24, 64)) * 2.0,
+			"h": float(rng.randi_range(16, 40)) * 2.0,
+			"tone": rng.randi() % 3,
+		})
+
+	# Generate varied irregular natural flagstones (NOT a grid)
+	for _f in range(54):
+		var fx: float = floorf(rng.randf_range(-hw + 18.0, hw - 18.0) / 2.0) * 2.0
+		var fy: float = floorf(rng.randf_range(-hh + 18.0, hh - 18.0) / 2.0) * 2.0
+		_flagstones.append({
+			"pos": Vector2(fx, fy),
+			"w": float(rng.randi_range(10, 26)) * 2.0,
+			"h": float(rng.randi_range(8, 18)) * 2.0,
+			"kind": rng.randi() % 4,
+		})
+
+	# Generate stepped crevices, pebbles & mossy cracks
+	for _c in range(38):
+		var cx: float = floorf(rng.randf_range(-hw + 22.0, hw - 22.0) / 2.0) * 2.0
+		var cy: float = floorf(rng.randf_range(-hh + 22.0, hh - 22.0) / 2.0) * 2.0
+		_cracks.append({
+			"pos": Vector2(cx, cy),
+			"len": rng.randi_range(3, 6),
+			"dir": 1.0 if rng.randf() < 0.5 else -1.0,
 		})
 
 	_build_collision_geometry()
 	queue_redraw()
+
+
+func _is_point_blocked(local_pt: Vector2, margin: float = 18.0) -> bool:
+	for cr in _cutouts:
+		if cr.grow(margin).has_point(local_pt):
+			return true
+	for out in _cavern_outcrops:
+		if out.grow(margin).has_point(local_pt):
+			return true
+	return false
+
+
+func get_pillar_positions() -> Array[Vector2]:
+	var world_pts: Array[Vector2] = []
+	for p in _pillar_positions:
+		world_pts.append(global_position + p)
+	return world_pts
 
 
 func _build_collision_geometry() -> void:
@@ -114,6 +215,11 @@ func _build_collision_geometry() -> void:
 		Rect2(Vector2(-hw - thick, -hh), Vector2(thick, room_size.y)),
 		Rect2(Vector2(hw, -hh), Vector2(thick, room_size.y)),
 	]
+	for cr in _cutouts:
+		wall_rects.append(cr)
+	for out in _cavern_outcrops:
+		wall_rects.append(out)
+
 	for wr in wall_rects:
 		var cs := CollisionShape2D.new()
 		var sh := RectangleShape2D.new()
@@ -122,51 +228,56 @@ func _build_collision_geometry() -> void:
 		cs.position = wr.position + wr.size * 0.5
 		body.add_child(cs)
 
-	for pr in _pillars:
-		var pcs := CollisionShape2D.new()
-		var psh := RectangleShape2D.new()
-		psh.size = pr.size
-		pcs.shape = psh
-		pcs.position = pr.position + pr.size * 0.5
-		body.add_child(pcs)
-
 
 func add_exit_door(side: String, next_room_index: int, preview_kind: String) -> void:
 	var hw: float = room_size.x * 0.5
 	var hh: float = room_size.y * 0.5
-	var dpos := Vector2(0.0, -hh + 14.0)
+	# Flush wall-aligned archway positions!
+	var dpos := Vector2(0.0, -hh)
+	var trigger_off := Vector2(0.0, 10.0)
+	var icon_off := Vector2(0.0, -24.0)
 	if side == "E":
-		dpos = Vector2(hw - 16.0, 0.0)
+		dpos = Vector2(hw, 0.0)
+		trigger_off = Vector2(-12.0, 0.0)
+		icon_off = Vector2(8.0, -20.0)
 	elif side == "W":
-		dpos = Vector2(-hw + 16.0, 0.0)
+		dpos = Vector2(-hw, 0.0)
+		trigger_off = Vector2(12.0, 0.0)
+		icon_off = Vector2(-8.0, -20.0)
 	elif side == "S":
-		dpos = Vector2(0.0, hh - 16.0)
+		dpos = Vector2(0.0, hh)
+		trigger_off = Vector2(0.0, -12.0)
+		icon_off = Vector2(0.0, 8.0)
 
 	var area := Area2D.new()
-	area.position = dpos
+	area.position = dpos + trigger_off
 	area.collision_layer = 0
 	area.collision_mask = 2
 	var cs := CollisionShape2D.new()
 	var sh := RectangleShape2D.new()
-	sh.size = Vector2(54.0, 32.0) if (side == "N" or side == "S") else Vector2(32.0, 54.0)
+	sh.size = Vector2(54.0, 28.0) if (side == "N" or side == "S") else Vector2(28.0, 54.0)
 	cs.shape = sh
 	area.add_child(cs)
 	add_child(area)
 
-	var lbl := Label.new()
-	lbl.text = String(PREVIEW_LABELS.get(preview_kind, preview_kind.to_upper()))
-	lbl.position = dpos + Vector2(-38.0, -28.0)
-	lbl.size = Vector2(76.0, 12.0)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_override("font", UiTheme.get_pixel_font())
-	lbl.add_theme_font_size_override("font_size", 5)
-	lbl.add_theme_color_override("font_color", PREVIEW_COLORS.get(preview_kind, Color.WHITE))
-	lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.03, 0.02, 0.98))
-	lbl.add_theme_constant_override("outline_size", 2)
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lbl.z_index = 25
-	lbl.z_as_relative = false
-	add_child(lbl)
+	# Icon-only visual badge mounted on the stone archway (ZERO text words!)
+	var icon_spr := Sprite2D.new()
+	icon_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var ipath: String = String(DOOR_ICON_PATHS.get(preview_kind, "res://assets/textures/icons/door_combat.png"))
+	TextureLoader.ensure_texture(icon_spr, ipath)
+	icon_spr.position = dpos + icon_off
+	icon_spr.z_index = 20
+	icon_spr.z_as_relative = false
+	add_child(icon_spr)
+
+	# Soft smooth gradient door glow when unlocked
+	var dlight := PointLight2D.new()
+	dlight.texture = CombatVfx.get_smooth_light_texture(96)
+	dlight.color = PREVIEW_COLORS.get(preview_kind, Color.WHITE)
+	dlight.energy = 0.0 if doors_locked else 1.1
+	dlight.texture_scale = 1.05
+	dlight.position = dpos + trigger_off
+	add_child(dlight)
 
 	var target_idx: int = next_room_index
 	area.body_entered.connect(func(body: Node) -> void:
@@ -182,8 +293,10 @@ func add_exit_door(side: String, next_room_index: int, preview_kind: String) -> 
 		"next_idx": next_room_index,
 		"preview_kind": preview_kind,
 		"pos": dpos,
+		"trigger_pos": dpos + trigger_off,
 		"area": area,
-		"label": lbl,
+		"icon_spr": icon_spr,
+		"light": dlight,
 	})
 	queue_redraw()
 
@@ -192,32 +305,63 @@ func set_doors_locked(locked: bool) -> void:
 	if doors_locked == locked:
 		return
 	doors_locked = locked
+	for d in _doors:
+		var dl: PointLight2D = d.get("light", null) as PointLight2D
+		if dl != null:
+			dl.energy = 0.0 if locked else 1.15
 	if not locked:
 		SfxPlayer.play(self, "chest", 0.02)
 		for d in _doors:
-			var p: Vector2 = d["pos"]
+			var p: Vector2 = d["trigger_pos"]
 			var col: Color = PREVIEW_COLORS.get(String(d["preview_kind"]), Color.WHITE)
 			CombatVfx.spawn_ring(self, p, col, 10.0, 44.0, 0.34)
 	queue_redraw()
 
 
 func get_spawn_position() -> Vector2:
-	return global_position + Vector2(0.0, room_size.y * 0.5 - 56.0)
+	return global_position + Vector2(0.0, room_size.y * 0.5 - 52.0)
 
 
 func get_random_combat_point(rng: RandomNumberGenerator) -> Vector2:
-	var hw: float = room_size.x * 0.5 - 64.0
-	var hh: float = room_size.y * 0.5 - 64.0
-	for _attempt in range(14):
-		var pt := Vector2(rng.randf_range(-hw, hw), rng.randf_range(-hh, hh * 0.45))
-		var blocked := false
-		for pr in _pillars:
-			if pr.grow(22.0).has_point(pt):
-				blocked = true
+	var hw: float = room_size.x * 0.5 - 58.0
+	var hh: float = room_size.y * 0.5 - 58.0
+	for _attempt in range(22):
+		var pt := Vector2(rng.randf_range(-hw, hw), rng.randf_range(-hh, hh * 0.48))
+		if _is_point_blocked(pt, 26.0):
+			continue
+		var near_pillar := false
+		for pp in _pillar_positions:
+			if pt.distance_to(pp) < 34.0:
+				near_pillar = true
 				break
-		if not blocked:
+		if not near_pillar:
 			return global_position + pt
-	return global_position + Vector2(0.0, -32.0)
+	return global_position + Vector2(0.0, -24.0)
+
+
+func get_random_prop_point(rng: RandomNumberGenerator, min_center_dist: float = 56.0) -> Vector2:
+	var hw: float = room_size.x * 0.5 - 42.0
+	var hh: float = room_size.y * 0.5 - 42.0
+	for _attempt in range(18):
+		var pt := Vector2(rng.randf_range(-hw, hw), rng.randf_range(-hh, hh - 36.0))
+		if pt.length() < min_center_dist:
+			continue
+		if _is_point_blocked(pt, 22.0):
+			continue
+		if pt.distance_to(Vector2(0.0, room_size.y * 0.5 - 52.0)) < 54.0:
+			continue
+		var ok := true
+		for pp in _pillar_positions:
+			if pt.distance_to(pp) < 32.0:
+				ok = false
+				break
+		for d in _doors:
+			if pt.distance_to(d["trigger_pos"] as Vector2) < 52.0:
+				ok = false
+				break
+		if ok:
+			return global_position + pt
+	return Vector2.INF
 
 
 func _process(delta: float) -> void:
@@ -225,13 +369,18 @@ func _process(delta: float) -> void:
 	if _entry_cooldown > 0.0:
 		_entry_cooldown = maxf(0.0, _entry_cooldown - delta)
 
-	# Reliable proximity backup so walking into any unlocked door ALWAYS transitions
+	for d in _doors:
+		var spr: Sprite2D = d.get("icon_spr", null) as Sprite2D
+		if spr != null:
+			spr.modulate = Color(0.55, 0.48, 0.52, 0.85) if doors_locked else Color(1.0 + 0.15 * sin(_anim_t * 2.4), 1.0 + 0.15 * sin(_anim_t * 2.4), 1.0 + 0.15 * sin(_anim_t * 2.4), 1.0)
+
+	# Reliable proximity backup so walking into any unlocked wall door ALWAYS transitions
 	if not doors_locked and not _door_triggered and _entry_cooldown <= 0.0:
 		var player := get_tree().get_first_node_in_group("player") as Node2D
 		if player != null and is_instance_valid(player):
 			for d in _doors:
-				var d_world: Vector2 = global_position + (d["pos"] as Vector2)
-				if player.global_position.distance_to(d_world) <= 30.0:
+				var d_world: Vector2 = global_position + (d["trigger_pos"] as Vector2)
+				if player.global_position.distance_to(d_world) <= 28.0:
 					_door_triggered = true
 					door_entered.emit(int(d["next_idx"]))
 					break
@@ -242,180 +391,218 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	var hw: float = room_size.x * 0.5
 	var hh: float = room_size.y * 0.5
-	var wall_h: float = 38.0
-	var ink := Color(0.07, 0.06, 0.08, 1.0)
+	var wall_h: float = 40.0
+	var ink := Color(0.06, 0.05, 0.07, 1.0)
 
-	# 1) Deep dark void backdrop outside the elevated room
-	draw_rect(Rect2(Vector2(-hw - 260.0, -hh - 260.0), Vector2(room_size.x + 520.0, room_size.y + 520.0)), Color(0.05, 0.04, 0.06, 1.0))
+	# 1) Deep cavern void backdrop outside the room
+	draw_rect(Rect2(Vector2(-hw - 280.0, -hh - 280.0), Vector2(room_size.x + 560.0, room_size.y + 560.0)), Color(0.04, 0.03, 0.05, 1.0))
 
-	# 2) Darker, richer 16-bit palette designed to pop under Hero's flickering torchlight
-	var floor_col := Color(0.15, 0.22, 0.15, 1.0)
-	var tile_alt := Color(0.12, 0.19, 0.13, 1.0)
-	var stone_col := Color(0.23, 0.25, 0.21, 1.0)
-	var moss_col := Color(0.18, 0.32, 0.16, 0.78)
-	var wall_face_col := Color(0.18, 0.18, 0.22, 1.0)
-	var wall_brick_col := Color(0.24, 0.23, 0.28, 1.0)
-	var wall_top_col := Color(0.30, 0.30, 0.34, 1.0)
+	# 2) Rich natural cavernous palette tailored to Act 1 theme
+	var earth_base := Color(0.14, 0.18, 0.13, 1.0)
+	var earth_mid := Color(0.17, 0.21, 0.15, 1.0)
+	var earth_dark := Color(0.10, 0.13, 0.10, 1.0)
+	var stone_a := Color(0.22, 0.24, 0.20, 1.0)
+	var stone_b := Color(0.18, 0.20, 0.17, 1.0)
+	var moss_col := Color(0.17, 0.30, 0.15, 0.85)
+	var wall_face_col := Color(0.16, 0.17, 0.19, 1.0)
+	var wall_brick_col := Color(0.22, 0.23, 0.25, 1.0)
+	var wall_top_col := Color(0.28, 0.29, 0.31, 1.0)
+
 	if room_theme == "ruin":
-		floor_col = Color(0.16, 0.15, 0.20, 1.0)
-		tile_alt = Color(0.13, 0.12, 0.17, 1.0)
-		stone_col = Color(0.25, 0.22, 0.28, 1.0)
-		moss_col = Color(0.20, 0.25, 0.19, 0.64)
-		wall_face_col = Color(0.15, 0.14, 0.21, 1.0)
-		wall_brick_col = Color(0.22, 0.20, 0.29, 1.0)
-		wall_top_col = Color(0.28, 0.26, 0.36, 1.0)
+		earth_base = Color(0.14, 0.13, 0.17, 1.0)
+		earth_mid = Color(0.18, 0.16, 0.21, 1.0)
+		earth_dark = Color(0.10, 0.09, 0.13, 1.0)
+		stone_a = Color(0.24, 0.22, 0.27, 1.0)
+		stone_b = Color(0.19, 0.18, 0.23, 1.0)
+		moss_col = Color(0.19, 0.24, 0.18, 0.72)
+		wall_face_col = Color(0.14, 0.13, 0.19, 1.0)
+		wall_brick_col = Color(0.21, 0.19, 0.27, 1.0)
+		wall_top_col = Color(0.27, 0.25, 0.34, 1.0)
 	elif room_theme == "sanctum":
-		floor_col = Color(0.12, 0.19, 0.16, 1.0)
-		tile_alt = Color(0.10, 0.16, 0.14, 1.0)
-		stone_col = Color(0.19, 0.29, 0.24, 1.0)
-		moss_col = Color(0.18, 0.38, 0.24, 0.78)
-		wall_face_col = Color(0.14, 0.21, 0.19, 1.0)
-		wall_brick_col = Color(0.20, 0.28, 0.24, 1.0)
-		wall_top_col = Color(0.26, 0.36, 0.30, 1.0)
+		earth_base = Color(0.11, 0.17, 0.15, 1.0)
+		earth_mid = Color(0.14, 0.21, 0.18, 1.0)
+		earth_dark = Color(0.08, 0.12, 0.11, 1.0)
+		stone_a = Color(0.19, 0.27, 0.23, 1.0)
+		stone_b = Color(0.15, 0.22, 0.19, 1.0)
+		moss_col = Color(0.16, 0.36, 0.22, 0.86)
+		wall_face_col = Color(0.13, 0.19, 0.17, 1.0)
+		wall_brick_col = Color(0.19, 0.27, 0.23, 1.0)
+		wall_top_col = Color(0.25, 0.34, 0.29, 1.0)
 
-	# Base floor
-	draw_rect(Rect2(Vector2(-hw, -hh), room_size), floor_col)
+	# Organic earth floor base (ZERO checkerboard grid!)
+	draw_rect(Rect2(Vector2(-hw, -hh), room_size), earth_base)
 
-	# 16-bit checkerboard flagstone pattern with crisp pixel mortar
-	var step: float = 32.0
-	var gx: float = -hw
-	var col_i: int = 0
-	while gx < hw:
-		var gy: float = -hh
-		var row_i: int = 0
-		while gy < hh:
-			var tw: float = minf(step, hw - gx)
-			var th: float = minf(step, hh - gy)
-			if (col_i + row_i) % 2 == 0:
-				draw_rect(Rect2(Vector2(gx, gy), Vector2(tw, th)), tile_alt)
-			# Crisp 1px top highlight and dark mortar bottom/right
-			draw_rect(Rect2(Vector2(gx, gy), Vector2(tw, 1.0)), Color(1.0, 1.0, 1.0, 0.05))
-			draw_rect(Rect2(Vector2(gx, gy + th - 1.0), Vector2(tw, 1.0)), Color(0.06, 0.07, 0.08, 0.35))
-			draw_rect(Rect2(Vector2(gx + tw - 1.0, gy), Vector2(1.0, th)), Color(0.06, 0.07, 0.08, 0.30))
-			gy += step
-			row_i += 1
-		gx += step
-		col_i += 1
+	# Stepped organic earth & moss veins
+	for ep in _earth_patches:
+		var p: Vector2 = ep["pos"]
+		var w: float = float(ep["w"])
+		var h: float = float(ep["h"])
+		var t: int = int(ep["tone"])
+		var col: Color = earth_mid if t == 0 else (earth_dark if t == 1 else moss_col)
+		draw_rect(Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), col)
+		draw_rect(Rect2(p - Vector2(w * 0.36, h * 0.5 + 4.0), Vector2(w * 0.72, 4.0)), col)
+		draw_rect(Rect2(p - Vector2(w * 0.36, -h * 0.5), Vector2(w * 0.72, 4.0)), col)
 
-	# Pixel-stepped mossy flagstone patches (ZERO circles)
-	for acc in _floor_accents:
-		var ap: Vector2 = acc["pos"]
-		var aw: float = float(acc["w"])
-		var ah: float = float(acc["h"])
-		var ak: int = int(acc["kind"])
-		var ac: Color = stone_col if ak == 0 else (moss_col if ak == 1 else Color(0.11, 0.12, 0.14, 0.40))
-		draw_rect(Rect2(ap - Vector2(aw * 0.5, ah * 0.5), Vector2(aw, ah)), ac)
-		draw_rect(Rect2(ap - Vector2(aw * 0.5 - 2.0, ah * 0.5 + 2.0), Vector2(maxf(2.0, aw - 4.0), 2.0)), ac)
-		draw_rect(Rect2(ap - Vector2(aw * 0.5 - 2.0, -ah * 0.5), Vector2(maxf(2.0, aw - 4.0), 2.0)), ac)
-		# Crisp stepped stone crack & chipped highlight pixel detail
-		draw_rect(Rect2(ap + Vector2(-4.0, 0.0), Vector2(4.0, 1.0)), ink)
-		draw_rect(Rect2(ap + Vector2(0.0, 1.0), Vector2(3.0, 1.0)), ink)
-		draw_rect(Rect2(ap + Vector2(3.0, 2.0), Vector2(3.0, 1.0)), ink)
-		draw_rect(Rect2(ap + Vector2(-3.0, -2.0), Vector2(3.0, 1.0)), Color(1.0, 1.0, 1.0, 0.08))
+	# Irregular scattered worn flagstones with consistent 1px dark outlines
+	for fs in _flagstones:
+		var fp: Vector2 = fs["pos"]
+		var fw: float = float(fs["w"])
+		var fh: float = float(fs["h"])
+		var fk: int = int(fs["kind"])
+		var fc: Color = stone_a if (fk % 2 == 0) else stone_b
+		var fr := Rect2(fp - Vector2(fw * 0.5, fh * 0.5), Vector2(fw, fh))
+		draw_rect(fr, fc)
+		draw_rect(Rect2(fr.position + Vector2(1.0, 1.0), Vector2(fw - 2.0, 1.0)), Color(1.0, 1.0, 1.0, 0.07))
+		PixelDraw.draw_pixel_box_outline(self, fr, Color(ink.r, ink.g, ink.b, 0.55), 1.0)
 
-	# 3) Elevated 3/4 Top Wall (staggered fantasy stone bricks + dark 1px outline)
-	var top_cap := Rect2(Vector2(-hw - 16.0, -hh - wall_h - 14.0), Vector2(room_size.x + 32.0, 14.0))
-	var top_face := Rect2(Vector2(-hw - 16.0, -hh - wall_h), Vector2(room_size.x + 32.0, wall_h))
+	# Stepped floor cracks & gravel specks
+	for ck in _cracks:
+		var cp: Vector2 = ck["pos"]
+		var cl: int = int(ck["len"])
+		var cd: float = float(ck["dir"])
+		for s in range(cl):
+			draw_rect(Rect2(cp + Vector2(float(s) * 3.0, float(s) * cd * 1.5), Vector2(3.0, 1.0)), Color(ink.r, ink.g, ink.b, 0.72))
+
+	# 3) Elevated 3/4 Perimeter Walls with consistent 2px dark outlines
+	var top_cap := Rect2(Vector2(-hw - 18.0, -hh - wall_h - 14.0), Vector2(room_size.x + 36.0, 14.0))
+	var top_face := Rect2(Vector2(-hw - 18.0, -hh - wall_h), Vector2(room_size.x + 36.0, wall_h))
 	draw_rect(top_cap, wall_top_col)
 	draw_rect(top_face, wall_face_col)
-	# Staggered pixel stone bricks on north wall
-	var by: float = -hh - wall_h + 2.0
-	var brow: int = 0
-	while by < -hh - 2.0:
-		var bx: float = -hw - 14.0 + (14.0 if (brow % 2 == 1) else 0.0)
-		while bx < hw + 10.0:
-			var bw: float = minf(26.0, hw + 14.0 - bx)
-			draw_rect(Rect2(Vector2(bx, by), Vector2(bw, 9.0)), wall_brick_col)
-			draw_rect(Rect2(Vector2(bx, by), Vector2(bw, 1.0)), Color(1.0, 1.0, 1.0, 0.10))
-			draw_rect(Rect2(Vector2(bx, by + 9.0), Vector2(bw, 2.0)), ink)
-			bx += 28.0
-		by += 12.0
-		brow += 1
+	_draw_wall_masonry(top_face, wall_brick_col, ink)
 	PixelDraw.draw_pixel_box_outline(self, top_cap, ink, 2.0)
 	PixelDraw.draw_pixel_box_outline(self, top_face, ink, 2.0)
-	# Cast shadow onto floor
-	draw_rect(Rect2(Vector2(-hw, -hh), Vector2(room_size.x, 14.0)), Color(0.03, 0.03, 0.05, 0.45))
+	# North wall cast shadow onto floor
+	draw_rect(Rect2(Vector2(-hw, -hh), Vector2(room_size.x, 12.0)), Color(0.03, 0.03, 0.05, 0.42))
 
-	# 4) Left, Right & Bottom Beveled Stone Walls with 1px dark outlines
-	var left_w := Rect2(Vector2(-hw - 16.0, -hh), Vector2(16.0, room_size.y + 18.0))
-	var right_w := Rect2(Vector2(hw, -hh), Vector2(16.0, room_size.y + 18.0))
-	var bot_w := Rect2(Vector2(-hw - 16.0, hh), Vector2(room_size.x + 32.0, 18.0))
+	var left_w := Rect2(Vector2(-hw - 18.0, -hh), Vector2(18.0, room_size.y + 18.0))
+	var right_w := Rect2(Vector2(hw, -hh), Vector2(18.0, room_size.y + 18.0))
+	var bot_w := Rect2(Vector2(-hw - 18.0, hh), Vector2(room_size.x + 36.0, 18.0))
 	draw_rect(left_w, wall_top_col)
 	draw_rect(right_w, wall_top_col)
 	draw_rect(bot_w, wall_face_col)
 	PixelDraw.draw_pixel_box_outline(self, left_w, ink, 2.0)
 	PixelDraw.draw_pixel_box_outline(self, right_w, ink, 2.0)
 	PixelDraw.draw_pixel_box_outline(self, bot_w, ink, 2.0)
-	draw_rect(Rect2(Vector2(-hw, -hh), Vector2(8.0, room_size.y)), Color(0.03, 0.03, 0.05, 0.28))
 
-	# 5) 3/4 Interior Cover Pillars (chunky stone blocks with dark outlines)
-	for pr in _pillars:
-		draw_rect(Rect2(pr.position + Vector2(6.0, 6.0), pr.size), Color(0.03, 0.03, 0.05, 0.44))
-		var p_face := Rect2(pr.position + Vector2(0.0, -14.0), Vector2(pr.size.x, pr.size.y + 14.0))
-		var p_cap := Rect2(pr.position + Vector2(0.0, -24.0), Vector2(pr.size.x, 14.0))
-		draw_rect(p_face, wall_face_col)
-		draw_rect(Rect2(p_face.position + Vector2(4.0, 6.0), Vector2(p_face.size.x - 8.0, 10.0)), wall_brick_col)
-		draw_rect(p_cap, wall_top_col)
-		draw_rect(Rect2(p_cap.position + Vector2(3.0, 3.0), Vector2(p_cap.size.x - 6.0, 8.0)), stone_col)
-		PixelDraw.draw_pixel_box_outline(self, p_face, ink, 2.0)
-		PixelDraw.draw_pixel_box_outline(self, p_cap, ink, 2.0)
+	# 4) Shape Cutout Walls & Cavern Rock Outcrops (elevated 3/4 masonry blocks)
+	for cr in _cutouts:
+		_draw_cutout_block(cr, wall_top_col, wall_face_col, wall_brick_col, ink)
+	for out in _cavern_outcrops:
+		_draw_cutout_block(out, wall_top_col, wall_face_col, wall_brick_col, ink)
 
-	# 6) Glowing Pixel Rune Exit Doors + Pulsing Pixel Chevron Arrows
+	# 5) Wall-Aligned Carved Stone Archway Doors (flush into the N/E/W/S walls!)
 	var pulse: float = 0.78 + 0.22 * sin(_anim_t * 2.2)
-	var bob: float = floorf(sin(_anim_t * 3.0) * 3.0)
+	var bob: float = floorf(sin(_anim_t * 3.0) * 2.0)
 	for d in _doors:
 		var side: String = String(d["side"])
 		var p: Vector2 = d["pos"]
 		var col: Color = PREVIEW_COLORS.get(String(d["preview_kind"]), Color.WHITE)
-		var door_rect := Rect2(p - Vector2(26.0, 14.0), Vector2(52.0, 26.0))
-		if side == "E" or side == "W":
-			door_rect = Rect2(p - Vector2(12.0, 26.0), Vector2(24.0, 52.0))
+		_draw_wall_archway_door(side, p, col, pulse, bob, wall_top_col, ink)
 
-		# Stone doorframe surround
-		draw_rect(door_rect.grow(3.0), Color(0.16, 0.14, 0.18, 1.0))
-		PixelDraw.draw_pixel_box_outline(self, door_rect.grow(3.0), ink, 2.0)
 
-		if doors_locked:
-			draw_rect(door_rect, Color(0.24, 0.08, 0.10, 0.96))
-			PixelDraw.draw_pixel_box_outline(self, door_rect, Color(0.95, 0.24, 0.26, 0.92), 2.0)
-			# Chunky iron portcullis bars (pixel-aligned, zero diagonal anti-alias)
-			var bar_x: float = door_rect.position.x + 8.0
-			while bar_x < door_rect.end.x - 4.0:
-				draw_rect(Rect2(Vector2(bar_x, door_rect.position.y + 2.0), Vector2(3.0, door_rect.size.y - 4.0)), Color(0.65, 0.20, 0.24, 0.95))
-				bar_x += 10.0
+func _draw_wall_masonry(face: Rect2, brick_col: Color, ink: Color) -> void:
+	var by: float = face.position.y + 2.0
+	var brow: int = 0
+	while by < face.end.y - 3.0:
+		var bx: float = face.position.x + 2.0 + (12.0 if (brow % 2 == 1) else 0.0)
+		while bx < face.end.x - 4.0:
+			var bw: float = minf(22.0, face.end.x - 2.0 - bx)
+			draw_rect(Rect2(Vector2(bx, by), Vector2(bw, 8.0)), brick_col)
+			draw_rect(Rect2(Vector2(bx, by), Vector2(bw, 1.0)), Color(1.0, 1.0, 1.0, 0.08))
+			draw_rect(Rect2(Vector2(bx, by + 8.0), Vector2(bw, 1.0)), ink)
+			bx += 24.0
+		by += 11.0
+		brow += 1
+
+
+func _draw_cutout_block(cr: Rect2, top_col: Color, face_col: Color, brick_col: Color, ink: Color) -> void:
+	# Shadow below cutout
+	draw_rect(Rect2(Vector2(cr.position.x, cr.end.y), Vector2(cr.size.x, 8.0)), Color(0.03, 0.03, 0.05, 0.42))
+	var face_h: float = minf(24.0, cr.size.y * 0.45)
+	var top_r := Rect2(cr.position, Vector2(cr.size.x, cr.size.y - face_h))
+	var face_r := Rect2(Vector2(cr.position.x, cr.end.y - face_h), Vector2(cr.size.x, face_h))
+	draw_rect(top_r, top_col)
+	draw_rect(face_r, face_col)
+	_draw_wall_masonry(face_r, brick_col, ink)
+	PixelDraw.draw_pixel_box_outline(self, top_r, ink, 2.0)
+	PixelDraw.draw_pixel_box_outline(self, face_r, ink, 2.0)
+
+
+func _draw_wall_archway_door(side: String, p: Vector2, col: Color, pulse: float, bob: float, stone_col: Color, ink: Color) -> void:
+	var frame_r := Rect2()
+	var inner_r := Rect2()
+	var crest_r := Rect2()
+
+	if side == "N":
+		# Carved archway flush into the north wall face
+		frame_r = Rect2(Vector2(p.x - 26.0, p.y - 36.0), Vector2(52.0, 38.0))
+		inner_r = Rect2(Vector2(p.x - 18.0, p.y - 28.0), Vector2(36.0, 28.0))
+		crest_r = Rect2(Vector2(p.x - 11.0, p.y - 35.0), Vector2(22.0, 22.0))
+	elif side == "S":
+		frame_r = Rect2(Vector2(p.x - 26.0, p.y - 4.0), Vector2(52.0, 22.0))
+		inner_r = Rect2(Vector2(p.x - 18.0, p.y), Vector2(36.0, 14.0))
+		crest_r = Rect2(Vector2(p.x - 11.0, p.y - 3.0), Vector2(22.0, 22.0))
+	elif side == "E":
+		frame_r = Rect2(Vector2(p.x - 4.0, p.y - 26.0), Vector2(22.0, 52.0))
+		inner_r = Rect2(Vector2(p.x, p.y - 18.0), Vector2(14.0, 36.0))
+		crest_r = Rect2(Vector2(p.x - 3.0, p.y - 31.0), Vector2(22.0, 22.0))
+	else:
+		frame_r = Rect2(Vector2(p.x - 18.0, p.y - 26.0), Vector2(22.0, 52.0))
+		inner_r = Rect2(Vector2(p.x - 14.0, p.y - 18.0), Vector2(14.0, 36.0))
+		crest_r = Rect2(Vector2(p.x - 19.0, p.y - 31.0), Vector2(22.0, 22.0))
+
+	# Stone surround & arch trim
+	draw_rect(frame_r, stone_col)
+	PixelDraw.draw_pixel_box_outline(self, frame_r, ink, 2.0)
+
+	if doors_locked:
+		draw_rect(inner_r, Color(0.18, 0.07, 0.09, 0.98))
+		PixelDraw.draw_pixel_box_outline(self, inner_r, Color(0.88, 0.24, 0.26, 0.92), 2.0)
+		if side == "N" or side == "S":
+			var bx: float = inner_r.position.x + 6.0
+			while bx < inner_r.end.x - 4.0:
+				draw_rect(Rect2(Vector2(bx, inner_r.position.y + 2.0), Vector2(3.0, inner_r.size.y - 4.0)), Color(0.58, 0.22, 0.24, 0.96))
+				bx += 8.0
 		else:
-			draw_rect(door_rect, Color(col.r * 0.26, col.g * 0.26, col.b * 0.26, 0.95))
-			draw_rect(door_rect.grow(-4.0), Color(col.r, col.g, col.b, 0.36 * pulse))
-			PixelDraw.draw_pixel_box_outline(self, door_rect, Color(col.r, col.g, col.b, 1.0), 2.0)
-			# Pixel diamond rune core (ZERO circles)
-			PixelDraw.draw_pixel_diamond(self, p, 8.0 * pulse, Color(col.r, col.g, col.b, 0.90), 2.0)
-			PixelDraw.draw_pixel_diamond(self, p, 4.0, Color(1.0, 0.98, 0.92, 0.96), 2.0)
-			# Pulsing pixel chevron pointing into the open exit
-			var arrow_c: Vector2 = p + (Vector2(0.0, 22.0 + bob) if side == "N" else (Vector2(-24.0 - bob, 0.0) if side == "E" else Vector2(24.0 + bob, 0.0)))
-			_draw_pixel_chevron(arrow_c, side, col)
+			var by: float = inner_r.position.y + 6.0
+			while by < inner_r.end.y - 4.0:
+				draw_rect(Rect2(Vector2(inner_r.position.x + 2.0, by), Vector2(inner_r.size.x - 4.0, 3.0)), Color(0.58, 0.22, 0.24, 0.96))
+				by += 8.0
+	else:
+		draw_rect(inner_r, Color(col.r * 0.22, col.g * 0.22, col.b * 0.22, 0.96))
+		draw_rect(inner_r.grow(-3.0), Color(col.r, col.g, col.b, 0.42 * pulse))
+		PixelDraw.draw_pixel_box_outline(self, inner_r, col, 2.0)
+		# Floor threshold light spill into the room
+		if side == "N":
+			draw_rect(Rect2(Vector2(p.x - 16.0, p.y), Vector2(32.0, 10.0)), Color(col.r, col.g, col.b, 0.20 * pulse))
+			_draw_pixel_chevron(Vector2(p.x, p.y + 14.0 + bob), "N", col)
+		elif side == "E":
+			draw_rect(Rect2(Vector2(p.x - 10.0, p.y - 16.0), Vector2(10.0, 32.0)), Color(col.r, col.g, col.b, 0.20 * pulse))
+			_draw_pixel_chevron(Vector2(p.x - 16.0 - bob, p.y), "E", col)
+		elif side == "W":
+			draw_rect(Rect2(Vector2(p.x, p.y - 16.0), Vector2(10.0, 32.0)), Color(col.r, col.g, col.b, 0.20 * pulse))
+			_draw_pixel_chevron(Vector2(p.x + 16.0 + bob, p.y), "W", col)
+
+	# Small carved stone crest backing behind the icon badge (zero text!)
+	draw_rect(crest_r, Color(0.11, 0.10, 0.14, 0.96))
+	PixelDraw.draw_pixel_box_outline(self, crest_r, col if not doors_locked else Color(0.45, 0.40, 0.44, 0.9), 1.0)
 
 
 func _draw_pixel_chevron(center: Vector2, side: String, col: Color) -> void:
 	var c := Vector2(floorf(center.x), floorf(center.y))
 	var outline := Color(0.06, 0.04, 0.03, 0.95)
 	if side == "N":
-		draw_rect(Rect2(c + Vector2(-6.0, 2.0), Vector2(12.0, 3.0)), outline)
-		draw_rect(Rect2(c + Vector2(-4.0, -1.0), Vector2(8.0, 3.0)), outline)
-		draw_rect(Rect2(c + Vector2(-2.0, -4.0), Vector2(4.0, 3.0)), outline)
-		draw_rect(Rect2(c + Vector2(-5.0, 2.0), Vector2(10.0, 2.0)), col)
-		draw_rect(Rect2(c + Vector2(-3.0, 0.0), Vector2(6.0, 2.0)), col)
-		draw_rect(Rect2(c + Vector2(-1.0, -2.0), Vector2(2.0, 2.0)), Color.WHITE)
+		draw_rect(Rect2(c + Vector2(-5.0, 2.0), Vector2(10.0, 3.0)), outline)
+		draw_rect(Rect2(c + Vector2(-3.0, -1.0), Vector2(6.0, 3.0)), outline)
+		draw_rect(Rect2(c + Vector2(-4.0, 2.0), Vector2(8.0, 2.0)), col)
+		draw_rect(Rect2(c + Vector2(-2.0, 0.0), Vector2(4.0, 2.0)), Color.WHITE)
 	elif side == "E":
-		draw_rect(Rect2(c + Vector2(-4.0, -6.0), Vector2(3.0, 12.0)), outline)
-		draw_rect(Rect2(c + Vector2(-1.0, -4.0), Vector2(3.0, 8.0)), outline)
-		draw_rect(Rect2(c + Vector2(2.0, -2.0), Vector2(3.0, 4.0)), outline)
-		draw_rect(Rect2(c + Vector2(-3.0, -5.0), Vector2(2.0, 10.0)), col)
-		draw_rect(Rect2(c + Vector2(-1.0, -3.0), Vector2(2.0, 6.0)), col)
-		draw_rect(Rect2(c + Vector2(1.0, -1.0), Vector2(2.0, 2.0)), Color.WHITE)
+		draw_rect(Rect2(c + Vector2(-3.0, -5.0), Vector2(3.0, 10.0)), outline)
+		draw_rect(Rect2(c + Vector2(0.0, -3.0), Vector2(3.0, 6.0)), outline)
+		draw_rect(Rect2(c + Vector2(-2.0, -4.0), Vector2(2.0, 8.0)), col)
+		draw_rect(Rect2(c + Vector2(0.0, -2.0), Vector2(2.0, 4.0)), Color.WHITE)
 	else:
-		draw_rect(Rect2(c + Vector2(1.0, -6.0), Vector2(3.0, 12.0)), outline)
-		draw_rect(Rect2(c + Vector2(-2.0, -4.0), Vector2(3.0, 8.0)), outline)
-		draw_rect(Rect2(c + Vector2(-5.0, -2.0), Vector2(3.0, 4.0)), outline)
-		draw_rect(Rect2(c + Vector2(1.0, -5.0), Vector2(2.0, 10.0)), col)
-		draw_rect(Rect2(c + Vector2(-1.0, -3.0), Vector2(2.0, 6.0)), col)
-		draw_rect(Rect2(c + Vector2(-3.0, -1.0), Vector2(2.0, 2.0)), Color.WHITE)
+		draw_rect(Rect2(c + Vector2(0.0, -5.0), Vector2(3.0, 10.0)), outline)
+		draw_rect(Rect2(c + Vector2(-3.0, -3.0), Vector2(3.0, 6.0)), outline)
+		draw_rect(Rect2(c + Vector2(0.0, -4.0), Vector2(2.0, 8.0)), col)
+		draw_rect(Rect2(c + Vector2(-2.0, -2.0), Vector2(2.0, 4.0)), Color.WHITE)

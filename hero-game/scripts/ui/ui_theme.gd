@@ -321,6 +321,23 @@ static func get_slot_box_style() -> StyleBoxFlat:
 	return _cached_slot_box
 
 
+static func get_ornate_hud_frame_style() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.11, 0.10, 0.13, 0.94)
+	sb.border_color = Color(0.82, 0.66, 0.34, 1.0)
+	sb.border_width_left = 2
+	sb.border_width_top = 1
+	sb.border_width_right = 2
+	sb.border_width_bottom = 2
+	sb.set_corner_radius_all(0)
+	sb.anti_aliasing = false
+	sb.content_margin_left = 4
+	sb.content_margin_right = 4
+	sb.content_margin_top = 3
+	sb.content_margin_bottom = 3
+	return sb
+
+
 static func apply_button_icon(btn: Button, icon_path: String) -> void:
 	if btn == null:
 		return

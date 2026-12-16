@@ -98,11 +98,17 @@ func rebuild_party() -> void:
 
 func _spawn_companion(arena: Node, slot_idx: int, p_name: String, p_vocation: String, p_permanent: bool, base_pos: Vector2) -> Node:
 	var comp := CompanionScene.instantiate()
-	var cfg: Dictionary = VocationData.get_vocation(p_vocation)
-	comp.global_position = base_pos + cfg["formation_offset"]
+	var spawn_pos: Vector2 = base_pos + Vector2(26.0, 10.0)
+	comp.global_position = spawn_pos
+	comp.visible = true
+	comp.z_index = 0
 	comp.configure(slot_idx, p_name, p_vocation, p_permanent)
 	arena.add_child(comp)
+	if comp.has_method("reset_physics_interpolation"):
+		comp.reset_physics_interpolation()
 	comp.set_command_mode(command_mode)
+	CombatVfx.spawn_ring(arena, spawn_pos, Color(0.46, 0.96, 0.72, 0.90), 8.0, 34.0, 0.28)
+	CombatVfx.spawn_popup(arena, spawn_pos + Vector2(0.0, -14.0), "%s JOINED!" % p_name.to_upper(), Color(0.55, 1.0, 0.78, 1.0))
 	return comp
 
 

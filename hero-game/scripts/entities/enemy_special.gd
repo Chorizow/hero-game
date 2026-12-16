@@ -285,6 +285,7 @@ func _execute_attack(target: Node2D) -> void:
 			for off in [-0.28, 0.0, 0.28]:
 				var bdir := Vector2.from_angle(base_a + off)
 				CombatVfx.spawn_thrust_beam(world, global_position + bdir * 8.0, bdir, 138.0, 12.0, Color(1.0, 0.52, 0.18, 0.96), 0.28)
+			CombatVfx.spawn_attack_light(world, global_position + _facing * 36.0, Color(1.0, 0.50, 0.14, 1.0), 1.35, 0.32, 2.0)
 			_damage_party_in_cone(global_position, _facing, 138.0, 0.44, 16, 130.0, "scorched", 3.0)
 		"miasma_orb":
 			SfxPlayer.play(self, "skill", 0.08, -2.0)
@@ -301,20 +302,24 @@ func _execute_attack(target: Node2D) -> void:
 					if se != null and se.has_method("apply_effect"):
 						se.apply_effect("miasma_poison", 3.2)
 			CombatVfx.spawn_ring(world, global_position + _facing * 8.0, Color(0.72, 0.30, 0.98, 0.9), 4.0, 20.0, 0.18)
+			CombatVfx.spawn_attack_light(world, global_position + _facing * 12.0, Color(0.76, 0.28, 1.0, 1.0), 1.05, 0.28, 1.75)
 		"jump_stomp":
 			SfxPlayer.play(self, "boss_slam", 0.04)
 			CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.46, 0.20, 0.96), 10.0, 74.0, 0.24)
 			CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.84, 0.32, 0.90), 16.0, 112.0, 0.36)
+			CombatVfx.spawn_attack_light(world, global_position, Color(1.0, 0.42, 0.16, 1.0), 1.75, 0.42, 2.35)
 			CombatVfx.shake_camera(get_tree(), 4.8)
 			_damage_party_in_radius(global_position, 62.0, 24, 225.0, "vulnerable", 4.0)
 		"cone_cleave":
 			SfxPlayer.play(self, "heavy", 0.04)
 			CombatVfx.spawn_slash_crescent(world, global_position, _facing.angle(), 62.0, 1.5, 14.0, Color(1.0, 0.56, 0.22, 0.95), 0.24)
+			CombatVfx.spawn_attack_light(world, global_position + _facing * 26.0, Color(1.0, 0.68, 0.24, 1.0), 1.30, 0.30, 1.90)
 			CombatVfx.shake_camera(get_tree(), 3.6)
 			_damage_party_in_cone(global_position, _facing, 68.0, 0.76, 22, 195.0, "scorched", 3.0)
 		_:
 			SfxPlayer.play(self, "slash", 0.08)
 			CombatVfx.spawn_slash_crescent(world, global_position, _facing.angle(), 36.0, 1.2, 8.0, Color(0.65, 0.88, 1.0, 0.92), 0.18)
+			CombatVfx.spawn_attack_light(world, global_position + _facing * 18.0, Color(0.55, 0.86, 1.0, 1.0), 0.95, 0.24, 1.65)
 			_damage_party_in_cone(global_position, _facing, 42.0, 0.62, 15, 145.0, "", 0.0)
 	_pending_move = ""
 

@@ -225,6 +225,7 @@ func _play_axe_swing() -> void:
 	_weapon_tween.tween_property(_attack_visual, "scale", Vector2(1.35, 1.35), attack_duration)
 	_weapon_tween.tween_property(_attack_visual, "self_modulate:a", 0.0, attack_duration)
 	CombatVfx.spawn_sparks(get_parent(), global_position + _attack_direction * 16.0, _attack_direction, Color(1.0, 0.35, 0.2, 1.0), 6, 1.2, 24.0, 52.0)
+	CombatVfx.spawn_attack_light(get_parent(), global_position + _attack_direction * 14.0, Color(1.0, 0.42, 0.20, 1.0), 0.72, 0.20, 1.45)
 
 
 func _find_nearest_target() -> Node2D:

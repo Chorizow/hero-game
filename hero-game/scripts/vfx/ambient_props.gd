@@ -20,25 +20,19 @@ func _ready() -> void:
 func _get_brazier_light_tex() -> ImageTexture:
 	if _brazier_light_tex != null:
 		return _brazier_light_tex
-	var img := Image.create(96, 96, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0.0, 0.0, 0.0, 0.0))
-	var cx: float = 47.5
-	var cy: float = 47.5
-	var max_r: float = 46.0
-	for y in range(0, 96, 2):
-		for x in range(0, 96, 2):
-			var dx: float = (float(x) + 0.5) - cx
-			var dy: float = (float(y) + 0.5) - cy
-			var d: float = sqrt(dx * dx + dy * dy) / max_r
+	var sz: int = 128
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var c: float = float(sz - 1) * 0.5
+	for y in range(sz):
+		for x in range(sz):
+			var dx: float = (float(x) - c) / c
+			var dy: float = (float(y) - c) / c
+			var d: float = sqrt(dx * dx + dy * dy)
 			if d >= 1.0:
-				continue
-			var band: float = floor((1.0 - d) * 6.0) / 6.0
-			var inten: float = clampf(band * band * 0.85 + band * 0.22, 0.0, 1.0)
-			var col := Color(1.0, 0.72, 0.36, inten)
-			img.set_pixel(x, y, col)
-			img.set_pixel(x + 1, y, col)
-			img.set_pixel(x, y + 1, col)
-			img.set_pixel(x + 1, y + 1, col)
+				img.set_pixel(x, y, Color(0.0, 0.0, 0.0, 0.0))
+			else:
+				var inten: float = pow(1.0 - d, 2.2)
+				img.set_pixel(x, y, Color(1.0, 0.80, 0.44, inten))
 	_brazier_light_tex = ImageTexture.create_from_image(img)
 	return _brazier_light_tex
 
@@ -70,9 +64,11 @@ func spawn_static_prop(parent_y_sort: Node2D, pos: Vector2, tex_path: String, sh
 		body.collision_layer = 1
 		body.collision_mask = 0
 		var col := CollisionShape2D.new()
-		var shape := CircleShape2D.new()
-		shape.radius = solid_radius
+		# Flattened base-only footprint collision so Hero walks cleanly behind tall tops/roofs/canopies!
+		var shape := RectangleShape2D.new()
+		shape.size = Vector2(solid_radius * 2.0, maxf(8.0, solid_radius * 0.95))
 		col.shape = shape
+		col.position = Vector2(0.0, -maxf(3.0, solid_radius * 0.35))
 		body.add_child(col)
 		holder = body
 	else:
@@ -82,14 +78,14 @@ func spawn_static_prop(parent_y_sort: Node2D, pos: Vector2, tex_path: String, sh
 	var tex := TextureLoader.load_tex(tex_path)
 	sp.texture = tex
 	sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	# Ground sprite base flush onto shadow at y = 0 so untouchable props never float!
+	# Ground sprite bottom edge strictly at y = 0 for accurate Y-sorting (zero clipping!)
 	if tex != null:
-		sp.position = Vector2(0.0, -float(tex.get_height()) * 0.5 + 3.0)
+		sp.position = Vector2(0.0, -float(tex.get_height()) * 0.5 + 2.0)
 	else:
 		sp.position = Vector2(0.0, y_offset)
 	holder.add_child(sp)
 	if shadow_rx > 0.0:
-		WorldShadow.attach(holder, shadow_rx, maxf(2.5, shadow_rx * 0.38), 1.0)
+		WorldShadow.attach(holder, shadow_rx, maxf(2.6, shadow_rx * 0.36), 0.0)
 	parent_y_sort.add_child(holder)
 	return holder
 

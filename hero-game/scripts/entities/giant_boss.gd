@@ -229,6 +229,7 @@ func _execute_move(target: Node2D) -> void:
 			SfxPlayer.play(self, "boss_slam", 0.02)
 			CombatVfx.spawn_ring(world, global_position, Color(0.45, 1.0, 0.65, 0.96), 14.0, 110.0, 0.28)
 			CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.86, 0.38, 0.90), 20.0, 165.0, 0.40)
+			CombatVfx.spawn_attack_light(world, global_position, Color(0.42, 1.0, 0.60, 1.0), 2.4, 0.48, 2.1)
 			CombatVfx.shake_camera(get_tree(), 6.5)
 			_damage_party_in_radius(global_position, 82.0, 28 if _phase2 else 22, 275.0, "rooted", 1.6)
 		"cross_fissure":

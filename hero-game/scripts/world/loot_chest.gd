@@ -38,8 +38,9 @@ func _ready() -> void:
 	add_to_group("interactable")
 	add_to_group("loot_chest")
 	TextureLoader.ensure_texture(_visual, "res://assets/textures/chest_closed.png")
+	_visual.position = Vector2(0.0, -10.0)
 	UiTheme.apply_to_control(_prompt)
-	WorldShadow.attach(self, 6.5, 2.8, 5.5)
+	WorldShadow.attach(self, 13.0, 4.8, 2.0)
 	_prompt.visible = false
 
 
