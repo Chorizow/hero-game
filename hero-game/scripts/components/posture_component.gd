@@ -37,7 +37,7 @@ func add_posture(amount: float) -> bool:
 		var parent_node := get_parent()
 		if parent_node != null and parent_node.get_parent() != null:
 			CombatVfx.spawn_ring(parent_node.get_parent(), global_position, Color(1.0, 0.86, 0.25, 0.95), 8.0, 38.0, 0.28)
-			CombatVfx.spawn_popup(parent_node.get_parent(), global_position + Vector2(0, -14), "POSTURE BROKEN!", Color(1.0, 0.88, 0.28, 1.0))
+			CombatVfx.spawn_popup(parent_node.get_parent(), global_position + Vector2(0, -14), "GUARD BROKEN!", Color(1.0, 0.88, 0.28, 1.0))
 		return true
 	return false
 

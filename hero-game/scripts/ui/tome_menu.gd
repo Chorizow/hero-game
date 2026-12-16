@@ -658,7 +658,7 @@ func _build_map_page(parent: Control) -> Control:
 	map_frame.add_child(_full_map_ctrl)
 
 	var legend := Label.new()
-	legend.text = "WHITE:HERO   CYAN:PARTY   ORANGE:BONFIRE   GOLD:QUEST   RED:BOSS"
+	legend.text = "WHITE:HERO   CYAN:PARTY   ORANGE:WAYSTONE   GOLD:QUEST   RED:BOSS"
 	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	legend.add_theme_font_size_override("font_size", 5)
 	legend.add_theme_color_override("font_color", Color(0.18, 0.14, 0.10, 1.0))
@@ -973,7 +973,7 @@ func _on_tree_node_clicked(nid: String) -> void:
 		return
 	if _get_skill_points() <= 0:
 		SfxPlayer.play(self, "block", 0.04, -4.0)
-		_tree_tooltip_lbl.text = "NO SKILL POINTS! Visit the Firekeeper or defeat foes to level up."
+		_tree_tooltip_lbl.text = "NO SKILL POINTS! Visit the Waykeeper or defeat foes to level up."
 		return
 	if not _is_node_available(nid):
 		SfxPlayer.play(self, "block", 0.04, -4.0)
@@ -1000,7 +1000,7 @@ func _apply_passives_to_hero() -> void:
 
 func _refresh_skills_tab() -> void:
 	var pts := _get_skill_points()
-	_tree_header_lbl.text = "AVAILABLE SKILL POINTS: %d   (VISIT THE FIREKEEPER AT ANY BONFIRE TO LEVEL STATS)" % pts
+	_tree_header_lbl.text = "AVAILABLE SKILL POINTS: %d   (VISIT THE WAYKEEPER AT ANY WAYSTONE TO LEVEL STATS)" % pts
 	var ranks := _get_ranks()
 	for nid in _tree_node_buttons.keys():
 		var btn: Button = _tree_node_buttons[nid]
@@ -1091,11 +1091,11 @@ func _refresh_journal_tab() -> void:
 		_add_stat_pill(_journal_stats_box, "STR / DEX", "%d  /  %d" % [int(_prog.stats["str"]), int(_prog.stats["dex"])])
 		_add_stat_pill(_journal_stats_box, "INT / VIT", "%d  /  %d" % [int(_prog.stats["int"]), int(_prog.stats["vit"])])
 		_add_stat_pill(_journal_stats_box, "ENDURANCE", str(int(_prog.stats["end"])))
-		_add_stat_pill(_journal_stats_box, "ORE / EMBER", "%d  /  %d" % [int(_prog.resources.get("iron_ore", 0)), int(_prog.resources.get("ember_shard", 0))])
+		_add_stat_pill(_journal_stats_box, "ORE / AETHER", "%d  /  %d" % [int(_prog.resources.get("iron_ore", 0)), int(_prog.resources.get("ember_shard", 0))])
 		_add_stat_pill(_journal_stats_box, "UNSPENT PTS", "STAT:%d  SKL:%d" % [int(_prog.stat_points), int(_prog.skill_points)])
 
 	var note := Label.new()
-	note.text = "Spend Stat Points with Lyraen (Firekeeper) at any Bonfire. Visit Torin (Blacksmith) or Bramwell (Merchant) in Haven Hamlet to temper weapons or trade."
+	note.text = "Spend Stat Points with Lyraen (Waykeeper) at any Waystone. Visit Borrak (Blacksmith) or Maren (Merchant) in Haven Hamlet to temper weapons or trade."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size", 5)
 	note.add_theme_color_override("font_color", Color(0.76, 0.80, 0.86, 0.90))

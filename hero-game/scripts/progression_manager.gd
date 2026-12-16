@@ -13,6 +13,7 @@ var xp: int = 0
 var xp_to_next: int = 100
 var stat_points: int = 2
 var skill_points: int = 3
+var renown: int = 0
 
 var stats: Dictionary = {"str": 12, "dex": 9, "int": 6, "vit": 12, "end": 11}
 var unlocked_nodes: Dictionary = {}
@@ -55,7 +56,7 @@ func grant_rewards(xp_amount: int, gold_amount: int, ore_drop: int = 0, ember_dr
 	if ore_drop > 0:
 		msg += " +%d ORE" % ore_drop
 	if ember_drop > 0:
-		msg += " +%d EMB" % ember_drop
+		msg += " +%d AETH" % ember_drop
 
 	if arena != null and world_pos != Vector2.ZERO:
 		CombatVfx.spawn_popup(arena, world_pos + Vector2(0, -8), msg, Color(1.0, 0.88, 0.42, 1.0))
@@ -173,7 +174,7 @@ func upgrade_equipped_weapon() -> String:
 	var ember_cost := 1 if cur_lvl >= 2 else 0
 	var gold_cost := 35 * (cur_lvl + 1)
 	if gold < gold_cost or int(resources.get("iron_ore", 0)) < ore_cost or int(resources.get("ember_shard", 0)) < ember_cost:
-		return "Need %dG, %d Ore%s." % [gold_cost, ore_cost, (", %d Ember" % ember_cost if ember_cost > 0 else "")]
+		return "Need %dG, %d Ore%s." % [gold_cost, ore_cost, (", %d Aether" % ember_cost if ember_cost > 0 else "")]
 	gold -= gold_cost
 	resources["iron_ore"] = int(resources.get("iron_ore", 0)) - ore_cost
 	resources["ember_shard"] = int(resources.get("ember_shard", 0)) - ember_cost
@@ -191,7 +192,7 @@ func craft_weapon(weapon_id: String) -> String:
 	var ember_cost: int = w["craft_ember"]
 	var gold_cost: int = int(roundf(float(w["price"]) * 0.45))
 	if gold < gold_cost or int(resources.get("iron_ore", 0)) < ore_cost or int(resources.get("ember_shard", 0)) < ember_cost:
-		return "Need %dG, %d Ore, %d Ember." % [gold_cost, ore_cost, ember_cost]
+		return "Need %dG, %d Ore, %d Aether." % [gold_cost, ore_cost, ember_cost]
 	gold -= gold_cost
 	resources["iron_ore"] = int(resources.get("iron_ore", 0)) - ore_cost
 	resources["ember_shard"] = int(resources.get("ember_shard", 0)) - ember_cost

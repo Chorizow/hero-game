@@ -30,7 +30,7 @@ const REBINDABLE_ACTIONS: Array[Dictionary] = [
 	{"action": "dash", "label": "DODGE ROLL", "default": KEY_SPACE},
 	{"action": "sprint", "label": "SPRINT", "default": KEY_SHIFT},
 	{"action": "interact", "label": "INTERACT", "default": KEY_E},
-	{"action": "use_flask", "label": "HEAL FLASK", "default": KEY_R},
+	{"action": "use_flask", "label": "SUNLEAF TONIC", "default": KEY_R},
 	{"action": "skill_1", "label": "SKILL 1", "default": KEY_1},
 	{"action": "skill_2", "label": "SKILL 2", "default": KEY_2},
 	{"action": "skill_3", "label": "ARMOR SKILL", "default": KEY_3},

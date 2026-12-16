@@ -19,6 +19,7 @@ const GiantBossScript = preload("res://scripts/entities/giant_boss.gd")
 const StorageChestScript = preload("res://scripts/world/storage_chest.gd")
 const WorldDropScript = preload("res://scripts/world/world_drop.gd")
 const OrganicPathsScript = preload("res://scripts/world/organic_paths.gd")
+const SaveManager = preload("res://scripts/data/save_manager.gd")
 
 var _current_biome: String = ""
 var _ambient: Node2D = null
@@ -81,12 +82,12 @@ func _process(_delta: float) -> void:
 
 func _get_biome_at(pos: Vector2) -> String:
 	if pos.x > 280.0:
-		return "Ashen Wastes"
+		return "Scorched Barrens"
 	if pos.x < -240.0 and pos.y < -180.0:
 		return "Sunken Crypt"
 	if pos.y > 270.0 and absf(pos.x) < 220.0:
 		return "Mossbound Glade"
-	return "Verdant Crossing"
+	return "Verdant Wilds"
 
 
 func _populate_world() -> void:
@@ -120,34 +121,47 @@ func _populate_world() -> void:
 	_spawn_boss(Vector2(-520, -470), "Dread Warden", "boss_warden", "res://assets/textures/boss_warden.png", Color(0.35, 0.88, 1.0, 1.0), 440, 300, 220)
 
 	_refresh_enemy_quest_markers()
+	if SaveManager.has_loaded_state:
+		SaveManager.apply_to_world(self)
+	elif SaveManager.pending_new_game:
+		SaveManager.apply_to_world(self)
+		SaveManager.pending_new_game = false
+		SaveManager.save_world_state(self)
+
+
+func auto_save(reason: String = "") -> void:
+	var ok: bool = SaveManager.save_world_state(self)
+	if ok and _hud != null and _hud.has_method("show_toast"):
+		var label_txt: String = "SAVED (%s)" % reason if reason != "" else "GAME SAVED"
+		_hud.show_toast(label_txt, Color(0.55, 0.96, 0.82, 1.0))
 
 
 func _setup_bonfires_and_hub_npcs() -> void:
 	var haven_cf: Node = get_node_or_null("HavenCampfire")
 	if haven_cf != null and "bonfire_name" in haven_cf:
-		haven_cf.bonfire_name = "Haven Hamlet"
+		haven_cf.bonfire_name = "Haven Hamlet Waystone"
 
 	var ashen_cf: Node = get_node_or_null("AshenCampfire")
 	if ashen_cf != null and "bonfire_name" in ashen_cf:
-		ashen_cf.bonfire_name = "Ashen Outpost"
+		ashen_cf.bonfire_name = "Scorched Outpost Waystone"
 
-	# 3rd Bonfire at Sunken Crypt Gate
+	# 3rd Waystone at Sunken Crypt Gate
 	var crypt_cf := CampfireScene.instantiate()
 	crypt_cf.name = "CryptCampfire"
 	crypt_cf.global_position = Vector2(-430, -165)
 	if "bonfire_name" in crypt_cf:
-		crypt_cf.bonfire_name = "Sunken Crypt Gate"
+		crypt_cf.bonfire_name = "Sunken Crypt Waystone"
 	add_child(crypt_cf)
 
-	# Firekeeper (Leveling & Skill Tree NPC) stationed at EVERY bonfire
-	_spawn_hub_npc("Lyraen", "firekeeper", "FIREKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(-32, -32))
-	_spawn_hub_npc("Lyraen", "firekeeper", "FIREKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(384, -8))
-	_spawn_hub_npc("Lyraen", "firekeeper", "FIREKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(-406, -172))
+	# Waykeeper (Leveling & Skill Tree NPC) stationed at EVERY Waystone
+	_spawn_hub_npc("Lyraen", "firekeeper", "WAYKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(-32, -32))
+	_spawn_hub_npc("Lyraen", "firekeeper", "WAYKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(384, -8))
+	_spawn_hub_npc("Lyraen", "firekeeper", "WAYKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(-406, -172))
 
-	# Haven Hamlet Hub-Only NPCs (Blacksmith, Merchant, Guildmaster)
-	_spawn_hub_npc("Torin", "blacksmith", "BLACKSMITH", "res://assets/textures/npc_blacksmith.png", Vector2(-106, 20))
-	_spawn_hub_npc("Bramwell", "merchant", "MERCHANT", "res://assets/textures/npc_merchant.png", Vector2(106, 20))
-	_spawn_hub_npc("Cmdr. Vael", "guildmaster", "GUILDMASTER", "res://assets/textures/npc_guildmaster.png", Vector2(76, -24))
+	# Haven Hamlet Hub NPCs (Blacksmith, Merchant, Guildmaster)
+	_spawn_hub_npc("Borrak", "blacksmith", "BLACKSMITH", "res://assets/textures/npc_blacksmith.png", Vector2(-106, 20))
+	_spawn_hub_npc("Maren", "merchant", "MERCHANT", "res://assets/textures/npc_merchant.png", Vector2(106, 20))
+	_spawn_hub_npc("Guildmaster Vex", "guildmaster", "GUILDMASTER", "res://assets/textures/npc_guildmaster.png", Vector2(76, -24))
 
 
 func _spawn_hub_npc(p_name: String, p_role: String, p_title: String, p_tex: String, pos: Vector2) -> void:

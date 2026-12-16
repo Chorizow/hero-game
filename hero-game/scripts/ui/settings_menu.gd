@@ -1,10 +1,13 @@
 extends CanvasLayer
 
 const GameSettings = preload("res://scripts/data/game_settings.gd")
+const SaveManager = preload("res://scripts/data/save_manager.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 
 signal settings_changed
+
+var is_title_screen: bool = false
 
 var _active_tab: int = 0 # 0=GENERAL, 1=CONTROLS
 var _rebinding_action: String = ""
@@ -148,7 +151,7 @@ func _build_ui() -> void:
 	vbox.add_child(foot)
 
 	var reset_btn := Button.new()
-	reset_btn.text = "RESET DEFAULTS"
+	reset_btn.text = "RESET"
 	reset_btn.pressed.connect(func() -> void:
 		GameSettings.reset_defaults()
 		SfxPlayer.play(self, "click", 0.03)
@@ -158,12 +161,23 @@ func _build_ui() -> void:
 	)
 	foot.add_child(reset_btn)
 
+	if not is_title_screen:
+		var save_btn := Button.new()
+		save_btn.text = "SAVE"
+		save_btn.pressed.connect(_on_manual_save_pressed)
+		foot.add_child(save_btn)
+
+		var title_btn := Button.new()
+		title_btn.text = "SAVE & TITLE"
+		title_btn.pressed.connect(_on_save_and_title_pressed)
+		foot.add_child(title_btn)
+
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	foot.add_child(sp)
 
 	var resume_btn := Button.new()
-	resume_btn.text = "RETURN TO GAME"
+	resume_btn.text = "CLOSE" if is_title_screen else "RESUME"
 	resume_btn.pressed.connect(close_menu)
 	foot.add_child(resume_btn)
 
@@ -330,11 +344,30 @@ func _switch_tab(idx: int) -> void:
 	_refresh_controls()
 
 
+func _on_manual_save_pressed() -> void:
+	var world := get_parent()
+	if world != null and world.has_method("auto_save"):
+		world.auto_save("MANUAL")
+	else:
+		SaveManager.save_world_state(world)
+	SfxPlayer.play(self, "quest", 0.03)
+
+
+func _on_save_and_title_pressed() -> void:
+	var world := get_parent()
+	SaveManager.save_world_state(world)
+	SfxPlayer.play(self, "click", 0.03)
+	visible = false
+	get_tree().paused = false
+	get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
+
+
 func open_menu() -> void:
 	SfxPlayer.play(self, "click", 0.02)
 	_rebinding_action = ""
 	visible = true
-	get_tree().paused = true
+	if not is_title_screen:
+		get_tree().paused = true
 	_refresh()
 	_refresh_controls()
 
@@ -343,7 +376,8 @@ func close_menu() -> void:
 	SfxPlayer.play(self, "click", 0.02)
 	_rebinding_action = ""
 	visible = false
-	get_tree().paused = false
+	if not is_title_screen:
+		get_tree().paused = false
 
 
 func _refresh() -> void:

@@ -254,7 +254,7 @@ func _draw_full_map() -> void:
 
 	var font := UiTheme.get_pixel_font()
 	draw_string(font, _world_to_map(Vector2(-85, -88), view_rect), "HAVEN OUTPOST", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color(1.0, 0.94, 0.72, 0.95))
-	draw_string(font, _world_to_map(Vector2(360, -320), view_rect), "ASHEN WASTES", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color(1.0, 0.65, 0.42, 0.95))
+	draw_string(font, _world_to_map(Vector2(360, -320), view_rect), "SCORCHED BARRENS", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color(1.0, 0.65, 0.42, 0.95))
 	draw_string(font, _world_to_map(Vector2(-690, -540), view_rect), "SUNKEN CRYPT", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color(0.62, 0.86, 1.0, 0.95))
 
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.68, 0.56, 0.34, 0.96), false, 1.5)

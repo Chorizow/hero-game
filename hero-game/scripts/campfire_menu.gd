@@ -6,7 +6,7 @@ const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 
 const FAST_TRAVEL_DESTS: Array[Dictionary] = [
 	{"name": "HAVEN HAMLET", "pos": Vector2(-56, -4)},
-	{"name": "ASHEN OUTPOST", "pos": Vector2(360, 20)},
+	{"name": "SCORCHED OUTPOST", "pos": Vector2(360, 20)},
 	{"name": "SUNKEN CRYPT GATE", "pos": Vector2(-430, -145)},
 ]
 
@@ -45,7 +45,7 @@ func _build_fast_travel_buttons() -> void:
 		return
 	var close_idx := _close_btn.get_index()
 	var travel_lbl := Label.new()
-	travel_lbl.text = "BONFIRE FAST TRAVEL"
+	travel_lbl.text = "WAYSTONE FAST TRAVEL"
 	travel_lbl.add_theme_font_size_override("font_size", 5)
 	travel_lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45, 1.0))
 	_vbox.add_child(travel_lbl)
@@ -82,10 +82,10 @@ func open_menu(campfire: Node2D = null) -> void:
 	SfxPlayer.play(self, "click", 0.02)
 	visible = true
 	get_tree().paused = true
-	var bname := "BONFIRE"
+	var bname := "WAYSTONE"
 	if campfire != null and "bonfire_name" in campfire:
 		bname = String(campfire.bonfire_name).to_upper()
-	_status_label.text = "%s — Rest (respawns foes), manage party, or travel." % bname
+	_status_label.text = "%s — Rest & Save, manage party, or travel." % bname
 	_refresh_labels()
 	_rest_btn.grab_focus()
 
@@ -108,7 +108,7 @@ func _refresh_labels() -> void:
 	if pm == null:
 		return
 	var perm_cfg: Dictionary = VocationData.get_vocation(pm.permanent_vocation)
-	_pawn_btn.text = "PAWN (%s): %s" % [pm.permanent_name, perm_cfg["title"]]
+	_pawn_btn.text = "PARTNER (%s): %s" % [pm.permanent_name, perm_cfg["title"]]
 	_npc1_btn.text = "ALLY 1: %s" % pm.get_npc_slot_label(0)
 	_npc2_btn.text = "ALLY 2: %s" % pm.get_npc_slot_label(1)
 
@@ -126,8 +126,10 @@ func _on_rest_pressed() -> void:
 			inv.respawn_position = _active_campfire.global_position + Vector2(0, 18)
 		if world.has_method("respawn_overworld_enemies"):
 			world.respawn_overworld_enemies()
+		if world.has_method("auto_save"):
+			world.auto_save("WAYSTONE")
 
-	_status_label.text = "Rested! Party healed, flasks refilled & foes respawned."
+	_status_label.text = "Rested & Saved! Party healed and Sunleaf Tonics refilled."
 
 
 func _fast_travel_to(dest_name: String, target_pos: Vector2) -> void:

@@ -10,7 +10,7 @@ var quests: Array[Dictionary] = [
 	{
 		"id": "glade_patrol",
 		"title": "GLADE RAIDERS",
-		"region": "Verdant Crossing",
+		"region": "Verdant Wilds",
 		"target_tag": "raider",
 		"marker_pos": Vector2(-40, 185),
 		"goal": 3,
@@ -23,8 +23,8 @@ var quests: Array[Dictionary] = [
 	},
 	{
 		"id": "ashen_beasts",
-		"title": "ASHEN CHARGERS",
-		"region": "Ashen Wastes",
+		"title": "MIASMA CHARGERS",
+		"region": "Scorched Barrens",
 		"target_tag": "charger",
 		"marker_pos": Vector2(455, 35),
 		"goal": 2,
@@ -38,7 +38,7 @@ var quests: Array[Dictionary] = [
 	{
 		"id": "cinder_boss",
 		"title": "CINDER KNIGHT",
-		"region": "Ashen Wastes",
+		"region": "Scorched Barrens",
 		"target_tag": "boss_cinder",
 		"marker_pos": Vector2(590, 130),
 		"goal": 1,
@@ -109,6 +109,8 @@ func claim_quest(quest_id: String) -> String:
 				var players := get_tree().get_nodes_in_group("player")
 				var pos := (players[0] as Node2D).global_position if not players.is_empty() else Vector2.ZERO
 				pm.grant_rewards(q["xp"], q["gold"], q["ore"], q["ember"], pos)
+			if world != null and world.has_method("auto_save"):
+				world.auto_save("QUEST")
 			quests_changed.emit()
 			quest_notification.emit("CLAIMED +%dG +%dXP" % [q["gold"], q["xp"]], Color(0.55, 0.98, 0.65, 1.0))
 			return "Claimed +%dXP +%dG!" % [q["xp"], q["gold"]]

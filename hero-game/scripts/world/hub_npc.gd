@@ -8,7 +8,7 @@ const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 
 var npc_name: String = "Lyraen"
 var npc_role: String = "firekeeper" # firekeeper, merchant, blacksmith, guildmaster
-var role_title: String = "FIREKEEPER"
+var role_title: String = "WAYKEEPER"
 var texture_path: String = "res://assets/textures/npc_firekeeper.png"
 var interact_radius: float = 38.0
 

@@ -121,7 +121,7 @@ func _rebuild() -> void:
 
 
 func _build_firekeeper(world: Node, prog: Node) -> void:
-	_greeting_lbl.text = "\"May the embers steady your soul, traveler. Channel your strength or shape your passive traits.\""
+	_greeting_lbl.text = "\"May the Waystone light your path across The Continent, traveler. Channel your strength or shape your passive traits.\""
 	if prog == null:
 		return
 
@@ -150,7 +150,7 @@ func _build_firekeeper(world: Node, prog: Node) -> void:
 		["dex", "DEX — Speed & Precision"],
 		["int", "INT — Arcane & Mana Pool"],
 		["vit", "VIT — Max Health"],
-		["end", "END — Stamina & Poise"],
+		["end", "END — Stamina & Guard"],
 	]
 	for sd in stat_defs:
 		var k: String = sd[0]
@@ -204,7 +204,7 @@ func _build_merchant(prog: Node, inv: Node) -> void:
 		_content_box.add_child(btn)
 
 	if prog != null:
-		for res_entry in [["iron_ore", "IRON ORE", 25], ["ember_shard", "EMBER SHARD", 45]]:
+		for res_entry in [["iron_ore", "IRON ORE", 25], ["ember_shard", "AETHER SHARD", 45]]:
 			var rid: String = res_entry[0]
 			var rnm: String = res_entry[1]
 			var rcost: int = res_entry[2]
@@ -227,13 +227,13 @@ func _build_merchant(prog: Node, inv: Node) -> void:
 
 
 func _build_blacksmith(prog: Node, inv: Node) -> void:
-	_greeting_lbl.text = "\"Bring me ore and embers and I'll temper your edge to cleave stone itself.\""
+	_greeting_lbl.text = "\"Bring me iron ore and Aether Shards and I'll temper your blade to split stone itself.\""
 	if prog == null or inv == null:
 		return
 	var ore := int(prog.resources.get("iron_ore", 0))
 	var emb := int(prog.resources.get("ember_shard", 0))
 	var mat_lbl := Label.new()
-	mat_lbl.text = "MATERIALS: IRON ORE: %d   |   EMBER SHARDS: %d" % [ore, emb]
+	mat_lbl.text = "MATERIALS: IRON ORE: %d   |   AETHER SHARDS: %d" % [ore, emb]
 	mat_lbl.add_theme_font_size_override("font_size", 5)
 	mat_lbl.add_theme_color_override("font_color", Color(1.0, 0.82, 0.45, 1.0))
 	_content_box.add_child(mat_lbl)
@@ -250,7 +250,7 @@ func _build_blacksmith(prog: Node, inv: Node) -> void:
 		var ore_c := 1 + upg_lvl
 		var emb_c := 1 if upg_lvl >= 2 else 0
 		var coin_c := 35 * (upg_lvl + 1)
-		upg_btn.text = "TEMPER %s -> +%d  (%dC, %d ORE%s)" % [wname.to_upper(), upg_lvl + 1, coin_c, ore_c, (", %d EMB" % emb_c if emb_c > 0 else "")]
+		upg_btn.text = "TEMPER %s -> +%d  (%dC, %d ORE%s)" % [wname.to_upper(), upg_lvl + 1, coin_c, ore_c, (", %d AETH" % emb_c if emb_c > 0 else "")]
 		upg_btn.pressed.connect(func() -> void:
 			var cur_c: int = inv.get_total_coins()
 			if cur_c < coin_c or int(prog.resources.get("iron_ore", 0)) < ore_c or int(prog.resources.get("ember_shard", 0)) < emb_c:
@@ -297,7 +297,7 @@ func _build_guildmaster(party: Node) -> void:
 	_content_box.add_child(btn2)
 
 	var story_lbl := Label.new()
-	story_lbl.text = "LOCKED GUILD RECRUITS (UNLOCK VIA FUTURE STORY QUESTS):\n• Ser Rowan (Sunblade Paladin) — Complete 'Embers of Haven'\n• Mira (Alchemist Ranger) — Complete 'The Mossbound Oath'"
+	story_lbl.text = "LOCKED GUILD RECRUITS (UNLOCK VIA STORY QUESTS):\n• Ser Rowan (Sunblade Paladin) — Complete 'Blight of the Wilds'\n• Mira (Alchemist Ranger) — Complete 'The Mossbound Oath'"
 	story_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	story_lbl.add_theme_font_size_override("font_size", 5)
 	story_lbl.add_theme_color_override("font_color", Color(0.74, 0.72, 0.68, 0.92))

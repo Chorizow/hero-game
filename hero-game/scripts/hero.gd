@@ -1518,7 +1518,7 @@ func _on_died() -> void:
 
 func _try_use_flask() -> void:
 	if current_flasks <= 0:
-		CombatVfx.spawn_popup(get_parent(), global_position, "NO FLASKS", Color(0.9, 0.5, 0.4, 1.0))
+		CombatVfx.spawn_popup(get_parent(), global_position, "NO TONICS", Color(0.9, 0.5, 0.4, 1.0))
 		return
 	if _health.current_hp >= _health.max_hp:
 		CombatVfx.spawn_popup(get_parent(), global_position, "FULL HP", Color(0.75, 0.9, 0.75, 1.0))
