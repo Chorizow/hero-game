@@ -59,11 +59,18 @@ func get_interact_radius() -> float:
 
 
 func interact() -> void:
-	var arena := get_parent()
-	if arena != null:
-		var menu: Node = arena.get_node_or_null("CampfireMenu")
+	var cur: Node = get_parent()
+	while cur != null:
+		var menu: Node = cur.get_node_or_null("CampfireMenu")
 		if menu != null and menu.has_method("open_menu"):
 			menu.open_menu(self)
+			return
+		cur = cur.get_parent()
+	var cs: Node = get_tree().current_scene
+	if cs != null:
+		var menu2: Node = cs.get_node_or_null("CampfireMenu")
+		if menu2 != null and menu2.has_method("open_menu"):
+			menu2.open_menu(self)
 
 
 func _process(delta: float) -> void:

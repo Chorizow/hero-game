@@ -137,17 +137,18 @@ func _trigger_return() -> void:
 
 func _add_row(parent: VBoxContainer, left_txt: String, right_txt: String, col: Color) -> void:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
+	row.add_theme_constant_override("separation", 4)
 	var l := Label.new()
 	l.text = left_txt
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	l.add_theme_font_size_override("font_size", 5)
+	l.clip_text = true
+	l.add_theme_font_size_override("font_size", 4)
 	l.add_theme_color_override("font_color", col)
 	row.add_child(l)
 	if right_txt != "":
 		var r := Label.new()
 		r.text = right_txt
-		r.add_theme_font_size_override("font_size", 5)
+		r.add_theme_font_size_override("font_size", 4)
 		r.add_theme_color_override("font_color", Color(0.95, 0.90, 0.76, 1.0))
 		row.add_child(r)
 	parent.add_child(row)
@@ -162,10 +163,10 @@ func _build_ui() -> void:
 
 	var frame := PanelContainer.new()
 	frame.set_anchors_preset(Control.PRESET_CENTER)
-	frame.offset_left = -168.0
-	frame.offset_right = 168.0
-	frame.offset_top = -126.0
-	frame.offset_bottom = 126.0
+	frame.offset_left = -124.0
+	frame.offset_right = 124.0
+	frame.offset_top = -84.0
+	frame.offset_bottom = 84.0
 	UiTheme.apply_to_control(frame)
 	frame.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
 	add_child(frame)
@@ -174,31 +175,51 @@ func _build_ui() -> void:
 	page.add_theme_stylebox_override("panel", UiTheme.get_tome_page_style())
 	frame.add_child(page)
 
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", 8)
+	pad.add_theme_constant_override("margin_right", 8)
+	pad.add_theme_constant_override("margin_top", 4)
+	pad.add_theme_constant_override("margin_bottom", 4)
+	page.add_child(pad)
+
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 5)
-	page.add_child(vb)
+	vb.add_theme_constant_override("separation", 4)
+	pad.add_child(vb)
 
 	_title_lbl = Label.new()
 	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_lbl.add_theme_font_size_override("font_size", 9)
+	_title_lbl.add_theme_font_size_override("font_size", 8)
 	vb.add_child(_title_lbl)
 
 	_subtitle_lbl = Label.new()
 	_subtitle_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_subtitle_lbl.add_theme_font_size_override("font_size", 5)
+	_subtitle_lbl.add_theme_font_size_override("font_size", 4)
 	_subtitle_lbl.add_theme_color_override("font_color", Color(0.84, 0.78, 0.64, 1.0))
 	vb.add_child(_subtitle_lbl)
 
 	_overview_lbl = Label.new()
 	_overview_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_overview_lbl.add_theme_font_size_override("font_size", 5)
+	_overview_lbl.add_theme_font_size_override("font_size", 4)
 	_overview_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.50, 1.0))
 	vb.add_child(_overview_lbl)
 
+	var cols_panel := PanelContainer.new()
+	cols_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var cp_sb := StyleBoxFlat.new()
+	cp_sb.bg_color = Color(0.08, 0.07, 0.09, 0.72)
+	cp_sb.border_color = Color(0.46, 0.36, 0.22, 0.85)
+	cp_sb.set_border_width_all(1)
+	cp_sb.content_margin_left = 6.0
+	cp_sb.content_margin_right = 6.0
+	cp_sb.content_margin_top = 4.0
+	cp_sb.content_margin_bottom = 4.0
+	cols_panel.add_theme_stylebox_override("panel", cp_sb)
+	vb.add_child(cols_panel)
+
 	var cols := HBoxContainer.new()
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 8)
-	vb.add_child(cols)
+	cols.add_theme_constant_override("separation", 10)
+	cols_panel.add_child(cols)
 
 	# Left column: Weapons Used & Kills
 	var w_col := VBoxContainer.new()
@@ -208,7 +229,7 @@ func _build_ui() -> void:
 
 	var w_hdr := Label.new()
 	w_hdr.text = "WEAPONS & KILLS"
-	w_hdr.add_theme_font_size_override("font_size", 5)
+	w_hdr.add_theme_font_size_override("font_size", 4)
 	w_hdr.add_theme_color_override("font_color", Color(1.0, 0.84, 0.42, 1.0))
 	w_col.add_child(w_hdr)
 
@@ -229,7 +250,7 @@ func _build_ui() -> void:
 
 	var i_hdr := Label.new()
 	i_hdr.text = "ITEMS GAINED"
-	i_hdr.add_theme_font_size_override("font_size", 5)
+	i_hdr.add_theme_font_size_override("font_size", 4)
 	i_hdr.add_theme_color_override("font_color", Color(0.56, 0.94, 0.80, 1.0))
 	i_col.add_child(i_hdr)
 
@@ -244,12 +265,12 @@ func _build_ui() -> void:
 
 	_levels_lbl = Label.new()
 	_levels_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_levels_lbl.add_theme_font_size_override("font_size", 5)
+	_levels_lbl.add_theme_font_size_override("font_size", 4)
 	_levels_lbl.add_theme_color_override("font_color", Color(0.76, 0.90, 1.0, 1.0))
 	vb.add_child(_levels_lbl)
 
 	var reset_note := Label.new()
-	reset_note.text = "DRAGGED BENEATH THE SOIL — NONE ON THIS CONTINENT MAY TRULY DIE UNTIL THE DARK LORD FALLS"
+	reset_note.text = "DRAGGED BENEATH THE SOIL — NONE MAY TRULY DIE UNTIL THE DARK LORD FALLS"
 	reset_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	reset_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	reset_note.add_theme_font_size_override("font_size", 4)
@@ -257,7 +278,7 @@ func _build_ui() -> void:
 	vb.add_child(reset_note)
 
 	var gear_note := Label.new()
-	gear_note.text = "GEAR RESET TO BARE HANDS & NO ARMOR  ·  BLUEPRINTS & MATERIALS KEPT"
+	gear_note.text = "GEAR RESET TO BARE HANDS  ·  BLUEPRINTS & MATERIALS KEPT"
 	gear_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	gear_note.add_theme_font_size_override("font_size", 4)
 	gear_note.add_theme_color_override("font_color", Color(0.72, 0.70, 0.64, 1.0))
@@ -265,7 +286,9 @@ func _build_ui() -> void:
 
 	_return_btn = Button.new()
 	_return_btn.text = "RETURN TO HAVEN"
-	_return_btn.add_theme_font_size_override("font_size", 6)
+	_return_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_return_btn.custom_minimum_size = Vector2(118.0, 16.0)
+	_return_btn.add_theme_font_size_override("font_size", 5)
 	UiTheme.apply_to_control(_return_btn)
 	_return_btn.pressed.connect(_trigger_return)
 	vb.add_child(_return_btn)

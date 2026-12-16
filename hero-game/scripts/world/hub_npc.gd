@@ -150,15 +150,25 @@ func can_interact() -> bool:
 	return true
 
 
+func _find_world_node(node_name: String) -> Node:
+	var cur: Node = get_parent()
+	while cur != null:
+		var found: Node = cur.get_node_or_null(node_name)
+		if found != null:
+			return found
+		cur = cur.get_parent()
+	var cs: Node = get_tree().current_scene
+	if cs != null:
+		return cs.get_node_or_null(node_name)
+	return null
+
+
 func interact() -> void:
-	var world := get_parent()
-	if world == null:
-		return
 	SfxPlayer.play(self, "click", 0.04)
-	var pbox := world.get_node_or_null("PortraitDialogBox")
+	var pbox: Node = _find_world_node("PortraitDialogBox")
 	if pbox != null and pbox.has_method("open_npc_conversation"):
 		pbox.open_npc_conversation(_npc_id_key(), npc_name, npc_role, _role_title(), texture_path)
 		return
-	var dialog := world.get_node_or_null("NpcDialogMenu")
+	var dialog: Node = _find_world_node("NpcDialogMenu")
 	if dialog != null and dialog.has_method("open_for_npc"):
 		dialog.open_for_npc(npc_name, npc_role, _role_title())

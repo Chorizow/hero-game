@@ -19,7 +19,20 @@ var _walk_cooldown: float = 0.8
 
 func _ready() -> void:
 	add_to_group("interactable")
-	z_index = 2
+	z_index = 0
+
+	# Solid stone threshold collider so the player stands cleanly in front of the archway without clipping into it
+	var body := StaticBody2D.new()
+	body.name = "PortalCollision"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var cs := CollisionShape2D.new()
+	var sh := RectangleShape2D.new()
+	sh.size = Vector2(54.0, 14.0)
+	cs.shape = sh
+	cs.position = Vector2(0.0, -6.0)
+	body.add_child(cs)
+	add_child(body)
 
 	_portal_light = PointLight2D.new()
 	_portal_light.texture = CombatVfx.get_smooth_light_texture()
@@ -29,7 +42,7 @@ func _ready() -> void:
 	_portal_light.position = Vector2(0.0, -14.0)
 	add_child(_portal_light)
 
-	var prompt_tag: Dictionary = UiTheme.create_world_tag(self, "[E] OR WALK IN — VERDANT WILDS", -56.0, Color(0.62, 1.0, 0.78, 1.0), true, 48)
+	var prompt_tag: Dictionary = UiTheme.create_world_tag(self, "[E] ENTER VERDANT WILDS", -56.0, Color(0.62, 1.0, 0.78, 1.0), true, 48)
 	_prompt = prompt_tag["root"] as Control
 	_prompt.visible = false
 
@@ -70,8 +83,7 @@ func _process(delta: float) -> void:
 	var best: Node = InteractFocus.get_best_interactable(get_tree(), _hero)
 	_prompt.visible = (best == self or d_vec.length() <= interact_radius)
 
-	if _walk_cooldown <= 0.0 and absf(d_vec.x) <= 22.0 and d_vec.y <= 14.0 and d_vec.y >= -26.0:
-		_enter_portal()
+	# Portal entry is strictly triggered via [E] (interact) — no accidental walk-in.
 
 
 func interact() -> void:

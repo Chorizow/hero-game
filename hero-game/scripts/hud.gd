@@ -93,6 +93,7 @@ var _comp_dlg_last_char: int = 0
 var _comp_dlg_hold_t: float = 0.0
 var _comp_dlg_active: bool = false
 var _comp_dlg_tween: Tween = null
+var _comp_dlg_width: float = 96.0
 
 
 func _ready() -> void:
@@ -1051,29 +1052,43 @@ func _update_combat_hud_visibility(delta: float) -> void:
 func _build_companion_dialog_toast() -> void:
 	_comp_dlg_panel = PanelContainer.new()
 	_comp_dlg_panel.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	_comp_dlg_panel.offset_left = -180.0
-	_comp_dlg_panel.offset_right = -12.0
-	_comp_dlg_panel.offset_top = -22.0
-	_comp_dlg_panel.offset_bottom = 18.0
+	_comp_dlg_panel.offset_left = -120.0
+	_comp_dlg_panel.offset_right = -10.0
+	_comp_dlg_panel.offset_top = -12.0
+	_comp_dlg_panel.offset_bottom = 12.0
 	_comp_dlg_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_comp_dlg_panel.visible = false
 	UiTheme.apply_to_control(_comp_dlg_panel)
-	_comp_dlg_panel.add_theme_stylebox_override("panel", UiTheme.get_ornate_hud_frame_style())
+	var compact_sb := StyleBoxFlat.new()
+	compact_sb.bg_color = Color(0.07, 0.06, 0.10, 0.90)
+	compact_sb.border_color = Color(0.76, 0.62, 0.30, 0.96)
+	compact_sb.set_border_width_all(1)
+	compact_sb.content_margin_left = 4.0
+	compact_sb.content_margin_right = 6.0
+	compact_sb.content_margin_top = 3.0
+	compact_sb.content_margin_bottom = 3.0
+	_comp_dlg_panel.add_theme_stylebox_override("panel", compact_sb)
 	add_child(_comp_dlg_panel)
 
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 5)
+	hb.add_theme_constant_override("separation", 4)
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_comp_dlg_panel.add_child(hb)
 
 	var p_frame := PanelContainer.new()
-	p_frame.custom_minimum_size = Vector2(24, 24)
+	p_frame.custom_minimum_size = Vector2(18, 18)
+	p_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	p_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p_frame.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
+	var pf_sb := StyleBoxFlat.new()
+	pf_sb.bg_color = Color(0.11, 0.10, 0.16, 0.95)
+	pf_sb.border_color = Color(0.58, 0.48, 0.26, 0.90)
+	pf_sb.set_border_width_all(1)
+	pf_sb.set_content_margin_all(1.0)
+	p_frame.add_theme_stylebox_override("panel", pf_sb)
 	hb.add_child(p_frame)
 
 	_comp_dlg_portrait = TextureRect.new()
-	_comp_dlg_portrait.custom_minimum_size = Vector2(20, 20)
+	_comp_dlg_portrait.custom_minimum_size = Vector2(16, 16)
 	_comp_dlg_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_comp_dlg_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_comp_dlg_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1081,12 +1096,13 @@ func _build_companion_dialog_toast() -> void:
 
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	vb.add_theme_constant_override("separation", 1)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(vb)
 
 	_comp_dlg_name = Label.new()
-	_comp_dlg_name.add_theme_font_size_override("font_size", 5)
+	_comp_dlg_name.add_theme_font_size_override("font_size", 4)
 	_comp_dlg_name.add_theme_color_override("font_color", Color(0.68, 0.94, 1.0, 1.0))
 	_comp_dlg_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_comp_dlg_name)
@@ -1114,14 +1130,19 @@ func show_companion_dialogue(comp_name: String, portrait_tex: Texture2D, line: S
 	_comp_dlg_last_char = 0
 	_comp_dlg_hold_t = 3.0
 	_comp_dlg_active = true
+	var max_chars: int = maxi(comp_name.length(), line.length())
+	_comp_dlg_width = clampf(32.0 + float(max_chars) * 4.2, 72.0, 124.0)
+	var box_h: float = 24.0 if line.length() <= 21 else 30.0
+	_comp_dlg_panel.offset_top = -box_h * 0.5
+	_comp_dlg_panel.offset_bottom = box_h * 0.5
 	_comp_dlg_panel.visible = true
 	_comp_dlg_panel.modulate.a = 0.0
-	_comp_dlg_panel.offset_left = -170.0
-	_comp_dlg_panel.offset_right = -6.0
+	_comp_dlg_panel.offset_left = -_comp_dlg_width - 8.0
+	_comp_dlg_panel.offset_right = -8.0
 	_comp_dlg_tween = create_tween().set_parallel(true)
-	_comp_dlg_tween.tween_property(_comp_dlg_panel, "offset_left", 8.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_comp_dlg_tween.tween_property(_comp_dlg_panel, "offset_right", 174.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_comp_dlg_tween.tween_property(_comp_dlg_panel, "modulate:a", 1.0, 0.20)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "offset_left", 6.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "offset_right", 6.0 + _comp_dlg_width, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "modulate:a", 1.0, 0.18)
 
 
 func _update_companion_dialog_toast(delta: float) -> void:
@@ -1143,9 +1164,9 @@ func _update_companion_dialog_toast(delta: float) -> void:
 			if _comp_dlg_tween != null and _comp_dlg_tween.is_running():
 				_comp_dlg_tween.kill()
 			_comp_dlg_tween = create_tween().set_parallel(true)
-			_comp_dlg_tween.tween_property(_comp_dlg_panel, "offset_left", -170.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-			_comp_dlg_tween.tween_property(_comp_dlg_panel, "offset_right", -6.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-			_comp_dlg_tween.tween_property(_comp_dlg_panel, "modulate:a", 0.0, 0.24)
+			_comp_dlg_tween.tween_property(_comp_dlg_panel, "offset_left", -_comp_dlg_width - 8.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_comp_dlg_tween.tween_property(_comp_dlg_panel, "offset_right", -8.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_comp_dlg_tween.tween_property(_comp_dlg_panel, "modulate:a", 0.0, 0.22)
 			_comp_dlg_tween.finished.connect(func() -> void:
 				if not _comp_dlg_active and _comp_dlg_panel != null:
 					_comp_dlg_panel.visible = false

@@ -889,6 +889,8 @@ func return_to_haven(hero: Node2D, banner_text: String, victory: bool) -> void:
 			hero.refill_flasks()
 		if hero.has_method("refill_mana"):
 			hero.refill_mana()
+		if not victory and hero.has_method("play_dig_out_revive"):
+			hero.play_dig_out_revive()
 
 	for comp in get_tree().get_nodes_in_group("companion"):
 		var c2 := comp as Node2D
