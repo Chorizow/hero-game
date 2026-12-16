@@ -63,10 +63,15 @@ func get_interact_radius() -> float:
 
 
 func interact() -> void:
-	var world := get_parent()
-	if world == null:
+	var root_scene: Node = get_tree().current_scene if get_tree() != null else get_parent()
+	if root_scene == null:
 		return
-	var dlg: Node = world.get_node_or_null("NpcDialogMenu")
+	var pbox: Node = root_scene.get_node_or_null("PortraitDialogBox")
+	if pbox != null and pbox.has_method("open_for_npc"):
+		SfxPlayer.play(self, "click", 0.03)
+		pbox.open_for_npc(npc_name, npc_role, role_title, "partner" if npc_role == "partner" else "")
+		return
+	var dlg: Node = root_scene.get_node_or_null("NpcDialogMenu")
 	if dlg != null and dlg.has_method("open_for_npc"):
 		SfxPlayer.play(self, "click", 0.03)
 		dlg.open_for_npc(npc_name, npc_role, role_title)

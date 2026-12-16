@@ -195,6 +195,13 @@ func _load_room(idx: int, hero: Node2D) -> void:
 			hud.show_biome_banner(String(cfg["title"]))
 
 	room_entered.emit(idx, String(cfg["title"]))
+	if world != null:
+		var cs: Node = world.get_node_or_null("CutscenePlayer")
+		if cs != null and cs.has_method("play_cutscene"):
+			if idx == 6:
+				cs.play_cutscene("mid_act_miasma")
+			elif idx == 7:
+				cs.play_cutscene("bram_entrance")
 
 
 func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: RandomNumberGenerator) -> void:
@@ -329,6 +336,10 @@ func _on_run_enemy_died(enemy: Node2D, tag: String, xp_v: int, gold_v: int, is_b
 	_active_enemies.erase(enemy)
 	if is_bram:
 		bram_defeated_in_run.emit()
+		if world != null:
+			var cs2: Node = world.get_node_or_null("CutscenePlayer")
+			if cs2 != null and cs2.has_method("play_cutscene"):
+				cs2.play_cutscene("act1_victory")
 	_check_room_clear()
 
 
@@ -394,6 +405,9 @@ func return_to_haven(hero: Node2D, banner_text: String, victory: bool) -> void:
 		var hud := world.get_node_or_null("Hud")
 		if hud != null and hud.has_method("show_biome_banner"):
 			hud.show_biome_banner(banner_text)
+		var qm_end: Node = world.get_node_or_null("QuestManager")
+		if qm_end != null and qm_end.has_method("clear_run_favors"):
+			qm_end.clear_run_favors()
 		if world.has_method("auto_save"):
 			world.auto_save("RUN END")
 

@@ -26,6 +26,8 @@ const CustomizerMenuScript = preload("res://scripts/ui/customizer_menu.gd")
 const DungeonRunManagerScript = preload("res://scripts/world/dungeon_run_manager.gd")
 const ExpeditionGateScript = preload("res://scripts/world/expedition_gate.gd")
 const TrainingDummyScript = preload("res://scripts/world/training_dummy.gd")
+const PortraitDialogBoxScript = preload("res://scripts/ui/portrait_dialog_box.gd")
+const CutscenePlayerScript = preload("res://scripts/ui/cutscene_player.gd")
 
 var _current_biome: String = ""
 var _ambient: Node2D = null
@@ -168,6 +170,7 @@ func _populate_world() -> void:
 		SaveManager.pending_new_game = false
 		SaveManager.save_world_state(self)
 	call_deferred("apply_saved_appearances")
+	call_deferred("_maybe_play_opening_cutscene")
 
 
 func _update_location_music() -> void:
@@ -261,6 +264,8 @@ func _setup_bonfires_and_hub_npcs() -> void:
 	_spawn_hub_npc("Borrak", "blacksmith", "BLACKSMITH", "res://assets/textures/npc_blacksmith.png", Vector2(-106, 20))
 	_spawn_hub_npc("Maren", "merchant", "MERCHANT", "res://assets/textures/npc_merchant.png", Vector2(106, 20))
 	_spawn_hub_npc("Guildmaster Vex", "guildmaster", "GUILDMASTER", "res://assets/textures/npc_guildmaster.png", Vector2(76, -24))
+	var partner_nm: String = String(SaveManager.current_data.get("partner_name", "Aegis"))
+	_spawn_hub_npc(partner_nm, "partner", "PARTNER", "res://assets/textures/hero.png", Vector2(-46, 12))
 
 
 func _spawn_hub_npc(p_name: String, p_role: String, p_title: String, p_tex: String, pos: Vector2) -> void:
@@ -578,6 +583,16 @@ func _setup_inventory_systems() -> void:
 		ndm.name = "NpcDialogMenu"
 		ndm.set_script(NpcDialogMenuScript)
 		add_child(ndm)
+	if get_node_or_null("PortraitDialogBox") == null:
+		var pbox := CanvasLayer.new()
+		pbox.name = "PortraitDialogBox"
+		pbox.set_script(PortraitDialogBoxScript)
+		add_child(pbox)
+	if get_node_or_null("CutscenePlayer") == null:
+		var csp := CanvasLayer.new()
+		csp.name = "CutscenePlayer"
+		csp.set_script(CutscenePlayerScript)
+		add_child(csp)
 	# Retire legacy RpgMenu node if present in scene
 	var legacy_rpg := get_node_or_null("RpgMenu")
 	if legacy_rpg != null:
@@ -602,3 +617,9 @@ func _spawn_world_drop(pos: Vector2, kind: String, item_id: String, qty: int, am
 	d.amount = amount
 	d.global_position = pos
 	add_child(d)
+
+
+func _maybe_play_opening_cutscene() -> void:
+	var cs: Node = get_node_or_null("CutscenePlayer")
+	if cs != null and cs.has_method("play_cutscene"):
+		cs.play_cutscene("opening_arrival")

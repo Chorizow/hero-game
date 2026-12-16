@@ -201,7 +201,7 @@ func _build_ui() -> void:
 
 	# Version footer
 	var ver_lbl := Label.new()
-	ver_lbl.text = "BETA v0.8.5  •  THE CONTINENT"
+	ver_lbl.text = "BETA v0.9.0  •  THE CONTINENT"
 	ver_lbl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	ver_lbl.offset_left = 14.0
 	ver_lbl.offset_top = -18.0

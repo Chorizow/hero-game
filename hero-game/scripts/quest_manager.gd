@@ -158,3 +158,57 @@ func get_active_markers() -> Array[Dictionary]:
 	if out.is_empty() and has_available_quests():
 		out.append({"pos": Vector2(56, -24), "kind": "available", "title": "QUEST BOARD"})
 	return out
+
+
+func register_and_accept_quest(qdef: Dictionary, is_permanent: bool) -> String:
+	var qid: String = String(qdef.get("id", ""))
+	if qid == "":
+		return "No contract available."
+	for q in quests:
+		if String(q.get("id", "")) == qid:
+			var st: String = String(q.get("status", "available"))
+			if st == "ready":
+				return claim_quest(qid)
+			if st == "active":
+				return "Already active: %s (%d/%d)" % [String(q["title"]), int(q["progress"]), int(q["goal"])]
+			if st == "claimed":
+				return "Completed: %s" % String(q["title"])
+			q["status"] = "active"
+			quests_changed.emit()
+			return "Accepted: %s" % String(q["title"])
+
+	var entry: Dictionary = {
+		"id": qid,
+		"title": String(qdef.get("title", "FAVOR")),
+		"region": "Verdant Wilds",
+		"target_tag": String(qdef.get("tag", "raider")),
+		"marker_pos": Vector2(0, -142),
+		"goal": int(qdef.get("goal", 3)),
+		"progress": 0,
+		"xp": 220 if is_permanent else 110,
+		"gold": 150 if is_permanent else 75,
+		"ore": 2 if is_permanent else 1,
+		"ember": 2 if is_permanent else 1,
+		"status": "active",
+		"is_run_favor": not is_permanent,
+		"desc": String(qdef.get("desc", "")),
+	}
+	quests.append(entry)
+	SfxPlayer.play(self, "quest", 0.03)
+	quests_changed.emit()
+	var tier_lbl: String = "PERMANENT QUEST" if is_permanent else "RUN FAVOR"
+	quest_notification.emit("%s: %s" % [tier_lbl, entry["title"]], Color(0.55, 0.96, 0.84, 1.0) if is_permanent else Color(1.0, 0.88, 0.42, 1.0))
+	return "Accepted %s: %s" % [tier_lbl, entry["title"]]
+
+
+func clear_run_favors() -> void:
+	var kept: Array[Dictionary] = []
+	var changed: bool = false
+	for q in quests:
+		if bool(q.get("is_run_favor", false)) and String(q.get("status", "")) == "active":
+			changed = true
+			continue
+		kept.append(q)
+	if changed:
+		quests = kept
+		quests_changed.emit()
