@@ -96,6 +96,9 @@ var weapon_speed_mult: float = 1.0
 var weapon_knockback: float = 130.0
 var weapon_two_handed: bool = false
 var weapon_ammo_type: String = ""
+var weapon_crit_chance: float = 0.05
+var _equipped_legendary_trait: String = ""
+var _weapon_buff_descs: Array[String] = []
 var _armor_damage_reduction: float = 0.0
 var _armor_move_mult: float = 1.0
 var _tree_mods: Dictionary = {}
@@ -195,6 +198,10 @@ var _shield_hand_arm: Sprite2D = null
 var _hand_skin_col: Color = Color(0.95, 0.78, 0.64, 1.0)
 var _hand_sleeve_col: Color = Color(0.24, 0.42, 0.78, 1.0)
 var _weapon_behind_hero: bool = false
+var _has_offhand_shield: bool = false
+var _weapon_show_timer: float = 0.0
+var _weapon_vis_alpha: float = 0.0
+var _shield_vis_alpha: float = 0.0
 var _anim_time: float = 0.0
 var _roll_ghost_timer: float = 0.0
 var _step_sfx_timer: float = 0.0
@@ -524,6 +531,12 @@ func _physics_process(delta: float) -> void:
 		if _buffer_timer <= 0.0:
 			_buffered_action = ""
 	_squash_scale = _squash_scale.lerp(Vector2.ONE, minf(1.0, delta * 16.0))
+	if _weapon_show_timer > 0.0:
+		_weapon_show_timer = maxf(0.0, _weapon_show_timer - delta)
+	var want_weapon_vis: bool = (_is_attacking or _is_charging_heavy or _is_dash_stabbing or _weapon_show_timer > 0.0)
+	_weapon_vis_alpha = move_toward(_weapon_vis_alpha, 1.0 if want_weapon_vis else 0.0, delta * (14.0 if want_weapon_vis else 7.5))
+	var want_shield_vis: bool = _is_guarding and (_has_offhand_shield or not weapon_two_handed)
+	_shield_vis_alpha = move_toward(_shield_vis_alpha, 1.0 if want_shield_vis else 0.0, delta * (16.0 if want_shield_vis else 8.0))
 
 	_knockback_velocity = _knockback_velocity.move_toward(Vector2.ZERO, knockback_decay * delta)
 	_thrust_lunge_velocity = _thrust_lunge_velocity.move_toward(Vector2.ZERO, 900.0 * delta)
@@ -1526,6 +1539,7 @@ func _apply_skill_hit_to_enemy(enemy: Node2D, damage: int, knock_dir: Vector2, k
 			enemy.apply_stun(stun_duration, self)
 		var p_amt := 44.0 if stun_duration > 0.0 else 30.0
 		_apply_posture_and_execution(enemy, damage, p_amt)
+		_apply_crit_and_legendary_on_hit(enemy, damage)
 	return landed
 
 
@@ -1960,6 +1974,8 @@ func _play_dual_thrust(dir: Vector2, duration: float) -> void:
 
 
 func _play_sword_swing(start_rot: float, end_rot: float, duration: float, slash_color: Color) -> void:
+	_weapon_show_timer = maxf(_weapon_show_timer, duration + 0.24)
+	_weapon_vis_alpha = 1.0
 	if _sword_tween != null and _sword_tween.is_running():
 		_sword_tween.kill()
 	if _offhand_tween != null and _offhand_tween.is_running():
@@ -2048,6 +2064,7 @@ func _on_sword_hit_landed(hurtbox_hit: Area2D) -> void:
 		var enemy_node := hurtbox_hit.get_parent() as Node2D
 		var base_dmg: int = int(_heavy_hitbox.damage) if _is_heavy_thrusting else int(_sword_hitbox.damage)
 		_apply_posture_and_execution(enemy_node, base_dmg, _active_posture_dmg)
+		_apply_crit_and_legendary_on_hit(enemy_node, base_dmg)
 
 
 func modify_incoming_damage(amount: int) -> int:
@@ -2066,13 +2083,108 @@ func modify_incoming_damage(amount: int) -> int:
 	return maxi(1, int(roundf(float(amount) * hardcore_mult * (1.0 - reduction) * status_mult * ward_mult)))
 
 
-func _on_hurt(amount: int, knockback: Vector2, _source: Node2D) -> void:
+func _apply_crit_and_legendary_on_hit(enemy_node: Node2D, base_dmg: int) -> void:
+	if enemy_node == null or not is_instance_valid(enemy_node):
+		return
+	var hc: Node = enemy_node.get_node_or_null("HealthComponent")
+	if hc == null or not hc.has_method("take_damage"):
+		return
+	var is_crit: bool = randf() < clampf(weapon_crit_chance, 0.0, 0.90)
+	if is_crit:
+		var crit_mult: float = 0.75 if _equipped_legendary_trait == "soul_crit" else 0.50
+		var crit_extra: int = maxi(4, int(roundf(float(base_dmg) * crit_mult)))
+		hc.take_damage(crit_extra)
+		CombatVfx.spawn_popup(get_parent(), enemy_node.global_position + Vector2(0.0, -14.0), "CRIT +%d!" % crit_extra, Color(1.0, 0.88, 0.25, 1.0))
+		CombatVfx.spawn_ring(get_parent(), enemy_node.global_position, Color(1.0, 0.86, 0.28, 1.0), 5.0, 22.0, 0.16)
+		if _equipped_legendary_trait == "soul_crit" and _health != null and _health.has_method("heal"):
+			_health.heal(4)
+	if _equipped_legendary_trait != "":
+		_trigger_legendary_weapon_trait(enemy_node, base_dmg)
+
+
+func _trigger_legendary_weapon_trait(enemy_node: Node2D, base_dmg: int) -> void:
+	if enemy_node == null or not is_instance_valid(enemy_node):
+		return
+	var hc: Node = enemy_node.get_node_or_null("HealthComponent")
+	var se: Node = enemy_node.get_node_or_null("StatusEffectComponent")
+	match _equipped_legendary_trait:
+		"lifesteal":
+			if _health != null and _health.has_method("heal"):
+				var heal_amt: int = maxi(3, int(roundf(float(base_dmg) * 0.22)))
+				_health.heal(heal_amt)
+				CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0.0, -14.0), "+%d HP" % heal_amt, Color(0.95, 0.35, 0.45, 1.0))
+		"ignite":
+			var burn_dmg: int = maxi(6, int(roundf(float(base_dmg) * 0.25)))
+			if hc != null and hc.has_method("take_damage"):
+				hc.take_damage(burn_dmg)
+			if se != null and se.has_method("apply_effect"):
+				se.apply_effect("scorched", 4.0)
+			CombatVfx.spawn_sparks(get_parent(), enemy_node.global_position, Vector2.UP, Color(1.0, 0.48, 0.14, 1.0), 8, 1.8, 28.0, 66.0)
+			CombatVfx.spawn_popup(get_parent(), enemy_node.global_position + Vector2(0.0, -20.0), "IGNITE!", Color(1.0, 0.52, 0.16, 1.0))
+		"frostbite":
+			var frost_dmg: int = maxi(5, int(roundf(float(base_dmg) * 0.20)))
+			if hc != null and hc.has_method("take_damage"):
+				hc.take_damage(frost_dmg)
+			if se != null and se.has_method("apply_effect"):
+				se.apply_effect("rooted", 1.8)
+			elif enemy_node.has_method("apply_stun"):
+				enemy_node.apply_stun(0.75, self)
+			CombatVfx.spawn_ring(get_parent(), enemy_node.global_position, Color(0.55, 0.88, 1.0, 1.0), 6.0, 24.0, 0.18)
+			CombatVfx.spawn_popup(get_parent(), enemy_node.global_position + Vector2(0.0, -20.0), "FROSTBITE!", Color(0.60, 0.92, 1.0, 1.0))
+		"chain_lightning":
+			var hits: int = 0
+			var arc_dmg: int = maxi(8, int(roundf(float(base_dmg) * 0.50)))
+			for other in get_tree().get_nodes_in_group("enemies"):
+				if other == enemy_node or not (other is Node2D) or not is_instance_valid(other):
+					continue
+				var o2 := other as Node2D
+				if o2.global_position.distance_to(enemy_node.global_position) <= 110.0:
+					var ohc: Node = o2.get_node_or_null("HealthComponent")
+					if ohc != null and ohc.has_method("take_damage"):
+						ohc.take_damage(arc_dmg)
+						CombatVfx.spawn_ring(get_parent(), o2.global_position, Color(0.45, 0.92, 1.0, 1.0), 4.0, 20.0, 0.15)
+						CombatVfx.spawn_popup(get_parent(), o2.global_position + Vector2(0.0, -14.0), "CHAIN -%d" % arc_dmg, Color(0.55, 0.95, 1.0, 1.0))
+						hits += 1
+						if hits >= 2:
+							break
+		"executioner":
+			if hc != null and "current_hp" in hc and "max_hp" in hc and int(hc.max_hp) > 0:
+				var ratio: float = float(hc.current_hp) / float(hc.max_hp)
+				if ratio <= 0.35 and hc.has_method("take_damage"):
+					var exec_dmg: int = maxi(10, int(roundf(float(base_dmg) * 0.45)))
+					hc.take_damage(exec_dmg)
+					CombatVfx.spawn_ring(get_parent(), enemy_node.global_position, Color(1.0, 0.22, 0.26, 1.0), 6.0, 28.0, 0.18)
+					CombatVfx.spawn_popup(get_parent(), enemy_node.global_position + Vector2(0.0, -22.0), "EXECUTE +%d!" % exec_dmg, Color(1.0, 0.28, 0.28, 1.0))
+		"venom":
+			if hc != null and hc.has_method("take_damage"):
+				hc.take_damage(6)
+			if se != null and se.has_method("apply_effect"):
+				se.apply_effect("miasma_poison", 5.0)
+				se.apply_effect("vulnerable", 3.0)
+			CombatVfx.spawn_sparks(get_parent(), enemy_node.global_position, Vector2.UP, Color(0.68, 0.30, 0.96, 1.0), 7, 1.5, 22.0, 56.0)
+			CombatVfx.spawn_popup(get_parent(), enemy_node.global_position + Vector2(0.0, -20.0), "VENOM!", Color(0.74, 0.38, 1.0, 1.0))
+		"mana_surge":
+			current_mana = minf(max_mana, current_mana + 14.0)
+			mana_changed.emit(current_mana, max_mana)
+			var surge_dmg: int = maxi(5, int(roundf(float(base_dmg) * 0.18)))
+			if hc != null and hc.has_method("take_damage"):
+				hc.take_damage(surge_dmg)
+			CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0.0, -16.0), "+14 MP", Color(0.45, 0.78, 1.0, 1.0))
+
+
+func _on_hurt(amount: int, knockback: Vector2, source: Node2D) -> void:
 	SfxPlayer.play(self, "hit", 0.08)
 	_knockback_velocity = knockback
 	_hit_flash_timer = 0.12
 	add_screen_shake(3.5)
 	CombatVfx.spawn_sparks(get_parent(), global_position, -knockback.normalized(), Color(1.0, 0.35, 0.3, 1.0), 7, 1.6, 25.0, 55.0)
 	CombatVfx.spawn_popup(get_parent(), global_position, "-%d" % amount, Color(1.0, 0.32, 0.32, 1.0))
+	if _equipped_legendary_trait == "aegis_thorns" and source != null and is_instance_valid(source):
+		var shc: Node = source.get_node_or_null("HealthComponent")
+		if shc != null and shc.has_method("take_damage"):
+			shc.take_damage(12)
+			CombatVfx.spawn_ring(get_parent(), source.global_position, Color(1.0, 0.86, 0.35, 1.0), 5.0, 24.0, 0.16)
+			CombatVfx.spawn_popup(get_parent(), source.global_position + Vector2(0.0, -14.0), "THORNS -12!", Color(1.0, 0.88, 0.40, 1.0))
 
 
 func _on_health_changed(current_hp: int, max_hp: int) -> void:
@@ -2113,7 +2225,7 @@ func _on_died() -> void:
 		inv.active_death_pile = null
 
 	if world != null and (drop_xp > 0 or drop_coins > 0):
-		var pile := Node2D.new()
+		var pile = Node2D.new()
 		pile.set_script(DeathPileScript)
 		pile.dropped_xp = drop_xp
 		pile.dropped_coins = drop_coins
@@ -2554,24 +2666,20 @@ func _update_visuals() -> void:
 
 		if not _is_rolling:
 			_visual.rotation = 0.0
+			var lunge_off := (facing_direction * 2.4) if (_is_attacking or _is_dash_stabbing) else Vector2.ZERO
 			if velocity.length() > 15.0:
-				_visual.position.y = -11.0 - absf(sin(_anim_time)) * 1.4
+				_visual.position = Vector2(lunge_off.x, -15.0 - absf(sin(_anim_time)) * 1.3 + lunge_off.y * 0.4)
 				_visual.scale = _squash_scale
 			else:
-				_visual.position.y = -11.0
-				var breath := sin(_anim_time) * 0.03
-				_visual.scale = Vector2((1.0 - breath * 0.5) * _squash_scale.x, (1.0 + breath) * _squash_scale.y)
+				_visual.position = Vector2(lunge_off.x, -15.0 + lunge_off.y * 0.4)
+				var breath := sin(_anim_time) * 0.022
+				_visual.scale = Vector2((1.0 - breath * 0.4) * _squash_scale.x, (1.0 + breath) * _squash_scale.y)
 
+		# Legacy 28x28 blocky armor overlays stay hidden so our 36x36 32-bit hero sprite stays crisp
 		if _armor_body_sprite != null:
-			_armor_body_sprite.visible = (_armor_body_sprite.texture != null)
-			if _armor_body_sprite.visible:
-				_armor_body_sprite.frame_coords = _visual.frame_coords
-				_armor_body_sprite.flip_h = _visual.flip_h
+			_armor_body_sprite.visible = false
 		if _headgear_sprite != null:
-			_headgear_sprite.visible = (_headgear_sprite.texture != null) and (not GameSettings.hide_headgear)
-			if _headgear_sprite.visible:
-				_headgear_sprite.frame_coords = _visual.frame_coords
-				_headgear_sprite.flip_h = _visual.flip_h
+			_headgear_sprite.visible = false
 
 		# Draw weapon & shield behind the hero when facing forward (up/away from camera),
 		# and in front of the hero when facing towards the camera (down) or sideways.
@@ -2586,10 +2694,26 @@ func _update_visuals() -> void:
 				move_child(_attack_pivot, last_idx)
 				move_child(_shield_pivot, last_idx)
 
+	# Anchor attack & shield pivots to the Hero's chest/shoulders (not their boots!)
+	var torso_y: float = (_visual.position.y + 2.0) if _visual != null else -13.0
+	_attack_pivot.position = Vector2(0.0, torso_y)
+	_shield_pivot.position = Vector2(0.0, torso_y)
+
+	# Weapons stay cleanly sheathed/hidden during idle & walking; appear seamlessly on attack/charge/skill
+	var show_wpn: bool = _weapon_vis_alpha > 0.02
+	var dual_active: bool = (weapon_style in ["dual_swords", "daggers", "unarmed"])
+	_sword_visual.visible = show_wpn
+	if _offhand_sword_visual != null:
+		_offhand_sword_visual.visible = show_wpn and dual_active
+	if _main_hand_arm != null:
+		_main_hand_arm.visible = show_wpn and (weapon_style != "unarmed")
+	if _off_hand_arm != null:
+		_off_hand_arm.visible = show_wpn and (weapon_style in ["dual_swords", "daggers"])
+
 	if _is_charging_heavy:
 		_attack_pivot.rotation = facing_direction.angle()
-		var jitter := randf_range(-0.8, 0.8) if _heavy_full_notified else 0.0
-		var ch_mod := Color(1.6, 1.4, 0.7, 1.0) if _heavy_full_notified else Color(1.25, 1.15, 0.85, 1.0)
+		var jitter := randf_range(-0.6, 0.6) if _heavy_full_notified else 0.0
+		var ch_mod := Color(1.25, 1.16, 0.86, _weapon_vis_alpha) if _heavy_full_notified else Color(1.08, 1.04, 0.94, _weapon_vis_alpha)
 		if _is_dual_wield():
 			_sword_visual.position = Vector2(2.0 + jitter, 4.5 + jitter)
 			_sword_visual.rotation = 0.48
@@ -2599,55 +2723,64 @@ func _update_visuals() -> void:
 			_offhand_sword_visual.flip_v = not (facing_direction.x < 0.0)
 			_offhand_sword_visual.self_modulate = ch_mod
 		else:
-			_sword_visual.position = Vector2(1.0 + jitter, jitter)
+			_sword_visual.position = Vector2(2.0 + jitter, jitter)
 			_sword_visual.rotation = 0.0
 		_sword_visual.scale = _weapon_scale
 		_sword_visual.flip_v = (facing_direction.x < 0.0)
 		_sword_visual.self_modulate = ch_mod
 	elif not _is_attacking and not _is_dash_stabbing:
 		_attack_pivot.rotation = facing_direction.angle()
+		var wt_a := Color(_weapon_tint.r, _weapon_tint.g, _weapon_tint.b, _weapon_vis_alpha)
 		if weapon_style == "unarmed" and _offhand_sword_visual != null:
-			var bob_f: float = sin(_anim_time * 1.4) * 0.8
-			_sword_visual.position = Vector2(7.5 + bob_f, 4.5)
+			_sword_visual.position = Vector2(7.0, 4.0)
 			_sword_visual.rotation = -0.10
-			_offhand_sword_visual.position = Vector2(6.5 - bob_f, -4.5)
+			_offhand_sword_visual.position = Vector2(6.0, -4.0)
 			_offhand_sword_visual.rotation = 0.10
 			_offhand_sword_visual.scale = _weapon_scale
 			_offhand_sword_visual.flip_v = not (facing_direction.x < 0.0)
-			_offhand_sword_visual.self_modulate = Color.WHITE
+			_offhand_sword_visual.self_modulate = Color(1.0, 1.0, 1.0, _weapon_vis_alpha)
 		elif _is_dual_wield():
-			_sword_visual.position = Vector2(9.0, 5.0)
+			_sword_visual.position = Vector2(8.0, 4.5)
 			_sword_visual.rotation = 0.22
-			_offhand_sword_visual.position = Vector2(9.0, -5.0)
+			_offhand_sword_visual.position = Vector2(8.0, -4.5)
 			_offhand_sword_visual.rotation = -0.22
 			_offhand_sword_visual.scale = _weapon_scale
 			_offhand_sword_visual.flip_v = not (facing_direction.x < 0.0)
-			_offhand_sword_visual.self_modulate = _weapon_tint
+			_offhand_sword_visual.self_modulate = wt_a
 		else:
-			_sword_visual.position = Vector2(9, 4)
+			_sword_visual.position = Vector2(8.0, 3.0)
 			_sword_visual.rotation = 0.0
 		_sword_visual.scale = _weapon_scale
 		_sword_visual.flip_v = (facing_direction.x < 0.0)
-		_sword_visual.self_modulate = _weapon_tint
+		_sword_visual.self_modulate = wt_a
 	else:
+		var wt_act := Color(_weapon_tint.r, _weapon_tint.g, _weapon_tint.b, _weapon_vis_alpha)
 		_sword_visual.flip_v = (facing_direction.x < 0.0)
+		_sword_visual.self_modulate = wt_act
 		if _is_dual_wield():
 			_offhand_sword_visual.flip_v = not (facing_direction.x < 0.0)
+			_offhand_sword_visual.self_modulate = wt_act
 
-	if _is_guarding:
-		_shield_pivot.rotation = guard_direction.angle()
-		_shield_visual.position = Vector2(9.0 - _shield_recoil, 0.0)
-		_shield_aura.visible = true
+	# Shield stays hidden until actively guarding/parrying, and ALWAYS stays UPRIGHT (never sideways!)
+	var show_shd: bool = _shield_vis_alpha > 0.02
+	_shield_pivot.rotation = 0.0
+	_shield_visual.visible = show_shd
+	if _shield_hand_arm != null:
+		_shield_hand_arm.visible = show_shd
+	if show_shd:
+		var shd_off: Vector2 = guard_direction * (9.5 - _shield_recoil)
+		_shield_visual.position = shd_off
+		_shield_visual.rotation = 0.0
+		_shield_visual.flip_h = (guard_direction.x < 0.0)
+		_shield_aura.visible = _is_guarding
+		_shield_aura.position = shd_off - (_shield_aura.size * 0.5)
 		if _parry_window_timer > 0.0:
-			_shield_aura.color = Color(1.0, 0.92, 0.45, 0.72)
-			_shield_visual.self_modulate = Color(1.4, 1.35, 1.0, 1.0)
+			_shield_aura.color = Color(0.95, 0.84, 0.52, 0.52 * _shield_vis_alpha)
+			_shield_visual.self_modulate = Color(1.22, 1.15, 0.96, _shield_vis_alpha)
 		else:
-			_shield_aura.color = Color(0.45, 0.75, 1.0, 0.42)
-			_shield_visual.self_modulate = Color(1.0, 1.1, 1.25, 1.0)
+			_shield_aura.color = Color(0.58, 0.68, 0.78, 0.28 * _shield_vis_alpha)
+			_shield_visual.self_modulate = Color(1.0, 1.0, 1.0, _shield_vis_alpha)
 	else:
-		_shield_pivot.rotation = facing_direction.angle()
-		_shield_visual.position = Vector2(5.0 - _shield_recoil, -5.0)
-		_shield_visual.self_modulate = COLOR_NORMAL
 		_shield_aura.visible = false
 
 	if _facing_indicator != null:
@@ -2693,7 +2826,10 @@ func apply_equipment_from_inventory(inv: Node) -> void:
 		weapon_ammo_type = String(wcfg.get("ammo_type", ""))
 		attack_power = int(wcfg.get("damage", 24))
 		weapon_reach = float(wcfg.get("reach", 26.0))
-		_weapon_tint = Color.WHITE
+		weapon_crit_chance = float(wcfg.get("crit_chance", 0.05))
+		_equipped_legendary_trait = String(wcfg.get("legendary_trait", ""))
+		var raw_tint = wcfg.get("tint", Color.WHITE)
+		_weapon_tint = raw_tint if raw_tint is Color else Color.WHITE
 		_weapon_scale = Vector2(1.0, 1.0) if weapon_two_handed else Vector2(0.92, 0.92)
 		if _reach_cursor != null:
 			_reach_cursor.reach_radius = minf(weapon_reach, 52.0)
@@ -2747,14 +2883,13 @@ func apply_equipment_from_inventory(inv: Node) -> void:
 	if _shield_visual != null:
 		var off_slot: Dictionary = inv.hero_equip.get("offhand", {})
 		var off_id := String(off_slot.get("id", ""))
-		if off_id != "" and not weapon_two_handed:
+		_has_offhand_shield = (off_id != "" and not weapon_two_handed)
+		if _has_offhand_shield:
 			var off_path := ItemData.get_held_texture(off_id)
 			var off_tex: Texture2D = TextureLoader.load_tex(off_path) if off_path != "" else null
 			if off_tex != null:
 				_shield_visual.texture = off_tex
-			_shield_visual.visible = true
-		else:
-			_shield_visual.visible = false
+		_shield_visual.visible = false
 
 	# Visible equipped armor overlays (defaults to unarmored white tunic & pants when empty)
 	if _armor_body_sprite != null:
@@ -2777,6 +2912,12 @@ func apply_equipment_from_inventory(inv: Node) -> void:
 		_headgear_sprite.texture = TextureLoader.load_tex(head_path) if head_path != "" else null
 
 	var arm: Dictionary = inv.get_armor_totals(true)
+	attack_power += int(arm.get("weapon_dmg_bonus", 0))
+	weapon_speed_mult = clampf(weapon_speed_mult + float(arm.get("weapon_spd_bonus", 0.0)), 0.55, 2.40)
+	weapon_crit_chance = clampf(weapon_crit_chance + float(arm.get("weapon_crit_bonus", 0.0)), 0.0, 0.90)
+	_weapon_buff_descs.clear()
+	for bd in arm.get("weapon_buff_descs", []):
+		_weapon_buff_descs.append(String(bd))
 	_armor_damage_reduction = clampf(float(arm.get("armor", 0)) * 0.012, 0.0, 0.55)
 	var active_set: String = String(arm.get("active_set", ""))
 	var sb: Dictionary = ItemData.get_set_bonus(active_set) if active_set != "" else {}

@@ -33,7 +33,7 @@ static func attach_or_get(actor: Node2D) -> Node:
 	var existing := actor.get_node_or_null("StatusEffectComponent")
 	if existing != null:
 		return existing
-	var comp := Node2D.new()
+	var comp = Node2D.new()
 	comp.name = "StatusEffectComponent"
 	comp.set_script(load("res://scripts/components/status_effect_component.gd"))
 	comp.position = Vector2(0.0, -24.0)

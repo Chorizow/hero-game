@@ -35,7 +35,7 @@ func _ready() -> void:
 	_health.max_hp = 99999
 	add_child(_health)
 
-	var hb := Area2D.new()
+	var hb = Area2D.new()
 	hb.name = "HurtboxComponent"
 	hb.collision_layer = 4
 	hb.collision_mask = 0
@@ -49,7 +49,7 @@ func _ready() -> void:
 	add_child(hb)
 	hb.hurt.connect(_on_hurt)
 
-	var posture := Node2D.new()
+	var posture = Node2D.new()
 	posture.name = "PostureComponent"
 	posture.set_script(PostureScript)
 	posture.max_posture = 90.0

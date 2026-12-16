@@ -87,17 +87,7 @@ var _obj_status_lbl: Label = null
 var _trans_layer: CanvasLayer = null
 var _trans_bars: Array[ColorRect] = []
 var _is_transitioning: bool = false
-const RARE_DROP_POOL_T1: Array[String] = [
-	"claymore_greatsword", "twin_fang_blades", "shadow_daggers", "astral_staff", "yew_longbow",
-	"ironclad_helm", "ironclad_cuirass", "shadowstep_hood", "emberweave_crown",
-]
-const RARE_DROP_POOL_T2: Array[String] = [
-	"runed_longsword", "runed_greatsword", "runed_dual_swords", "runed_daggers", "runed_staff", "runed_longbow",
-	"ironclad_greaves", "shadowstep_jerkin", "emberweave_mantle",
-]
-const RARE_DROP_POOL_T3: Array[String] = [
-	"mythic_longsword", "mythic_greatsword", "mythic_dual_swords", "mythic_daggers", "mythic_staff", "mythic_longbow",
-]
+# Drop pools are dynamically generated via ItemData.get_drop_pool_for_tier(1..3)
 
 
 func _ready() -> void:
@@ -396,16 +386,17 @@ func _pick_unlocked_drop(pool: Array[String], rng_opt: RandomNumberGenerator = n
 	var prog: Node = world.get_node_or_null("ProgressionManager") if world != null else null
 	var eligible: Array[String] = []
 	for item_id in pool:
-		var is_wpn: bool = (item_id in ItemData.TIER_1_WEAPONS) or (item_id in ItemData.TIER_2_WEAPONS) or (item_id in ItemData.TIER_3_WEAPONS)
+		var cfg: Dictionary = ItemData.get_item(item_id)
+		var is_wpn: bool = String(cfg.get("type", "")) == "weapon"
 		if not is_wpn:
 			eligible.append(item_id)
-		elif prog == null or (not prog.has_method("is_blueprint_unlocked")) or prog.is_blueprint_unlocked(item_id):
+		elif ItemData.is_pre_unlocked(item_id) or prog == null or (not prog.has_method("is_blueprint_unlocked")) or prog.is_blueprint_unlocked(item_id):
 			eligible.append(item_id)
 	if eligible.is_empty():
-		if prog != null and "unlocked_blueprints" in prog and (prog.unlocked_blueprints as Array).size() > 0:
-			var ub: Array = prog.unlocked_blueprints
-			var idx_u: int = rng_opt.randi() % ub.size() if rng_opt != null else randi() % ub.size()
-			return String(ub[idx_u])
+		var pre_list: Array[String] = ItemData.get_pre_unlocked_weapons()
+		if not pre_list.is_empty():
+			var idx_p: int = rng_opt.randi() % pre_list.size() if rng_opt != null else randi() % pre_list.size()
+			return pre_list[idx_p]
 		return "iron_longsword"
 	var idx_e: int = rng_opt.randi() % eligible.size() if rng_opt != null else randi() % eligible.size()
 	return eligible[idx_e]
@@ -569,6 +560,15 @@ func _teleport_party_cleanly(hero: Node2D, dest: Vector2) -> void:
 
 func _load_room(idx: int, hero: Node2D) -> void:
 	if idx < 0 or idx >= _room_plan.size():
+		var summary: Dictionary = build_run_summary(true)
+		var world_v: Node = get_parent()
+		if world_v != null:
+			var gom_v: Node = world_v.get_node_or_null("GameOverMenu")
+			if gom_v != null and gom_v.has_method("open_summary"):
+				gom_v.call("open_summary", summary, func() -> void:
+					return_to_haven(hero, "ACT 1 EXPEDITION COMPLETE — RETURNED TO HAVEN", true)
+				)
+				return
 		return_to_haven(hero, "ACT 1 EXPEDITION COMPLETE — RETURNED TO HAVEN", true)
 		return
 
@@ -589,7 +589,7 @@ func _load_room(idx: int, hero: Node2D) -> void:
 	visited_rooms[grid_p] = {"kind": _room_kind, "cleared": false, "shape": shape_key}
 
 	# 1) Floor & walls at z_index = -10 (never covers actors)
-	var room := Node2D.new()
+	var room = Node2D.new()
 	room.name = "ActiveDungeonRoom"
 	room.set_script(DungeonRoomScript)
 	room.global_position = RUN_ORIGIN
@@ -706,7 +706,7 @@ func _spawn_room_fixtures(room: Node2D, kind: String, rng: RandomNumberGenerator
 			var tpt: Vector2 = room.get_random_prop_point(rng, 44.0)
 			if tpt == Vector2.INF:
 				continue
-			var trap := Area2D.new()
+			var trap = Area2D.new()
 			trap.set_script(FloorTrapScript)
 			trap.phase_offset = float(t_i) * 1.15
 			trap.global_position = tpt
@@ -733,7 +733,7 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 		"treasure":
 			for i in range(3):
 				_spawn_run_scene_enemy(MarauderScene if i < 2 else ArcherScene, room.get_random_combat_point(rng), "raider", 18, 9)
-			var treas_pool: Array[String] = RARE_DROP_POOL_T2 if current_room_idx >= 6 else RARE_DROP_POOL_T1
+			var treas_pool: Array[String] = ItemData.get_drop_pool_for_tier(2 if current_room_idx >= 6 else 1)
 			_spawn_run_chest(room.global_position + Vector2(0.0, -32.0), 38, 2, 1, _pick_unlocked_drop(treas_pool, rng))
 		"hybrid":
 			for i in range(3):
@@ -746,7 +746,7 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			var nname: String = "Borrak" if role == "blacksmith" else "Maren"
 			var ntitle: String = "BLACKSMITH" if role == "blacksmith" else "MERCHANT"
 			var ntex: String = "res://assets/textures/npc_blacksmith.png" if role == "blacksmith" else "res://assets/textures/npc_merchant.png"
-			var npc := Node2D.new()
+			var npc = Node2D.new()
 			npc.set_script(HubNpcScript)
 			npc.npc_name = nname
 			npc.npc_role = role
@@ -758,12 +758,12 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			_spawn_run_special("miniboss", room.global_position + Vector2(0.0, -45.0), "miniboss", 85, 52)
 			_spawn_run_scene_enemy(ArcherScene, room.global_position + Vector2(-96.0, -76.0), "raider", 18, 9)
 			_spawn_run_scene_enemy(ArcherScene, room.global_position + Vector2(96.0, -76.0), "raider", 18, 9)
-			_spawn_run_chest(room.global_position + Vector2(0.0, -135.0), 50, 2, 1, _pick_unlocked_drop(RARE_DROP_POOL_T2, rng))
+			_spawn_run_chest(room.global_position + Vector2(0.0, -135.0), 50, 2, 1, _pick_unlocked_drop(ItemData.get_drop_pool_for_tier(2), rng))
 		"defense":
 			var ward_names: Array[String] = ["PILGRIM ELDEN", "SCHOLAR MIRA", "SCOUT BREN"]
 			var ward_texs: Array[String] = ["res://assets/textures/npc_merchant.png", "res://assets/textures/npc_firekeeper.png", "res://assets/textures/npc_guildmaster.png"]
 			var widx: int = rng.randi() % ward_names.size()
-			var ward := CharacterBody2D.new()
+			var ward = CharacterBody2D.new()
 			ward.name = "DefenseWardNpc"
 			ward.set_script(DefenseWardNpcScript)
 			ward.ward_name = ward_names[widx]
@@ -789,7 +789,7 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			_survival_hud_sec = 28
 			_spawn_survival_reinforcements()
 		"shrine":
-			var shrine := Node2D.new()
+			var shrine = Node2D.new()
 			shrine.name = "BloodShrine"
 			shrine.set_script(BloodShrineScript)
 			shrine.global_position = room.global_position + Vector2(0.0, -18.0)
@@ -802,7 +802,7 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			if "bonfire_name" in cf:
 				cf.bonfire_name = "Wilds Sanctuary Waystone"
 			_actor_layer.add_child(cf)
-			var lyraen := Node2D.new()
+			var lyraen = Node2D.new()
 			lyraen.set_script(HubNpcScript)
 			lyraen.npc_name = "Lyraen"
 			lyraen.npc_role = "firekeeper"
@@ -812,7 +812,7 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			_actor_layer.add_child(lyraen)
 			_spawn_run_chest(room.global_position + Vector2(68.0, -28.0), 28, 1, 1, "")
 		"boss":
-			var giant := CharacterBody2D.new()
+			var giant = CharacterBody2D.new()
 			giant.name = "MossboundGiant"
 			giant.set_script(GiantBossScript)
 			giant.global_position = room.global_position + Vector2(0.0, -75.0)
@@ -828,7 +828,7 @@ func _spawn_run_scene_enemy(sc: PackedScene, pos: Vector2, tag: String, xp_v: in
 
 
 func _spawn_run_special(arch: String, pos: Vector2, tag: String, xp_v: int, gold_v: int) -> void:
-	var e := CharacterBody2D.new()
+	var e = CharacterBody2D.new()
 	e.set_script(EnemySpecialScript)
 	e.archetype = arch
 	e.global_position = pos
@@ -884,38 +884,38 @@ func _on_run_enemy_died(enemy: Node2D, tag: String, xp_v: int, gold_v: int, is_b
 			if quests.has_method("record_weapon_kill"):
 				quests.record_weapon_kill(cur_style)
 		if _actor_layer != null and is_instance_valid(_actor_layer) and not is_bram:
-			var dx := Node2D.new()
+			var dx = Node2D.new()
 			dx.set_script(WorldDropScript)
 			dx.drop_kind = "xp"
 			dx.amount = xp_v
 			dx.global_position = enemy.global_position if is_instance_valid(enemy) else RUN_ORIGIN
 			_actor_layer.add_child(dx)
-			var dc := Node2D.new()
+			var dc = Node2D.new()
 			dc.set_script(WorldDropScript)
 			dc.drop_kind = "coin"
 			dc.amount = gold_v
 			dc.global_position = (enemy.global_position if is_instance_valid(enemy) else RUN_ORIGIN) + Vector2(6.0, 0.0)
 			_actor_layer.add_child(dc)
-			var gear_chance: float = 0.50 if tag == "miniboss" else 0.07
+			var gear_chance: float = 0.55 if tag == "miniboss" else 0.11
 			if randf() <= gear_chance:
-				var dg := Node2D.new()
+				var dg = Node2D.new()
 				dg.set_script(WorldDropScript)
 				dg.drop_kind = "item"
-				var pool: Array[String] = RARE_DROP_POOL_T1
+				var pool: Array[String] = ItemData.get_drop_pool_for_tier(1)
 				if current_room_idx >= 10:
-					pool = RARE_DROP_POOL_T3 if (randf() < 0.45) else RARE_DROP_POOL_T2
+					pool = ItemData.get_drop_pool_for_tier(3 if (randf() < 0.48) else 2)
 				elif current_room_idx >= 5 or tag == "miniboss":
-					pool = RARE_DROP_POOL_T2
+					pool = ItemData.get_drop_pool_for_tier(2)
 				dg.item_id = _pick_unlocked_drop(pool)
 				dg.qty = 1
 				dg.global_position = (enemy.global_position if is_instance_valid(enemy) else RUN_ORIGIN) + Vector2(-8.0, 6.0)
 				_actor_layer.add_child(dg)
 		elif _actor_layer != null and is_instance_valid(_actor_layer) and is_bram:
 			# Bram guarantees an unlocked Mythic (or highest unlocked) weapon drop on defeat!
-			var mythic_drop := Node2D.new()
+			var mythic_drop = Node2D.new()
 			mythic_drop.set_script(WorldDropScript)
 			mythic_drop.drop_kind = "item"
-			mythic_drop.item_id = _pick_unlocked_drop(RARE_DROP_POOL_T3)
+			mythic_drop.item_id = _pick_unlocked_drop(ItemData.get_drop_pool_for_tier(3))
 			mythic_drop.qty = 1
 			mythic_drop.global_position = (enemy.global_position if is_instance_valid(enemy) else RUN_ORIGIN) + Vector2(0.0, 12.0)
 			_actor_layer.add_child(mythic_drop)
@@ -1017,7 +1017,7 @@ func _complete_survival_room() -> void:
 				CombatVfx.spawn_ring(_actor_layer, e.global_position, Color(0.76, 0.56, 1.0, 0.92), 6.0, 26.0, 0.24)
 			e.queue_free()
 	if _active_room_node != null and is_instance_valid(_active_room_node):
-		var pool: Array[String] = RARE_DROP_POOL_T2 if current_room_idx >= 5 else RARE_DROP_POOL_T1
+		var pool: Array[String] = ItemData.get_drop_pool_for_tier(2 if current_room_idx >= 5 else 1)
 		_spawn_run_chest(_active_room_node.global_position + Vector2(0.0, -24.0), 48, 2, 2, _pick_unlocked_drop(pool))
 	_finalize_room_clear("SURVIVAL COMPLETE — REWARD CHEST SPAWNED!")
 
@@ -1068,13 +1068,13 @@ func _check_room_clear() -> void:
 			if _defense_npc != null and is_instance_valid(_defense_npc) and _defense_npc.has_method("set_victory_safe"):
 				_defense_npc.set_victory_safe()
 			if _defense_ward_alive and _active_room_node != null and is_instance_valid(_active_room_node):
-				var dpool: Array[String] = RARE_DROP_POOL_T3 if current_room_idx >= 9 else RARE_DROP_POOL_T2
+				var dpool: Array[String] = ItemData.get_drop_pool_for_tier(3 if current_room_idx >= 9 else 2)
 				_spawn_run_chest(_active_room_node.global_position + Vector2(0.0, -44.0), 58, 2, 2, _pick_unlocked_drop(dpool))
 				toast_msg = "WARD SAVED! BONUS TREASURE CHEST SPAWNED!"
 			else:
 				toast_msg = "SIEGE ENDED — PRESS [E] AT AN EXIT"
 		elif _room_kind == "ambush" and _active_room_node != null and is_instance_valid(_active_room_node):
-			var apool: Array[String] = RARE_DROP_POOL_T2 if current_room_idx >= 5 else RARE_DROP_POOL_T1
+			var apool: Array[String] = ItemData.get_drop_pool_for_tier(2 if current_room_idx >= 5 else 1)
 			_spawn_run_chest(_active_room_node.global_position + Vector2(0.0, -28.0), 46, 2, 1, _pick_unlocked_drop(apool))
 			toast_msg = "CRUCIBLE CLEARED — REWARD CHEST SPAWNED!"
 		elif _room_kind == "shrine" and _shrine_trial_active:
@@ -1083,7 +1083,7 @@ func _check_room_clear() -> void:
 			if _shrine_node != null and is_instance_valid(_shrine_node) and _shrine_node.has_method("mark_completed"):
 				_shrine_node.mark_completed()
 			if _active_room_node != null and is_instance_valid(_active_room_node):
-				var spool: Array[String] = RARE_DROP_POOL_T3 if current_room_idx >= 8 else RARE_DROP_POOL_T2
+				var spool: Array[String] = ItemData.get_drop_pool_for_tier(3 if current_room_idx >= 8 else 2)
 				_spawn_run_chest(_active_room_node.global_position + Vector2(0.0, -52.0), 65, 3, 2, _pick_unlocked_drop(spool))
 			var world_s := get_parent()
 			if world_s != null:
@@ -1154,10 +1154,11 @@ func return_to_haven(hero: Node2D, banner_text: String, victory: bool) -> void:
 	if w_end != null:
 		var inv_f := w_end.get_node_or_null("InventoryManager")
 		var prog_f := w_end.get_node_or_null("ProgressionManager")
-		if not victory and inv_f != null and inv_f.has_method("reset_gear_to_bare_handed"):
+		# Strict roguelite rule: ALL gear is wiped on return to Haven (Victory or Defeat)
+		if inv_f != null and inv_f.has_method("reset_gear_to_bare_handed"):
 			inv_f.reset_gear_to_bare_handed(hero)
 		# Run-bound Gold rule: unspent Gold above Gold Vault retention cap is lost between runs!
-		var keep_cap: int = int(prog_f.get_gold_retention_cap()) if (prog_f != null and prog_f.has_method("get_gold_retention_cap")) else 0
+		var keep_cap: int = int(prog_f.get_gold_retention_cap()) if (prog_f != null and prog_f.has_method("get_gold_retention_cap")) else 50
 		if inv_f != null and inv_f.has_method("get_total_coins") and inv_f.has_method("set_total_coins"):
 			var cur_coins: int = int(inv_f.get_total_coins())
 			var kept_coins: int = mini(cur_coins, keep_cap)

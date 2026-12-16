@@ -30,6 +30,7 @@ var _equip_list: VBoxContainer = null
 var _stats_grid: GridContainer = null
 var _ally_lbl: Label = null
 var _skills_lbl: Label = null
+var _gear_inspect_lbl: Label = null
 
 # Tab 1: Passive Skill Tree (5-Tier 27-Node Scrollable Constellation)
 var _tree_header_lbl: Label = null
@@ -295,6 +296,18 @@ func _build_gear_page(parent: Control) -> Control:
 	_skills_lbl.add_theme_color_override("font_color", Color(0.70, 0.92, 1.0, 1.0))
 	left_v.add_child(_skills_lbl)
 
+	var insp_frame := PanelContainer.new()
+	insp_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	insp_frame.add_theme_stylebox_override("panel", UiTheme.get_slot_box_style())
+	left_v.add_child(insp_frame)
+
+	_gear_inspect_lbl = Label.new()
+	_gear_inspect_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_gear_inspect_lbl.add_theme_font_size_override("font_size", 4)
+	_gear_inspect_lbl.add_theme_color_override("font_color", Color(0.95, 0.91, 0.80, 1.0))
+	_gear_inspect_lbl.text = "HOVER ANY EQUIPPED SLOT FOR FULL STATS"
+	insp_frame.add_child(_gear_inspect_lbl)
+
 	# Right: Compact Hero Stat Grid + Duo Ally
 	var right_frame := PanelContainer.new()
 	right_frame.custom_minimum_size = Vector2(188, 0)
@@ -515,7 +528,19 @@ func _refresh_gear_tab() -> void:
 			stl.add_theme_color_override("font_color", Color(0.62, 0.96, 0.72, 1.0))
 			row.add_child(stl)
 
+			if not item_d.is_empty():
+				var hover_id: String = String(item_d.get("id", ""))
+				var hover_tip: String = ItemData.format_tooltip(hover_id)
+				row.mouse_filter = Control.MOUSE_FILTER_STOP
+				row.tooltip_text = hover_tip
+				row.mouse_entered.connect(func() -> void:
+					if _gear_inspect_lbl != null:
+						_gear_inspect_lbl.text = hover_tip
+				)
+
 		var wid: String = _inv.get_equipped_weapon_id(true)
+		if _gear_inspect_lbl != null:
+			_gear_inspect_lbl.text = ItemData.format_tooltip(wid)
 		var wcfg: Dictionary = ItemData.get_item(wid)
 		var wsks: Array = wcfg.get("skills", [])
 		var s1: String = String(ItemData.get_active_skill(String(wsks[0])).get("name", "-")).to_upper() if wsks.size() > 0 else "-"
@@ -525,8 +550,12 @@ func _refresh_gear_tab() -> void:
 		_skills_lbl.text = "[1] %s   [2] %s\n[3] %s" % [s1, s2, s3]
 
 		var atk_v: int = int(_hero.attack_power) if (_hero != null and "attack_power" in _hero) else 24
+		var spd_v: float = float(_hero.weapon_speed_mult) if (_hero != null and "weapon_speed_mult" in _hero) else 1.0
+		var crt_v: int = int(roundf(float(_hero.weapon_crit_chance) * 100.0)) if (_hero != null and "weapon_crit_chance" in _hero) else 5
 		_add_stat_chip("ATK", str(atk_v))
 		_add_stat_chip("DEF", str(int(tot.get("armor", 0))))
+		_add_stat_chip("CRIT", "%d%%" % crt_v)
+		_add_stat_chip("SPD", "%.2fx" % spd_v)
 
 	if _prog != null:
 		_add_stat_chip("STR", str(int(_prog.stats["str"])))

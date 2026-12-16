@@ -233,8 +233,20 @@ func _refresh_tooltip_text() -> void:
 
 	var rname: String = ItemData.get_rarity_name(_rarity)
 	var delta_txt: String = _compute_stat_delta_text(cfg)
-	_tooltip_lbl.text = "[%s] %s\n%s  [E] SWAP" % [rname, nm, delta_txt]
+	var lines: Array[String] = ["[%s] %s" % [rname, nm], delta_txt]
+	if _gear_slot == "weapon":
+		var tr_name: String = String(cfg.get("trait_name", ""))
+		if tr_name != "":
+			lines.append("★ %s: %s" % [tr_name.to_upper(), String(cfg.get("trait_desc", ""))])
+	else:
+		var wb_desc: String = String(cfg.get("weapon_buff_desc", ""))
+		if wb_desc != "":
+			lines.append(wb_desc)
+	lines.append("[E] SWAP")
+	_tooltip_lbl.text = "\n".join(lines)
 	_tooltip_lbl.add_theme_color_override("font_color", _rarity_color)
+	if _tooltip_panel != null:
+		_tooltip_panel.position = Vector2(-68.0, -58.0 if lines.size() >= 4 else -48.0)
 
 
 func _compute_stat_delta_text(cfg: Dictionary) -> String:
@@ -251,11 +263,11 @@ func _compute_stat_delta_text(cfg: Dictionary) -> String:
 		var new_atk: int = int(cfg.get("damage", 0))
 		var old_atk: int = int(cur_cfg.get("damage", 0))
 		var diff: int = new_atk - old_atk
-		if diff > 0:
-			return "ATK %d (+%d)" % [new_atk, diff]
-		elif diff < 0:
-			return "ATK %d (%d)" % [new_atk, diff]
-		return "ATK %d (=)" % new_atk
+		var diff_s: String = "+%d" % diff if diff > 0 else ("%d" % diff if diff < 0 else "=")
+		var spd: float = float(cfg.get("speed_mult", 1.0))
+		var rng_v: int = int(cfg.get("reach", 24))
+		var crt_v: int = int(roundf(float(cfg.get("crit_chance", 0.05)) * 100.0))
+		return "ATK %d(%s) SPD %.2fx RNG %d CRT %d%%" % [new_atk, diff_s, spd, rng_v, crt_v]
 	else:
 		var new_def: int = int(cfg.get("armor", 0))
 		var old_def: int = int(cur_cfg.get("armor", 0))
@@ -291,7 +303,7 @@ func _swap_gear_with_hero(hero: Node2D) -> void:
 			if prev_id != "" and prev_id != "bare_hands" and prev_id != item_id:
 				var drop_script := load("res://scripts/world/world_drop.gd")
 				if drop_script != null:
-					var old_drop := Node2D.new()
+					var old_drop = Node2D.new()
 					old_drop.set_script(drop_script)
 					old_drop.drop_kind = "item"
 					old_drop.item_id = prev_id

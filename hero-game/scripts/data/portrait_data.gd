@@ -17,6 +17,16 @@ const PORTRAIT_PROFILES: Dictionary = {
 		"beard": false,
 		"hood": true,
 	},
+	"aldric": {
+		"bg": Color(0.12, 0.18, 0.16, 1.0),
+		"skin": Color(0.90, 0.75, 0.62, 1.0),
+		"hair": Color(0.88, 0.90, 0.94, 1.0),
+		"cloak": Color(0.18, 0.44, 0.28, 1.0),
+		"accent": Color(0.94, 0.78, 0.30, 1.0),
+		"eye": Color(0.76, 0.56, 0.22, 1.0),
+		"beard": true,
+		"hood": false,
+	},
 	"borrak": {
 		"bg": Color(0.22, 0.14, 0.12, 1.0),
 		"skin": Color(0.84, 0.64, 0.50, 1.0),

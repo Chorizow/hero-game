@@ -94,7 +94,7 @@ func _upgrade_roads_to_textured() -> void:
 		var old_rect := get_node_or_null(rname) as CanvasItem
 		if old_rect != null:
 			old_rect.visible = false
-	var organic_paths := Node2D.new()
+	var organic_paths = Node2D.new()
 	organic_paths.name = "OrganicPaths"
 	organic_paths.set_script(OrganicPathsScript)
 	add_child(organic_paths)
@@ -150,19 +150,19 @@ func _populate_world() -> void:
 	_spawn_destructibles()
 
 	# Haven Hamlet Wardrobe Mirror for re-customizing Hero & Partner anytime
-	var mirror := Node2D.new()
+	var mirror = Node2D.new()
 	mirror.name = "WardrobeMirror"
 	mirror.set_script(WardrobeMirrorScript)
 	mirror.global_position = Vector2(-72, -46)
 	add_child(mirror)
 
 	# Act 1 Roguelite Expedition Manager + Haven North Gate + Training Yard Dummy
-	var run_mgr := Node2D.new()
+	var run_mgr = Node2D.new()
 	run_mgr.name = "DungeonRunManager"
 	run_mgr.set_script(DungeonRunManagerScript)
 	add_child(run_mgr)
 
-	var exp_gate := Node2D.new()
+	var exp_gate = Node2D.new()
 	exp_gate.name = "ExpeditionGate"
 	exp_gate.set_script(ExpeditionGateScript)
 	exp_gate.global_position = Vector2(0, -130)
@@ -250,7 +250,7 @@ func _setup_bonfires_and_hub_npcs() -> void:
 
 	# Safe Sanctuary NPCs stationed right at their profession stalls & halls
 	_spawn_hub_npc("Lyraen", "firekeeper", "WAYKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(-54, -32))
-	_spawn_hub_npc("Elder Aldric", "guide", "HAVEN GUIDE", "res://assets/textures/npc_firekeeper.png", Vector2(56, -26))
+	_spawn_hub_npc("Elder Aldric", "guide", "HAVEN GUIDE", "res://assets/textures/npc_elder.png", Vector2(36, -10))
 	_spawn_hub_npc("Borrak", "blacksmith", "BLACKSMITH", "res://assets/textures/npc_blacksmith.png", Vector2(-148, 42))
 	_spawn_hub_npc("Maren", "merchant", "MERCHANT", "res://assets/textures/npc_merchant.png", Vector2(146, 32))
 	_spawn_hub_npc("Guildmaster Vex", "guildmaster", "GUILDMASTER", "res://assets/textures/npc_guildmaster.png", Vector2(138, -72))
@@ -402,14 +402,14 @@ func _spawn_destructibles() -> void:
 func _setup_torch_lighting() -> void:
 	_ambient_light = CanvasModulate.new()
 	_ambient_light.name = "WorldAmbientLight"
-	# Warm twilight Haven tone so Hero's flickering torch & braziers pop with depth
-	_ambient_light.color = Color(0.56, 0.54, 0.64, 1.0)
+	# Dragon's Dogma 2 moody overcast medieval daylight/twilight (lower harsh contrast, warm shadows)
+	_ambient_light.color = Color(0.76, 0.73, 0.72, 1.0)
 	add_child(_ambient_light)
 
 
 func set_lighting_mode(in_dungeon: bool) -> void:
 	if _ambient_light != null:
-		_ambient_light.color = Color(0.28, 0.27, 0.36, 1.0) if in_dungeon else Color(0.56, 0.54, 0.64, 1.0)
+		_ambient_light.color = Color(0.42, 0.40, 0.46, 1.0) if in_dungeon else Color(0.76, 0.73, 0.72, 1.0)
 	if _hero != null and _hero.has_method("set_torch_intensity"):
 		if in_dungeon:
 			_hero.set_torch_intensity(1.65, 2.05)
@@ -423,9 +423,9 @@ func _setup_gungeon_bloom() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_CANVAS
 	env.glow_enabled = true
-	env.glow_bloom = 0.20
-	env.glow_intensity = 0.72
-	env.glow_hdr_threshold = 0.96
+	env.glow_bloom = 0.10
+	env.glow_intensity = 0.42
+	env.glow_hdr_threshold = 1.05
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	we.environment = env
 	add_child(we)
@@ -433,27 +433,27 @@ func _setup_gungeon_bloom() -> void:
 
 func _setup_inventory_systems() -> void:
 	if get_node_or_null("InventoryManager") == null:
-		var im := Node.new()
+		var im = Node.new()
 		im.name = "InventoryManager"
 		im.set_script(InventoryManagerScript)
 		add_child(im)
 	if get_node_or_null("TomeMenu") == null:
-		var tome := CanvasLayer.new()
+		var tome = CanvasLayer.new()
 		tome.name = "TomeMenu"
 		tome.set_script(TomeMenuScript)
 		add_child(tome)
 	if get_node_or_null("NpcDialogMenu") == null:
-		var ndm := CanvasLayer.new()
+		var ndm = CanvasLayer.new()
 		ndm.name = "NpcDialogMenu"
 		ndm.set_script(NpcDialogMenuScript)
 		add_child(ndm)
 	if get_node_or_null("PortraitDialogBox") == null:
-		var pbox := CanvasLayer.new()
+		var pbox = CanvasLayer.new()
 		pbox.name = "PortraitDialogBox"
 		pbox.set_script(PortraitDialogBoxScript)
 		add_child(pbox)
 	if get_node_or_null("CutscenePlayer") == null:
-		var csp := CanvasLayer.new()
+		var csp = CanvasLayer.new()
 		csp.name = "CutscenePlayer"
 		csp.set_script(CutscenePlayerScript)
 		add_child(csp)

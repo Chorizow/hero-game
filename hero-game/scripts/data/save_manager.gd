@@ -69,6 +69,7 @@ static func create_default_data(slot_idx: int) -> Dictionary:
 		"inventory": {},
 		"party": {
 			"hired_adventurer_idx": -1,
+			"hired_adventurer_indices": [],
 		},
 		"quests": {},
 		"relationships": {
@@ -235,8 +236,10 @@ static func save_world_state(world: Node, slot_idx: int = -1) -> bool:
 
 		var party = world.get_node_or_null("PartyManager")
 		if party != null:
+			var idx_arr: Array = party.hired_adventurer_indices.duplicate() if "hired_adventurer_indices" in party else []
 			current_data["party"] = {
 				"hired_adventurer_idx": int(party.hired_adventurer_idx) if "hired_adventurer_idx" in party else -1,
+				"hired_adventurer_indices": idx_arr,
 			}
 
 		var qm = world.get_node_or_null("QuestManager")
@@ -339,8 +342,15 @@ static func apply_to_world(world: Node) -> void:
 	var pt_v: Variant = current_data.get("party", {})
 	if party != null and typeof(pt_v) == TYPE_DICTIONARY and not (pt_v as Dictionary).is_empty():
 		var ptd: Dictionary = pt_v
-		if "hired_adventurer_idx" in party:
-			party.hired_adventurer_idx = int(ptd.get("hired_adventurer_idx", -1))
+		var arr_v: Variant = ptd.get("hired_adventurer_indices", null)
+		if typeof(arr_v) == TYPE_ARRAY and party.has_method("set_hired_indices"):
+			party.set_hired_indices(arr_v as Array)
+		elif "hired_adventurer_idx" in party:
+			var legacy_i: int = int(ptd.get("hired_adventurer_idx", -1))
+			if party.has_method("set_hired_indices"):
+				party.set_hired_indices([legacy_i] if legacy_i >= 0 else [])
+			else:
+				party.hired_adventurer_idx = legacy_i
 		party.call_deferred("rebuild_party")
 
 	var qm = world.get_node_or_null("QuestManager")

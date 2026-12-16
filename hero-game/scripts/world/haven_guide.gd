@@ -34,7 +34,7 @@ func _build_ui() -> void:
 	_panel.offset_top = 8.0
 	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_to_control(_panel)
-	_panel.add_theme_stylebox_override("panel", UiTheme.get_parchment_dialog_style())
+	_panel.add_theme_stylebox_override("panel", UiTheme.get_tome_page_style())
 	add_child(_panel)
 
 	var vb := VBoxContainer.new()
@@ -45,19 +45,25 @@ func _build_ui() -> void:
 	_title_lbl = Label.new()
 	_title_lbl.text = "HAVEN GUIDE"
 	_title_lbl.add_theme_font_size_override("font_size", 5)
-	_title_lbl.add_theme_color_override("font_color", Color(0.45, 0.22, 0.08, 1.0))
+	_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.46, 1.0))
+	_title_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.95))
+	_title_lbl.add_theme_constant_override("shadow_offset_x", 1)
+	_title_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	_title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_title_lbl)
 
 	_step_lbl = Label.new()
 	_step_lbl.add_theme_font_size_override("font_size", 5)
-	_step_lbl.add_theme_color_override("font_color", Color(0.14, 0.10, 0.07, 1.0))
+	_step_lbl.add_theme_color_override("font_color", Color(0.96, 0.94, 0.88, 1.0))
+	_step_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.95))
+	_step_lbl.add_theme_constant_override("shadow_offset_x", 1)
+	_step_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	_step_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_step_lbl)
 
 	_hint_lbl = Label.new()
 	_hint_lbl.add_theme_font_size_override("font_size", 4)
-	_hint_lbl.add_theme_color_override("font_color", Color(0.22, 0.42, 0.24, 1.0))
+	_hint_lbl.add_theme_color_override("font_color", Color(0.62, 0.94, 0.72, 0.96))
 	_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_hint_lbl)
 
@@ -90,8 +96,8 @@ func _process(_delta: float) -> void:
 		if not has_weapon:
 			_panel.visible = true
 			_title_lbl.text = "PREPARE FOR RUN"
-			_step_lbl.text = "BUY A WEAPON FROM MAREN"
-			_hint_lbl.text = "Sword & Shield, Bow, or Staff at the East Stall"
+			_step_lbl.text = "CLAIM A FREE WEAPON FROM MAREN"
+			_hint_lbl.text = "Free Sword & Shield, Bow, or Staff at the East Stall"
 		else:
 			_panel.visible = false
 		return
@@ -100,7 +106,7 @@ func _process(_delta: float) -> void:
 	if not has_weapon:
 		_current_step = 0
 		_title_lbl.text = "GUIDE · STEP 1/3"
-		_step_lbl.text = "BUY A STARTER WEAPON"
+		_step_lbl.text = "CLAIM A FREE STARTER WEAPON"
 		_hint_lbl.text = "Visit Merchant Maren (East Stall) for Sword, Bow, or Staff"
 	elif not has_ally:
 		_current_step = 1

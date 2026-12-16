@@ -155,9 +155,9 @@ func _build_skills_tab(pm: Node) -> void:
 	tree_btn.pressed.connect(func() -> void:
 		close_menu()
 		var world := get_parent()
-		var stm: Node = world.get_node_or_null("SkillTreeMenu") if world != null else null
-		if stm != null and stm.has_method("open_menu"):
-			stm.open_menu()
+		var tome: Node = world.get_node_or_null("TomeMenu") if world != null else null
+		if tome != null and tome.has_method("open_menu"):
+			tome.call("open_menu")
 	)
 	_content_box.add_child(tree_btn)
 

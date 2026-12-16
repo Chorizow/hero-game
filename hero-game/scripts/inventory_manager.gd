@@ -188,6 +188,12 @@ func reset_gear_to_bare_handed(hero: Node = null) -> void:
 	}
 	for i in range(backpack.size()):
 		backpack[i] = {}
+	for j in range(hub_chest.size()):
+		var cslot: Dictionary = hub_chest[j]
+		if not cslot.is_empty():
+			var cid: String = String(cslot.get("id", ""))
+			if String(ItemData.get_item(cid).get("type", "")) != "ammo":
+				hub_chest[j] = {}
 	inventory_changed.emit()
 	if hero != null and hero.has_method("apply_equipment_from_inventory"):
 		hero.apply_equipment_from_inventory(self)
@@ -201,6 +207,12 @@ func get_armor_totals(for_hero: bool = true) -> Dictionary:
 	var r_arc := 0
 	var set_counts: Dictionary = {}
 	var armor_skill := "bulwark_aura"
+	var w_id: String = get_equipped_weapon_id(for_hero)
+	var w_style: String = String(ItemData.get_item(w_id).get("style", "unarmed"))
+	var w_dmg_bonus: int = 0
+	var w_spd_bonus: float = 0.0
+	var w_crit_bonus: float = 0.0
+	var w_buff_descs: Array[String] = []
 
 	for k in ["offhand", "head", "chest", "legs"]:
 		var sl: Dictionary = eq.get(k, {})
@@ -211,11 +223,19 @@ func get_armor_totals(for_hero: bool = true) -> Dictionary:
 		r_phys += int(cfg.get("res_phys", 0))
 		r_fire += int(cfg.get("res_fire", 0))
 		r_arc += int(cfg.get("res_arcane", 0))
-		var sid: String = cfg.get("set_id", "")
+		var sid: String = String(cfg.get("set_id", ""))
 		if sid != "":
 			set_counts[sid] = int(set_counts.get(sid, 0)) + 1
 		if k == "chest" and String(cfg.get("armor_skill", "")) != "":
-			armor_skill = cfg["armor_skill"]
+			armor_skill = String(cfg["armor_skill"])
+		var b_styles: Array = cfg.get("weapon_buff_styles", [])
+		if not b_styles.is_empty() and (b_styles.has("all") or b_styles.has(w_style)):
+			w_dmg_bonus += int(cfg.get("weapon_buff_dmg", 0))
+			w_spd_bonus += float(cfg.get("weapon_buff_spd", 0.0))
+			w_crit_bonus += float(cfg.get("weapon_buff_crit", 0.0))
+			var b_desc: String = String(cfg.get("weapon_buff_desc", ""))
+			if b_desc != "":
+				w_buff_descs.append(b_desc)
 
 	var active_set := ""
 	for sid in set_counts.keys():
@@ -230,6 +250,10 @@ func get_armor_totals(for_hero: bool = true) -> Dictionary:
 		"res_arcane": mini(75, r_arc),
 		"active_set": active_set,
 		"armor_skill": armor_skill,
+		"weapon_dmg_bonus": w_dmg_bonus,
+		"weapon_spd_bonus": w_spd_bonus,
+		"weapon_crit_bonus": w_crit_bonus,
+		"weapon_buff_descs": w_buff_descs,
 	}
 
 

@@ -112,7 +112,7 @@ func _ready() -> void:
 	_hurtbox.hurt.connect(_on_hurt)
 
 	if archetype != "pyromancer":
-		var posture := Node2D.new()
+		var posture = Node2D.new()
 		posture.name = "PostureComponent"
 		posture.set_script(PostureScript)
 		posture.max_posture = 140.0 if archetype == "miniboss" else 90.0

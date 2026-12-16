@@ -84,7 +84,7 @@ func _ready() -> void:
 	add_child(_hurtbox)
 	_hurtbox.hurt.connect(_on_hurt)
 
-	var posture := Node2D.new()
+	var posture = Node2D.new()
 	posture.name = "PostureComponent"
 	posture.set_script(PostureScript)
 	posture.max_posture = 220.0
@@ -369,7 +369,7 @@ func _on_died() -> void:
 	if world != null:
 		CombatVfx.spawn_ring(world, global_position, Color(0.65, 1.85, 0.95, 0.95), 12.0, 125.0, 0.42)
 		for k in ["xp", "coin"]:
-			var d := Node2D.new()
+			var d = Node2D.new()
 			d.set_script(WorldDropScript)
 			d.drop_kind = k
 			d.amount = xp_reward if k == "xp" else coin_reward

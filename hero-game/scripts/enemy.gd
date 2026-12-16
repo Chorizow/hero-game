@@ -73,7 +73,7 @@ func _ready() -> void:
 	_health.health_changed.connect(_on_health_changed)
 	_health.died.connect(_on_died)
 	_on_health_changed(_health.current_hp, _health.max_hp)
-	var posture := Node2D.new()
+	var posture = Node2D.new()
 	posture.name = "PostureComponent"
 	posture.set_script(PostureScript)
 	posture.max_posture = 55.0

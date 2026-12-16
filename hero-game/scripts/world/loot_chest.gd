@@ -85,7 +85,7 @@ func _open_chest() -> void:
 	var drop_script := load("res://scripts/world/world_drop.gd")
 	if spawn_parent != null and drop_script != null:
 		if gold_reward > 0:
-			var c := Node2D.new()
+			var c = Node2D.new()
 			c.set_script(drop_script)
 			c.drop_kind = "coin"
 			c.item_id = "coin_silver"
@@ -98,7 +98,7 @@ func _open_chest() -> void:
 		if gear_to_drop == "" and randf() <= gear_drop_chance:
 			gear_to_drop = RARE_GEAR_POOL[randi() % RARE_GEAR_POOL.size()]
 		if gear_to_drop != "":
-			var g := Node2D.new()
+			var g = Node2D.new()
 			g.set_script(drop_script)
 			g.drop_kind = "item"
 			g.item_id = gear_to_drop

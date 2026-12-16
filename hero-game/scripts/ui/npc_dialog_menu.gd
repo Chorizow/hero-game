@@ -2,6 +2,7 @@ extends CanvasLayer
 
 const ItemData = preload("res://scripts/data/item_data.gd")
 const VocationData = preload("res://scripts/data/vocation_data.gd")
+const PortraitData = preload("res://scripts/data/portrait_data.gd")
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
@@ -13,7 +14,9 @@ var _status_msg: String = ""
 var _pending_stats: Dictionary = {"str": 0, "dex": 0, "int": 0, "vit": 0, "end": 0}
 
 var _panel: PanelContainer = null
+var _portrait_rect: TextureRect = null
 var _title_lbl: Label = null
+var _subtitle_lbl: Label = null
 var _coin_lbl: Label = null
 var _content_box: VBoxContainer = null
 var _status_lbl: Label = null
@@ -72,19 +75,43 @@ func _build_ui() -> void:
 	top.add_theme_constant_override("separation", 6)
 	vbox.add_child(top)
 
+	var p_frame := PanelContainer.new()
+	p_frame.custom_minimum_size = Vector2(30, 30)
+	p_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p_frame.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
+	top.add_child(p_frame)
+
+	_portrait_rect = TextureRect.new()
+	_portrait_rect.custom_minimum_size = Vector2(26, 26)
+	_portrait_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_portrait_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	p_frame.add_child(_portrait_rect)
+
+	var title_col := VBoxContainer.new()
+	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_col.add_theme_constant_override("separation", 1)
+	top.add_child(title_col)
+
 	_title_lbl = Label.new()
 	_title_lbl.add_theme_font_size_override("font_size", 6)
 	_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.48, 1.0))
-	_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top.add_child(_title_lbl)
+	title_col.add_child(_title_lbl)
+
+	_subtitle_lbl = Label.new()
+	_subtitle_lbl.add_theme_font_size_override("font_size", 4)
+	_subtitle_lbl.add_theme_color_override("font_color", Color(0.80, 0.84, 0.90, 0.92))
+	title_col.add_child(_subtitle_lbl)
 
 	_coin_lbl = Label.new()
+	_coin_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_coin_lbl.add_theme_font_size_override("font_size", 6)
 	_coin_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35, 1.0))
 	top.add_child(_coin_lbl)
 
 	var close_btn := Button.new()
 	close_btn.text = "X"
+	close_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	close_btn.custom_minimum_size = Vector2(22, 0)
 	close_btn.pressed.connect(close_menu)
 	top.add_child(close_btn)
@@ -117,6 +144,28 @@ func _rebuild() -> void:
 	var xp_val: int = int(prog.xp) if (prog != null and "xp" in prog) else 0
 
 	_title_lbl.text = "%s  ·  %s" % [_npc_name.to_upper(), _role_title]
+	if _portrait_rect != null:
+		var pid: String = "lyraen"
+		var sub_line: String = ""
+		match _npc_role:
+			"firekeeper":
+				pid = "lyraen"
+				sub_line = "\"Permanent Soul Blessings & Dungeon Level-Ups.\""
+			"merchant":
+				pid = "maren"
+				sub_line = "\"Free starter arms—or finer steel for Gold.\""
+			"blacksmith":
+				pid = "borrak"
+				sub_line = "\"Unlock permanent blueprints with XP & Ore.\""
+			"guildmaster":
+				pid = "vex"
+				sub_line = "\"Recruit up to 3 allies for a 4-hero expedition.\""
+			"guide", "elder":
+				pid = "aldric"
+				sub_line = "\"Haven's ways, kept simple for every Wayfarer.\""
+		_portrait_rect.texture = PortraitData.get_portrait(pid, "warm")
+		if _subtitle_lbl != null:
+			_subtitle_lbl.text = sub_line
 	_coin_lbl.text = "%s  ·  %d XP" % [coins_str, xp_val]
 	_status_lbl.text = _status_msg
 	_status_lbl.visible = (_status_msg != "")
@@ -131,6 +180,8 @@ func _rebuild() -> void:
 			_build_blacksmith(prog, inv)
 		"guildmaster":
 			_build_guildmaster(party, inv)
+		"guide", "elder":
+			_build_guide(prog)
 
 
 func _resize_for_role(role: String) -> void:
@@ -146,8 +197,8 @@ func _resize_for_role(role: String) -> void:
 			hw = 168.0
 			hh = 106.0
 		"guildmaster":
-			hw = 136.0
-			hh = 78.0
+			hw = 152.0
+			hh = 88.0
 		"merchant":
 			hw = 148.0
 			hh = 74.0
@@ -157,9 +208,11 @@ func _resize_for_role(role: String) -> void:
 	_panel.offset_bottom = hh
 
 
-func _make_icon_row(icon_path: String, primary_txt: String, badge_txt: String, btn_txt: String, btn_disabled: bool, on_press: Callable) -> HBoxContainer:
+func _make_icon_row(icon_path: String, primary_txt: String, badge_txt: String, btn_txt: String, btn_disabled: bool, on_press: Callable, tip_txt: String = "", title_col: Color = Color(0.96, 0.93, 0.84, 1.0)) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
+	if tip_txt != "":
+		row.tooltip_text = tip_txt
 
 	if icon_path != "":
 		var tex := TextureLoader.load_tex(icon_path)
@@ -169,13 +222,19 @@ func _make_icon_row(icon_path: String, primary_txt: String, badge_txt: String, b
 			tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			tr.custom_minimum_size = Vector2(18, 18)
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			if tip_txt != "":
+				tr.mouse_filter = Control.MOUSE_FILTER_PASS
+				tr.tooltip_text = tip_txt
 			row.add_child(tr)
 
 	var lbl := Label.new()
 	lbl.text = primary_txt
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl.add_theme_font_size_override("font_size", 5)
-	lbl.add_theme_color_override("font_color", Color(0.96, 0.93, 0.84, 1.0))
+	lbl.add_theme_color_override("font_color", title_col)
+	if tip_txt != "":
+		lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+		lbl.tooltip_text = tip_txt
 	row.add_child(lbl)
 
 	if badge_txt != "":
@@ -183,12 +242,17 @@ func _make_icon_row(icon_path: String, primary_txt: String, badge_txt: String, b
 		b_lbl.text = badge_txt
 		b_lbl.add_theme_font_size_override("font_size", 5)
 		b_lbl.add_theme_color_override("font_color", Color(0.75, 0.90, 1.0, 0.95))
+		if tip_txt != "":
+			b_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+			b_lbl.tooltip_text = tip_txt
 		row.add_child(b_lbl)
 
 	var btn := Button.new()
 	btn.text = btn_txt
 	btn.disabled = btn_disabled
 	btn.custom_minimum_size = Vector2(42 if btn_txt.length() <= 3 else 62, 0)
+	if tip_txt != "":
+		btn.tooltip_text = tip_txt
 	btn.pressed.connect(on_press)
 	row.add_child(btn)
 	return row
@@ -411,14 +475,16 @@ func _build_firekeeper_haven_blessings(world: Node, prog: Node) -> void:
 	)
 	top_bar.add_child(tree_btn)
 
-	var perk_keys: Array[String] = ["gold_vault", "merchant_tier", "drop_fortune", "extra_flask", "xp_scholar"]
-	var defs: Dictionary = prog.META_PERK_DEFS if "META_PERK_DEFS" in prog else {}
-	for pk in perk_keys:
-		if not defs.has(pk):
+	var defs: Array = prog.get_meta_perk_defs() if prog.has_method("get_meta_perk_defs") else []
+	for d_raw in defs:
+		if typeof(d_raw) != TYPE_DICTIONARY:
 			continue
-		var d: Dictionary = defs[pk]
+		var d: Dictionary = d_raw as Dictionary
+		var pk: String = String(d.get("id", ""))
+		if pk == "":
+			continue
 		var cur_r: int = int(prog.get_perk_rank(pk)) if prog.has_method("get_perk_rank") else 0
-		var max_r: int = int(d.get("max_rank", 1))
+		var max_r: int = int(d.get("max", d.get("max_rank", 1)))
 		var cost: int = int(prog.get_meta_perk_cost(pk)) if prog.has_method("get_meta_perk_cost") else 150
 		var is_max: bool = (cur_r >= max_r)
 		var nm: String = "%s [%d/%d]" % [String(d.get("name", pk)), cur_r, max_r]
@@ -443,6 +509,24 @@ func _build_firekeeper_haven_blessings(world: Node, prog: Node) -> void:
 				_rebuild()
 		)
 		_content_box.add_child(row)
+
+
+func _build_guide(prog: Node) -> void:
+	var cap: int = int(prog.get_gold_retention_cap()) if (prog != null and prog.has_method("get_gold_retention_cap")) else 50
+	var tips: Array[String] = [
+		"1. MERCHANT MAREN (EAST): Claim a free starter Sword, Bow, or Staff.",
+		"2. GUILDMASTER VEX (NE): Hire up to 3 allies for a 4-hero party.",
+		"3. WAYKEEPER LYRAEN (HAVEN): Spend permanent XP on Soul Blessings.",
+		"4. DUNGEON SAFE ROOMS: Spend Run Gold with Lyraen for permanent Level-Ups.",
+		"5. GOLD VAULT: You currently keep up to %dG after every run (50G base)." % cap,
+	]
+	for t in tips:
+		var l := Label.new()
+		l.text = t
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.add_theme_font_size_override("font_size", 5)
+		l.add_theme_color_override("font_color", Color(0.95, 0.92, 0.84, 1.0))
+		_content_box.add_child(l)
 
 
 func _build_merchant(world: Node, prog: Node, inv: Node) -> void:
@@ -479,6 +563,9 @@ func _build_merchant(world: Node, prog: Node, inv: Node) -> void:
 		var icon_p: String = String(cfg.get("icon", ""))
 		var already: bool = (cur_wid == iid)
 		var price_txt: String = "EQUIPPED" if already else ("FREE" if cost <= 0 else "%dG" % cost)
+		var m_rar: int = ItemData.get_item_rarity(iid)
+		var m_col: Color = ItemData.get_rarity_color(m_rar)
+		var m_tip: String = ItemData.format_tooltip(iid)
 		var row := _make_icon_row(
 			icon_p,
 			nm,
@@ -504,7 +591,9 @@ func _build_merchant(world: Node, prog: Node, inv: Node) -> void:
 						h.apply_equipment_from_inventory(inv)
 					_status_msg = "EQUIPPED %s" % nm
 					SfxPlayer.play(self, "coin", 0.06)
-				_rebuild()
+				_rebuild(),
+			m_tip,
+			m_col
 		)
 		_content_box.add_child(row)
 
@@ -545,23 +634,7 @@ func _build_blacksmith(prog: Node, _inv: Node) -> void:
 	_content_box.add_child(mat_lbl)
 
 	# Permanent Weapon Blueprints use XP (+ Ore / Aether) instead of Run Gold
-	var blueprint_catalog := [
-		["claymore_greatsword", 1, 110, 2, 0],
-		["shadow_daggers", 1, 100, 2, 0],
-		["arcane_tome", 1, 110, 1, 1],
-		["runed_longsword", 2, 210, 4, 2],
-		["runed_greatsword", 2, 235, 4, 2],
-		["runed_daggers", 2, 215, 4, 2],
-		["runed_longbow", 2, 225, 4, 2],
-		["runed_staff", 2, 230, 3, 3],
-		["runed_tome", 2, 230, 3, 3],
-		["mythic_longsword", 3, 420, 7, 5],
-		["mythic_greatsword", 3, 460, 8, 5],
-		["mythic_daggers", 3, 435, 7, 5],
-		["mythic_longbow", 3, 440, 7, 5],
-		["mythic_staff", 3, 450, 6, 6],
-		["mythic_tome", 3, 450, 6, 6],
-	]
+	var blueprint_catalog: Array = ItemData.get_blacksmith_blueprints()
 
 	for entry in blueprint_catalog:
 		var wid: String = String(entry[0])
@@ -571,12 +644,17 @@ func _build_blacksmith(prog: Node, _inv: Node) -> void:
 		var a_cost: int = int(entry[4])
 		var wcfg: Dictionary = ItemData.get_item(wid)
 		var wname: String = String(wcfg.get("name", wid)).to_upper()
+		var wrar: int = ItemData.get_item_rarity(wid)
+		var wcol: Color = ItemData.get_rarity_color(wrar)
+		var prefix: String = "★ " if wrar >= 5 else ""
+		var crt_pct: int = int(roundf(float(wcfg.get("crit_chance", 0.05)) * 100.0))
 		var unlocked: bool = prog.is_blueprint_unlocked(wid) if prog.has_method("is_blueprint_unlocked") else false
 		var cost_txt: String = "IN POOL" if unlocked else "%dXP %dO%s" % [xp_cost, o_cost, (" %dA" % a_cost if a_cost > 0 else "")]
+		var wtip: String = ItemData.format_tooltip(wid)
 		var row := _make_icon_row(
 			String(wcfg.get("icon", "")),
-			"[T%d] %s" % [wtier, wname],
-			"UNLOCKED" if unlocked else "%d ATK" % int(wcfg.get("damage", 0)),
+			"%s[T%d] %s" % [prefix, wtier, wname],
+			"UNLOCKED" if unlocked else "%d ATK · %d%% CRT" % [int(wcfg.get("damage", 0)), crt_pct],
 			cost_txt,
 			unlocked,
 			func() -> void:
@@ -593,7 +671,9 @@ func _build_blacksmith(prog: Node, _inv: Node) -> void:
 						prog.progression_changed.emit()
 					SfxPlayer.play(self, "quest", 0.04)
 					_status_msg = "%s NOW SPAWNS IN RUNS!" % wname
-				_rebuild()
+				_rebuild(),
+			wtip,
+			wcol
 		)
 		_content_box.add_child(row)
 
@@ -601,29 +681,36 @@ func _build_blacksmith(prog: Node, _inv: Node) -> void:
 func _build_guildmaster(party: Node, inv: Node) -> void:
 	if party == null:
 		return
-	var cur_idx: int = int(party.hired_adventurer_idx) if "hired_adventurer_idx" in party else -1
+	var has_any: bool = party.has_hired_adventurer() if party.has_method("has_hired_adventurer") else false
+	var can_more: bool = party.can_hire_more() if party.has_method("can_hire_more") else true
 
 	var hdr_row := HBoxContainer.new()
 	hdr_row.add_theme_constant_override("separation", 6)
 	_content_box.add_child(hdr_row)
 
 	var st_lbl := Label.new()
-	st_lbl.text = "DUO ALLY: %s" % (party.get_hired_label() if party.has_method("get_hired_label") else "SOLO")
+	st_lbl.text = "PARTY: %s" % (party.get_hired_label() if party.has_method("get_hired_label") else "SOLO (1/4)")
 	st_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	st_lbl.add_theme_font_size_override("font_size", 5)
 	st_lbl.add_theme_color_override("font_color", Color(0.62, 0.96, 0.84, 1.0))
 	hdr_row.add_child(st_lbl)
 
-	if cur_idx >= 0:
+	if has_any:
 		var dis_btn := Button.new()
-		dis_btn.text = "GO SOLO"
+		dis_btn.text = "DISMISS ALL"
 		dis_btn.pressed.connect(func() -> void:
-			party.dismiss_adventurer()
+			party.dismiss_adventurer(-1)
 			SfxPlayer.play(self, "click", 0.03)
-			_status_msg = "PARTY: SOLO"
+			_status_msg = "PARTY: SOLO (1/4)"
 			_rebuild()
 		)
 		hdr_row.add_child(dis_btn)
+
+	var hint_lbl := Label.new()
+	hint_lbl.text = "RECRUIT UP TO 3 ALLIES  ·  [Z]GO [X]COME [C]HELP [Q]CYCLE"
+	hint_lbl.add_theme_font_size_override("font_size", 4)
+	hint_lbl.add_theme_color_override("font_color", Color(0.84, 0.86, 0.92, 0.90))
+	_content_box.add_child(hint_lbl)
 
 	for i in range(VocationData.NPC_ROSTER.size()):
 		var npc: Dictionary = VocationData.NPC_ROSTER[i]
@@ -631,24 +718,30 @@ func _build_guildmaster(party: Node, inv: Node) -> void:
 		var nm: String = String(npc["name"]).to_upper()
 		var role: String = String(npc.get("role", voc_cfg["label"]))
 		var fee: int = int(npc.get("cost", 35))
-		var is_active: bool = (i == cur_idx)
+		var is_active: bool = party.is_adventurer_hired(i) if party.has_method("is_adventurer_hired") else false
+		var btn_txt: String = "DISMISS" if is_active else ("FULL" if not can_more else "HIRE %dG" % fee)
+		var btn_disabled: bool = (not is_active) and (not can_more)
 		var row := _make_icon_row(
 			String(voc_cfg.get("texture", "")),
 			nm,
 			role,
-			"ACTIVE" if is_active else "HIRE %dG" % fee,
-			is_active,
+			btn_txt,
+			btn_disabled,
 			func() -> void:
-				var cur_c: int = inv.get_total_coins() if (inv != null and inv.has_method("get_total_coins")) else 999
-				if cur_c < fee:
-					_status_msg = "NEED %dG" % fee
-					SfxPlayer.play(self, "block", 0.04, -4.0)
+				if is_active:
+					party.dismiss_adventurer(i)
+					SfxPlayer.play(self, "click", 0.03)
+					_status_msg = "DISMISSED %s" % nm
 				else:
-					if inv != null and inv.has_method("set_total_coins"):
-						inv.set_total_coins(cur_c - fee)
-					party.hire_adventurer(i)
-					SfxPlayer.play(self, "quest", 0.04)
-					_status_msg = "HIRED %s" % nm
+					var cur_c: int = inv.get_total_coins() if (inv != null and inv.has_method("get_total_coins")) else 999
+					if cur_c < fee:
+						_status_msg = "NEED %dG" % fee
+						SfxPlayer.play(self, "block", 0.04, -4.0)
+					elif party.hire_adventurer(i):
+						if inv != null and inv.has_method("set_total_coins"):
+							inv.set_total_coins(cur_c - fee)
+						SfxPlayer.play(self, "quest", 0.04)
+						_status_msg = "HIRED %s (%d/4)" % [nm, party.get_party_count()]
 				_rebuild()
 		)
 		_content_box.add_child(row)

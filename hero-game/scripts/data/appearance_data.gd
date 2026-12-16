@@ -77,230 +77,46 @@ const BOOT_SH: Color = Color(0.22, 0.14, 0.09, 1.0)
 
 
 static func build_character_sheet(app: Dictionary) -> ImageTexture:
-	var gender_idx: int = clampi(int(app.get("gender", 0)), 0, GENDER_STYLES.size() - 1)
-	var skin_idx: int = clampi(int(app.get("skin", 0)), 0, SKIN_TONES.size() - 1)
-	var hair_style: int = clampi(int(app.get("hair_style", 0)), 0, HAIR_STYLES.size() - 1)
-	var hair_idx: int = clampi(int(app.get("hair_color", 0)), 0, HAIR_COLORS.size() - 1)
+	# Use our high-craft 32-bit Dragon's Dogma 2 Hero 4x3 spritesheet (144x108)
+	# with optional subtle weathered cloak/tunic tinting so customization preserves 32-bit detail.
+	var base_tex: Texture2D = load("res://assets/textures/hero_sheet.png")
+	if base_tex == null:
+		var abs_p := ProjectSettings.globalize_path("res://assets/textures/hero_sheet.png")
+		var img_fb := Image.new()
+		if img_fb.load(abs_p) == OK:
+			return ImageTexture.create_from_image(img_fb)
+		return ImageTexture.new()
+	var img: Image = base_tex.get_image()
+	if img == null or img.is_empty():
+		return ImageTexture.new()
+	img = img.duplicate()
+	img.convert(Image.FORMAT_RGBA8)
+
 	var tunic_idx: int = clampi(int(app.get("tunic_color", 0)), 0, TUNIC_COLORS.size() - 1)
-	var pants_idx: int = clampi(int(app.get("pants_color", 0)), 0, PANTS_COLORS.size() - 1)
-
-	var skin_b: Color = SKIN_TONES[skin_idx]["base"]
-	var skin_s: Color = SKIN_TONES[skin_idx]["shade"]
-	var hair_b: Color = HAIR_COLORS[hair_idx]["base"]
-	var hair_h: Color = HAIR_COLORS[hair_idx]["hi"]
-	var tunic_b: Color = TUNIC_COLORS[tunic_idx]["base"]
-	var tunic_s: Color = TUNIC_COLORS[tunic_idx]["shade"]
-	var pants_b: Color = PANTS_COLORS[pants_idx]["base"]
-	var pants_s: Color = PANTS_COLORS[pants_idx]["shade"]
-
-	var img := Image.create(112, 84, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-
-	# 3 rows: 0=Front, 1=Side (facing right), 2=Back; 4 cols: idle, walkA, idle2, walkB
-	for row in range(3):
-		for col in range(4):
-			var ox: int = col * 28
-			var oy: int = row * 28
-			var bob: int = 1 if (col == 1 or col == 3) else 0
-			var stride: int = -1 if col == 1 else (1 if col == 3 else 0)
-			_draw_ff_chibi_frame(img, ox, oy, row, bob, stride, gender_idx, skin_b, skin_s, hair_style, hair_b, hair_h, tunic_b, tunic_s, pants_b, pants_s)
-
+	if tunic_idx > 0:
+		var t_col: Color = TUNIC_COLORS[tunic_idx]["base"]
+		# Desaturate toward Dragon's Dogma 2 earthy medieval pigment
+		var dd2_tint := Color(
+			lerpf(0.52, t_col.r, 0.55),
+			lerpf(0.50, t_col.g, 0.55),
+			lerpf(0.48, t_col.b, 0.55),
+			1.0
+		)
+		var w: int = img.get_width()
+		var h: int = img.get_height()
+		for y in range(h):
+			for x in range(w):
+				var c: Color = img.get_pixel(x, y)
+				if c.a < 0.5:
+					continue
+				# Gently tint burgundy cloak pixels (high R, lower G/B) to match chosen crest color
+				if c.r > c.g + 0.08 and c.r > c.b + 0.06 and c.r > 0.24:
+					var luma: float = c.r * 0.35 + c.g * 0.45 + c.b * 0.20
+					var blended := Color(
+						clampf(luma * (dd2_tint.r * 1.45), 0.08, 0.88),
+						clampf(luma * (dd2_tint.g * 1.45), 0.08, 0.88),
+						clampf(luma * (dd2_tint.b * 1.45), 0.08, 0.88),
+						c.a
+					)
+					img.set_pixel(x, y, c.lerp(blended, 0.65))
 	return ImageTexture.create_from_image(img)
-
-
-static func _px(img: Image, x: int, y: int, c: Color) -> void:
-	if x >= 0 and y >= 0 and x < img.get_width() and y < img.get_height():
-		img.set_pixel(x, y, c)
-
-
-static func _rect(img: Image, x: int, y: int, w: int, h: int, c: Color) -> void:
-	for py in range(y, y + h):
-		for px in range(x, x + w):
-			_px(img, px, py, c)
-
-
-static func _apply_frame_outline(img: Image, ox: int, oy: int) -> void:
-	var to_outline: Array[Vector2i] = []
-	for py in range(1, 27):
-		for px in range(1, 27):
-			if img.get_pixel(ox + px, oy + py).a < 0.1:
-				var hit := false
-				if img.get_pixel(ox + px - 1, oy + py).a > 0.5:
-					hit = true
-				elif img.get_pixel(ox + px + 1, oy + py).a > 0.5:
-					hit = true
-				elif img.get_pixel(ox + px, oy + py - 1).a > 0.5:
-					hit = true
-				elif img.get_pixel(ox + px, oy + py + 1).a > 0.5:
-					hit = true
-				if hit:
-					to_outline.append(Vector2i(ox + px, oy + py))
-	for pt in to_outline:
-		img.set_pixel(pt.x, pt.y, OUTLINE)
-
-
-static func _draw_ff_chibi_frame(img: Image, ox: int, oy: int, row: int, bob: int, stride: int, gender_idx: int, skin_b: Color, skin_s: Color, hair_style: int, hair_b: Color, hair_h: Color, tunic_b: Color, tunic_s: Color, pants_b: Color, pants_s: Color) -> void:
-	var by: int = oy + bob
-	var skin_hi: Color = skin_b.lightened(0.14)
-	var hair_sh: Color = hair_b.darkened(0.32)
-	var tunic_hi: Color = tunic_b.lightened(0.20)
-	var cape_b: Color = tunic_s.lerp(Color(0.54, 0.16, 0.26), 0.45)
-	var cape_sh: Color = cape_b.darkened(0.34)
-	var cape_hi: Color = cape_b.lightened(0.18)
-	var eye_iris: Color = Color(0.16, 0.42, 0.86, 1.0)
-
-	# 1) Flowing Fantasy Cloak / Mantle behind body (FF6 Paladin / Mage silhouette!)
-	if row == 0:
-		_rect(img, ox + 7, by + 14, 2, 9, cape_sh)
-		_rect(img, ox + 19, by + 14, 2, 9, cape_sh)
-		_px(img, ox + 7, by + 22, cape_b)
-		_px(img, ox + 20, by + 22, cape_b)
-	elif row == 1:
-		var flutter: int = 1 if stride != 0 else 0
-		_rect(img, ox + 6 - flutter, by + 14, 5, 9, cape_b)
-		_rect(img, ox + 6 - flutter, by + 14, 2, 8, cape_sh)
-		_rect(img, ox + 8 - flutter, by + 15, 2, 6, cape_hi)
-	else:
-		# Back view: full ornate cloak draping with gold trim
-		_rect(img, ox + 8, by + 13, 12, 10, cape_b)
-		_rect(img, ox + 9, by + 14, 4, 8, cape_hi)
-		_rect(img, ox + 16, by + 14, 4, 9, cape_sh)
-		_rect(img, ox + 8, by + 22, 12, 1, GOLD_MID)
-
-	# 2) Legs & Cuffed Fantasy Boots
-	if row == 1:
-		_rect(img, ox + 11 + stride, by + 20, 3, 3, pants_s)
-		_rect(img, ox + 14 - stride, by + 20, 3, 3, pants_b)
-		_rect(img, ox + 11 + stride, by + 23, 3, 2, BOOT_SH)
-		_rect(img, ox + 14 - stride, by + 23, 4, 2, BOOT_HI)
-		_px(img, ox + 14 - stride, by + 23, GOLD_MID)
-	else:
-		var ly: int = 20 + (1 if stride < 0 else 0)
-		var ry: int = 20 + (1 if stride > 0 else 0)
-		_rect(img, ox + 10, by + ly, 3, 3, pants_b)
-		_rect(img, ox + 15, by + ry, 3, 3, pants_s)
-		_rect(img, ox + 10, by + ly + 3, 3, 2, BOOT_HI)
-		_rect(img, ox + 15, by + ry + 3, 3, 2, BOOT_SH)
-		_px(img, ox + 10, by + ly + 3, GOLD_MID)
-		_px(img, ox + 17, by + ry + 3, GOLD_MID)
-
-	# 3) Ornate Tunic, Gilded Pauldrons & Sash Belt (front & side)
-	if row != 2:
-		if gender_idx == 1:
-			# Feminine: graceful tapered bodice + flared gold-trimmed tunic hem
-			_rect(img, ox + 10, by + 14, 8, 5, tunic_b)
-			_rect(img, ox + 9, by + 19, 10, 3, tunic_b)
-			_rect(img, ox + 11, by + 14, 3, 4, tunic_hi)
-			_rect(img, ox + 16, by + 15, 2, 6, tunic_s)
-			_rect(img, ox + 9, by + 21, 10, 1, GOLD_MID)
-		else:
-			var tw: int = 10 if gender_idx == 0 else 8
-			var tx: int = 9 if gender_idx == 0 else 10
-			_rect(img, ox + tx, by + 14, tw, 7, tunic_b)
-			_rect(img, ox + tx + 1, by + 14, 3, 5, tunic_hi)
-			_rect(img, ox + tx + tw - 2, by + 15, 2, 6, tunic_s)
-			_rect(img, ox + tx, by + 20, tw, 1, GOLD_SH)
-		# Ornate Shoulder Pauldrons / Mantle Clasp
-		_rect(img, ox + 8, by + 13, 3, 3, GOLD_MID)
-		_px(img, ox + 9, by + 13, GOLD_HI)
-		_rect(img, ox + 17, by + 13, 3, 3, GOLD_MID)
-		_px(img, ox + 18, by + 13, GOLD_HI)
-		# Collar jewel / gold scarf clasp
-		_rect(img, ox + 12, by + 14, 4, 1, GOLD_HI)
-		# Belt + gilded buckle
-		_rect(img, ox + 9, by + 18, 10, 1, Color(0.36, 0.22, 0.12))
-		_rect(img, ox + 13, by + 18, 2, 1, GOLD_HI)
-
-	# 4) Sleeves & Hands
-	if row == 1:
-		_rect(img, ox + 13 - stride, by + 15, 3, 3, tunic_hi)
-		_rect(img, ox + 15 - stride, by + 17, 2, 2, skin_b)
-	elif row == 0:
-		_rect(img, ox + 8, by + 16, 2, 3, tunic_s)
-		_rect(img, ox + 18, by + 16, 2, 3, tunic_s)
-		_rect(img, ox + 8, by + 18, 2, 2, skin_b)
-		_rect(img, ox + 18, by + 18, 2, 2, skin_b)
-
-	# 5) Expressive FF6-style Head with 3-tone Skin Shading
-	_rect(img, ox + 9, by + 5, 10, 8, skin_b)
-	_rect(img, ox + 10, by + 5, 6, 3, skin_hi)
-	_rect(img, ox + 9, by + 11, 10, 2, skin_s)
-	_rect(img, ox + 17, by + 6, 2, 6, skin_s)
-
-	# Expressive 2px-tall colored eyes with crisp white sclera (signature FF4/FF6 look!)
-	if row == 0:
-		# Left eye: white sclera + colored iris
-		_rect(img, ox + 10, by + 8, 1, 2, Color(0.98, 0.98, 1.0, 1.0))
-		_rect(img, ox + 11, by + 8, 1, 2, eye_iris)
-		_px(img, ox + 11, by + 9, OUTLINE)
-		# Right eye: colored iris + white sclera
-		_rect(img, ox + 16, by + 8, 1, 2, eye_iris)
-		_rect(img, ox + 17, by + 8, 1, 2, Color(0.98, 0.98, 1.0, 1.0))
-		_px(img, ox + 16, by + 9, OUTLINE)
-		if gender_idx == 1:
-			_px(img, ox + 10, by + 10, Color(0.95, 0.56, 0.56, 0.78))
-			_px(img, ox + 17, by + 10, Color(0.95, 0.56, 0.56, 0.78))
-	elif row == 1:
-		_rect(img, ox + 15, by + 8, 1, 2, Color(0.98, 0.98, 1.0, 1.0))
-		_rect(img, ox + 16, by + 8, 1, 2, eye_iris)
-		_px(img, ox + 16, by + 9, OUTLINE)
-
-	# 6) Layered 3-Tone Hair with Specular Crown Highlights & Circlet Accent
-	_rect(img, ox + 8, by + 3, 12, 4, hair_b)
-	_rect(img, ox + 10, by + 3, 8, 2, hair_h)
-	_rect(img, ox + 12, by + 3, 4, 1, hair_h.lightened(0.25))
-	_rect(img, ox + 8, by + 6, 12, 1, hair_sh)
-	# Subtle golden adventurer circlet / brow band on front & side
-	if row != 2:
-		_rect(img, ox + 10, by + 6, 8, 1, GOLD_HI)
-		_px(img, ox + 13, by + 6, Color(0.42, 0.92, 1.0, 1.0))
-	if row == 2:
-		_rect(img, ox + 9, by + 5, 10, 8, hair_b)
-		_rect(img, ox + 10, by + 5, 7, 3, hair_h)
-		_rect(img, ox + 9, by + 11, 10, 2, hair_sh)
-	elif row == 1:
-		_rect(img, ox + 8, by + 5, 5, 8, hair_b)
-		_rect(img, ox + 9, by + 5, 2, 5, hair_h)
-		_rect(img, ox + 8, by + 10, 3, 3, hair_sh)
-
-	match hair_style:
-		0: # Spiky Hero
-			_rect(img, ox + 9, by + 2, 2, 2, hair_b)
-			_rect(img, ox + 12, by + 1, 3, 3, hair_h)
-			_rect(img, ox + 16, by + 2, 2, 2, hair_b)
-			_px(img, ox + 19, by + 3, hair_sh)
-		1: # Swept Bob
-			_rect(img, ox + 7, by + 5, 2, 7, hair_b)
-			_rect(img, ox + 19, by + 5, 2, 7, hair_b)
-			_px(img, ox + 8, by + 6, hair_h)
-			_px(img, ox + 19, by + 6, hair_h)
-		2: # Flowing Long
-			_rect(img, ox + 7, by + 4, 2, 12, hair_b)
-			_rect(img, ox + 19, by + 4, 2, 12, hair_b)
-			_rect(img, ox + 7, by + 12, 2, 4, hair_sh)
-			_rect(img, ox + 19, by + 12, 2, 4, hair_sh)
-			if row == 2:
-				_rect(img, ox + 9, by + 12, 10, 5, hair_b)
-				_rect(img, ox + 10, by + 13, 6, 2, hair_h)
-		3: # High Ponytail
-			_rect(img, ox + 12, by + 1, 4, 3, hair_h)
-			_rect(img, ox + 13, by + 2, 2, 1, GOLD_HI)
-			if row == 1:
-				_rect(img, ox + 5, by + 4, 3, 8, hair_b)
-				_rect(img, ox + 6, by + 5, 1, 5, hair_h)
-			elif row == 2:
-				_rect(img, ox + 12, by + 4, 4, 11, hair_b)
-				_rect(img, ox + 13, by + 5, 2, 6, hair_h)
-		4: # Shaggy Fringe
-			_rect(img, ox + 9, by + 6, 3, 2, hair_b)
-			_rect(img, ox + 16, by + 6, 3, 2, hair_b)
-			_rect(img, ox + 7, by + 5, 2, 6, hair_sh)
-			_rect(img, ox + 19, by + 5, 2, 6, hair_sh)
-		5: # Braided Crown
-			_rect(img, ox + 9, by + 2, 10, 2, hair_h)
-			_rect(img, ox + 11, by + 2, 6, 1, GOLD_HI)
-			_rect(img, ox + 7, by + 5, 2, 9, hair_b)
-			_rect(img, ox + 19, by + 5, 2, 9, hair_b)
-
-	# 7) Crisp 1px FF6 silhouette outline around the entire character!
-	_apply_frame_outline(img, ox, oy)

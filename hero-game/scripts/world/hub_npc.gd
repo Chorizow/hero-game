@@ -166,9 +166,9 @@ func _find_world_node(node_name: String) -> Node:
 func interact() -> void:
 	SfxPlayer.play(self, "click", 0.04)
 	var pbox: Node = _find_world_node("PortraitDialogBox")
-	if pbox != null and pbox.has_method("open_npc_conversation"):
-		pbox.open_npc_conversation(_npc_id_key(), npc_name, npc_role, _role_title(), texture_path)
+	if pbox != null and pbox.has_method("open_for_npc"):
+		pbox.call("open_for_npc", npc_name, npc_role, _role_title(), _npc_id_key())
 		return
 	var dialog: Node = _find_world_node("NpcDialogMenu")
 	if dialog != null and dialog.has_method("open_for_npc"):
-		dialog.open_for_npc(npc_name, npc_role, _role_title())
+		dialog.call("open_for_npc", npc_name, npc_role, _role_title())

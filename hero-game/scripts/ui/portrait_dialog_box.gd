@@ -40,6 +40,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if not visible or _portrait_rect == null:
 		return
+	_advance_typewriter(delta)
 	_portrait_anim_t += delta
 	if _talk_bounce > 0.0:
 		_talk_bounce = maxf(0.0, _talk_bounce - delta * 4.5)
@@ -74,15 +75,15 @@ func open_for_npc(p_name: String, p_role: String, p_title: String, explicit_id: 
 		_npc_id = "maren"
 	elif p_role == "guildmaster":
 		_npc_id = "vex"
-	elif p_role == "guide":
-		_npc_id = "lyraen"
+	elif p_role == "guide" or p_role == "elder":
+		_npc_id = "aldric"
 	else:
 		_npc_id = "partner"
 
 	visible = true
 	_set_hero_dialogue_lock(true)
 
-	if p_role == "guide":
+	if p_role == "guide" or p_role == "elder":
 		_open_guide_dialogue()
 		return
 
@@ -101,26 +102,26 @@ func open_for_npc(p_name: String, p_role: String, p_title: String, explicit_id: 
 
 func _open_guide_dialogue() -> void:
 	var world := get_parent()
-	var guide := world.get_node_or_null("HavenGuide") if world != null else null
+	var guide: Node = world.get_node_or_null("HavenGuide") if world != null else null
 	var step: int = 0
 	if guide != null and guide.has_method("get_current_step"):
-		step = int(guide.get_current_step())
+		step = int(guide.call("get_current_step"))
 	var expr: String = "warm"
 	var text: String = ""
 	match step:
 		0:
-			text = "Welcome to Haven! First, walk north toward the Expedition Gate and claim a starter weapon from the stands: Sword, Bow, or Staff."
-			_status_lbl.text = "STEP 1/3: Equip a weapon beside the North Gate."
+			text = "Welcome to Haven! First, visit Merchant Maren at the east stall to claim a free starter weapon—Sword & Shield, Bow, or Staff."
+			_status_lbl.text = "STEP 1/3: Claim a free starter weapon from Merchant Maren (East)."
 		1:
-			text = "Good steel in hand! Next, head northeast to the Guild Hall and speak with Guildmaster Vex to recruit a companion for your run."
-			_status_lbl.text = "STEP 2/3: Hire an ally from Guildmaster Vex (NE)."
+			text = "Good steel in hand! Next, head northeast to the Guild Hall and speak with Guildmaster Vex—you can recruit up to 3 allies for a 4-hero party."
+			_status_lbl.text = "STEP 2/3: Recruit allies from Guildmaster Vex (NE Guild Hall)."
 		2:
-			text = "You and your ally are ready. Step into the glowing North Expedition Gate to enter the Wilds—and remember, hold [E] for 3s to revive a downed ally!"
+			text = "You're ready for the Wilds! Step through the North Gate. You keep 50G by default after every run, and all XP is permanent!"
 			_status_lbl.text = "STEP 3/3: Enter the North Expedition Gate!"
 		_:
 			expr = "happy"
-			text = "You know the ropes now! Grab a starter weapon by the gate whenever you reset, check the Quest Board for bounties, and push deeper into the Wilds."
-			_status_lbl.text = "TIP: Talk to Lyraen to level up, Borrak to forge, Maren to shop."
+			text = "Spend permanent XP on Soul Blessings at Lyraen, Blueprints at Borrak, or your Skill Tree [K]. Spend Run Gold to level up in dungeon safe rooms!"
+			_status_lbl.text = "TIP: 50G is kept after every run (expandable via Lyraen's Gold Vault)."
 	_apply_display(expr, text)
 	_hearts_lbl.text = "GUIDE"
 	SfxPlayer.play(self, "click", 0.03)
@@ -132,9 +133,9 @@ func _open_guide_dialogue() -> void:
 func close_box() -> void:
 	visible = false
 	_set_hero_dialogue_lock(false)
-	var world := get_parent()
+	var world: Node = get_parent()
 	if world != null and world.has_method("auto_save"):
-		world.auto_save("TALK")
+		world.call("auto_save", "TALK")
 
 
 func _apply_display(expr: String, text: String) -> void:
@@ -175,14 +176,17 @@ func _rebuild_action_buttons() -> void:
 		)
 
 	if _npc_role in ["firekeeper", "blacksmith", "merchant", "guildmaster"]:
-		var srv_lbl: String = "LEVEL UP" if _npc_role == "firekeeper" else ("FORGE" if _npc_role == "blacksmith" else ("SHOP" if _npc_role == "merchant" else "GUILD"))
+		var world_chk: Node = get_parent()
+		var drm_chk: Node = world_chk.get_node_or_null("DungeonRunManager") if world_chk != null else null
+		var in_run_chk: bool = (drm_chk != null and "is_in_run" in drm_chk and bool(drm_chk.get("is_in_run")))
+		var srv_lbl: String = ("LEVEL UP" if in_run_chk else "BLESSINGS") if _npc_role == "firekeeper" else ("FORGE" if _npc_role == "blacksmith" else ("SHOP" if _npc_role == "merchant" else "GUILD"))
 		_add_btn(srv_lbl, func() -> void:
 			visible = false
-			var world := get_parent()
+			var world: Node = get_parent()
 			if world != null:
-				var ndm := world.get_node_or_null("NpcDialogMenu")
+				var ndm: Node = world.get_node_or_null("NpcDialogMenu")
 				if ndm != null and ndm.has_method("open_for_npc"):
-					ndm.open_for_npc(_npc_name, _npc_role, _role_title)
+					ndm.call("open_for_npc", _npc_name, _npc_role, _role_title)
 		)
 
 	_add_btn("CLOSE", close_box)
@@ -198,7 +202,7 @@ func _offer_npc_quest() -> void:
 	var use_perm: bool = (hearts >= 2)
 	var qdef: Dictionary = lore["perm_quest"] if use_perm else lore["run_favor"]
 	if qm.has_method("register_and_accept_quest"):
-		var msg: String = qm.register_and_accept_quest(qdef, use_perm)
+		var msg: String = String(qm.call("register_and_accept_quest", qdef, use_perm))
 		_apply_display("warm" if use_perm else "serious", String(qdef["desc"]))
 		_status_lbl.text = msg
 		SfxPlayer.play(self, "quest", 0.02)

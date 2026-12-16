@@ -106,7 +106,7 @@ static func attach(parent: Node2D, p_rx: float = 6.0, p_ry: float = 2.6, y_offse
 	if existing != null:
 		return existing
 	var script_res := preload("res://scripts/vfx/world_shadow.gd")
-	var shadow := Node2D.new()
+	var shadow = Node2D.new()
 	shadow.name = "GroundShadow"
 	shadow.set_script(script_res)
 	shadow.rx = p_rx

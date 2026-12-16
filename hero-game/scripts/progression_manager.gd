@@ -34,7 +34,7 @@ var meta_perks: Dictionary = {
 }
 
 const META_PERK_DEFS: Array[Dictionary] = [
-	{"id": "gold_vault", "name": "GOLD VAULT", "desc": "KEEP +100G BETWEEN RUNS", "max": 5, "base_xp": 120, "step_xp": 100},
+	{"id": "gold_vault", "name": "GOLD VAULT", "desc": "KEEP +100G BETWEEN RUNS (50G BASE)", "max": 5, "base_xp": 120, "step_xp": 100},
 	{"id": "merchant_tier", "name": "MERCHANT GUILD", "desc": "UNLOCK T2/T3 MAREN STOCK", "max": 2, "base_xp": 220, "step_xp": 280},
 	{"id": "drop_fortune", "name": "FORTUNE FAVOR", "desc": "+15% GOLD & DROP RATE", "max": 4, "base_xp": 140, "step_xp": 110},
 	{"id": "extra_flask", "name": "MENDING FLASK", "desc": "+1 MAX HEALING FLASK", "max": 3, "base_xp": 180, "step_xp": 160},
@@ -67,8 +67,12 @@ func get_perk_rank(perk_id: String) -> int:
 	return maxi(0, int(meta_perks.get(perk_id, 0)))
 
 
+func get_meta_perk_defs() -> Array[Dictionary]:
+	return META_PERK_DEFS
+
+
 func get_gold_retention_cap() -> int:
-	return get_perk_rank("gold_vault") * 100
+	return 50 + get_perk_rank("gold_vault") * 100
 
 
 func get_merchant_stock_tier() -> int:
@@ -379,7 +383,7 @@ func craft_weapon(weapon_id: String) -> String:
 
 
 func is_blueprint_unlocked(weapon_id: String) -> bool:
-	return unlocked_blueprints.has(weapon_id)
+	return ItemData.is_pre_unlocked(weapon_id) or unlocked_blueprints.has(weapon_id)
 
 
 func unlock_blueprint(weapon_id: String) -> bool:

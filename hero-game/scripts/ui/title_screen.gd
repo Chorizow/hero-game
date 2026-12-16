@@ -1,7 +1,8 @@
 extends Control
 
-# Epic Dark-Fantasy Title Screen — Shattered Citadel Horizon, Fractured Abyssal Rift,
-# Rising Embers, Bastion Silhouettes, & Bold Crest Typography.
+# High-Impact 16-Bit Dark-Fantasy Title Screen:
+# Full-bleed panoramic Continent overview & Hero key art with subtle parallax,
+# drifting ember/ash atmosphere, bold centered crest, and centered menu buttons.
 
 const SaveManager = preload("res://scripts/data/save_manager.gd")
 const GameSettings = preload("res://scripts/data/game_settings.gd")
@@ -15,12 +16,14 @@ const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
 
 const GAME_SCENE_PATH: String = "res://scenes/world/overworld.tscn"
 const CUSTOMIZER_SCENE_PATH: String = "res://scenes/ui/customizer_screen.tscn"
+const KEY_ART_PATH: String = "res://assets/textures/title_key_art.png"
 
 var _anim_t: float = 0.0
 var _embers: Array[Dictionary] = []
-var _stars: Array[Dictionary] = []
+var _parallax_offset: Vector2 = Vector2.ZERO
 var _settings_menu = null
 
+var _key_art_tex: Texture2D = null
 var _main_menu_box: VBoxContainer = null
 var _slot_panel: PanelContainer = null
 var _slot_title_lbl: Label = null
@@ -28,33 +31,25 @@ var _slot_list_box: VBoxContainer = null
 var _slot_mode: String = "load"
 var _continue_btn: Button = null
 var _continue_sub_lbl: Label = null
-var _hero_tex: Texture2D = null
-var _fortress_tex: Texture2D = null
 
 
 func _ready() -> void:
 	GameSettings.ensure_loaded()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	_hero_tex = TextureLoader.load_tex("res://assets/textures/hero_sheet.png")
-	_fortress_tex = TextureLoader.load_tex("res://assets/textures/broken_fortress.png")
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_key_art_tex = TextureLoader.load_tex(KEY_ART_PATH)
 
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 9081
-	for _i in range(44):
+	for _i in range(42):
 		_embers.append({
 			"x": rng.randf_range(0.0, 640.0),
-			"y": rng.randf_range(40.0, 360.0),
-			"vy": rng.randf_range(10.0, 28.0),
-			"vx": rng.randf_range(-8.0, 12.0),
+			"y": rng.randf_range(20.0, 360.0),
+			"vy": rng.randf_range(9.0, 24.0),
+			"vx": rng.randf_range(-10.0, 8.0),
 			"phase": rng.randf_range(0.0, TAU),
-			"size": 2.0 if rng.randf() < 0.72 else 3.0,
-			"hot": rng.randf() < 0.55,
-		})
-	for _i in range(52):
-		_stars.append({
-			"x": floorf(rng.randf_range(4.0, 636.0)),
-			"y": floorf(rng.randf_range(4.0, 145.0)),
-			"phase": rng.randf_range(0.0, TAU),
+			"size": 1.0 if rng.randf() < 0.65 else 2.0,
+			"hot": rng.randf() < 0.62,
 		})
 
 	var music = MusicPlayerScript.new()
@@ -72,9 +67,18 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_anim_t += delta
+	var vp_sz: Vector2 = size if size.x > 10.0 else Vector2(640.0, 360.0)
+	var mp: Vector2 = get_local_mouse_position()
+	var norm := Vector2(
+		clampf((mp.x / maxf(1.0, vp_sz.x)) * 2.0 - 1.0, -1.0, 1.0),
+		clampf((mp.y / maxf(1.0, vp_sz.y)) * 2.0 - 1.0, -1.0, 1.0)
+	)
+	var target_off := Vector2(-norm.x * 6.0, -norm.y * 3.5)
+	_parallax_offset = _parallax_offset.lerp(target_off, minf(1.0, delta * 3.5))
+
 	for e in _embers:
 		e["y"] = float(e["y"]) - float(e["vy"]) * delta
-		e["x"] = float(e["x"]) + (float(e["vx"]) + sin(_anim_t * 1.8 + float(e["phase"])) * 6.0) * delta
+		e["x"] = float(e["x"]) + (float(e["vx"]) + sin(_anim_t * 1.9 + float(e["phase"])) * 5.0) * delta
 		if float(e["y"]) < -6.0:
 			e["y"] = 364.0
 			e["x"] = fposmod(float(e["x"]) + 113.0, 640.0)
@@ -84,169 +88,163 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	var w: float = size.x if size.x > 10.0 else 640.0
 	var h: float = size.y if size.y > 10.0 else 360.0
-	var pulse: float = 0.86 + 0.14 * sin(_anim_t * 2.6)
+	var pulse: float = 0.88 + 0.12 * sin(_anim_t * 2.2)
 
-	# 1) Dramatic multi-band blood-moon & obsidian sky
-	draw_rect(Rect2(0, 0, w, h), Color(0.04, 0.03, 0.06, 1.0))
-	draw_rect(Rect2(0, h * 0.16, w, h * 0.24), Color(0.09, 0.04, 0.09, 0.90))
-	draw_rect(Rect2(0, h * 0.36, w, h * 0.22), Color(0.18, 0.06, 0.09, 0.85))
-	draw_rect(Rect2(0, h * 0.52, w, h * 0.16), Color(0.28, 0.10, 0.08, 0.72))
+	# 1) Full-bleed panoramic Continent & Hero key art with subtle parallax overscan
+	if _key_art_tex != null:
+		var pad_x: float = 10.0
+		var pad_y: float = 6.0
+		var art_rect := Rect2(
+			Vector2(-pad_x, -pad_y) + _parallax_offset,
+			Vector2(w + pad_x * 2.0, h + pad_y * 2.0)
+		)
+		draw_texture_rect(_key_art_tex, art_rect, false)
+	else:
+		draw_rect(Rect2(0, 0, w, h), Color(0.05, 0.04, 0.08, 1.0))
 
-	# Twinkling stars in upper obsidian sky
-	for st in _stars:
-		var a: float = 0.22 + 0.45 * (0.5 + 0.5 * sin(_anim_t * 2.1 + float(st["phase"])))
-		draw_rect(Rect2(Vector2(float(st["x"]), float(st["y"])), Vector2(1.0, 1.0)), Color(0.95, 0.88, 0.78, a))
+	# 2) Subtle eclipse pulse shimmer over the upper-left eclipse sun
+	var eclipse_c := Vector2(w * 0.362, h * 0.132) + _parallax_offset * 0.85
+	PixelDraw.draw_pixel_diamond(self, eclipse_c, 30.0 * pulse, Color(1.0, 0.72, 0.32, 0.07), 2.0)
 
-	# 2) Fractured Eclipse / Abyssal Rift towering over the Dark Lord's horizon (right-center)
-	var rift_c := Vector2(floorf(w * 0.73), floorf(h * 0.35))
-	PixelDraw.draw_pixel_diamond(self, rift_c, 92.0 * pulse, Color(0.68, 0.14, 0.18, 0.14), 4.0)
-	PixelDraw.draw_pixel_diamond(self, rift_c, 62.0 * pulse, Color(0.92, 0.28, 0.18, 0.22), 4.0)
-	PixelDraw.draw_pixel_diamond(self, rift_c, 34.0 * pulse, Color(1.0, 0.66, 0.28, 0.34), 2.0)
-	# Vertical crimson-gold rift tear splitting the sky
-	draw_rect(Rect2(rift_c + Vector2(-4, -56), Vector2(8, 112)), Color(0.96, 0.32, 0.20, 0.32 * pulse))
-	draw_rect(Rect2(rift_c + Vector2(-2, -46), Vector2(4, 92)), Color(1.0, 0.86, 0.54, 0.82 * pulse))
+	# 3) Soft central atmospheric scrim so centered title & buttons pop cleanly without hiding the art
+	var scrim_w: float = 216.0
+	draw_rect(Rect2((w - scrim_w) * 0.5, 0.0, scrim_w, h), Color(0.03, 0.02, 0.05, 0.24))
+	draw_rect(Rect2(0.0, 0.0, w, 58.0), Color(0.03, 0.02, 0.05, 0.30))
+	draw_rect(Rect2(0.0, h - 22.0, w, 22.0), Color(0.03, 0.02, 0.05, 0.42))
 
-	# 3) Jagged dark volcanic peaks & distant ruined fortress spires
-	var ridge_far := PackedVector2Array([
-		Vector2(0, h * 0.66), Vector2(72, h * 0.50), Vector2(148, h * 0.58),
-		Vector2(236, h * 0.44), Vector2(332, h * 0.55), Vector2(418, h * 0.42),
-		Vector2(490, h * 0.48), Vector2(560, h * 0.37), Vector2(w, h * 0.52),
-		Vector2(w, h), Vector2(0, h),
-	])
-	draw_colored_polygon(ridge_far, Color(0.06, 0.04, 0.07, 1.0))
-
-	# Distant shattered citadel keep on the right ridge
-	if _fortress_tex != null:
-		draw_texture_rect(_fortress_tex, Rect2(Vector2(w * 0.62, h * 0.44), Vector2(150.0, 136.0)), false, Color(0.55, 0.42, 0.46, 0.92))
-
-	# 4) Foreground craggy cliff ledge where the Hero stands overlooking the blighted Continent
-	var cliff := PackedVector2Array([
-		Vector2(0, h * 0.78), Vector2(210, h * 0.74), Vector2(390, h * 0.76),
-		Vector2(505, h * 0.68), Vector2(595, h * 0.72), Vector2(w, h * 0.70),
-		Vector2(w, h), Vector2(0, h),
-	])
-	draw_colored_polygon(cliff, Color(0.05, 0.04, 0.05, 1.0))
-
-	# Glowing Haven Beacon brazier & Hero silhouette on the cliff overlooking the citadel
-	var hero_pos := Vector2(floorf(w * 0.60), floorf(h * 0.70))
-	PixelDraw.draw_pixel_diamond(self, hero_pos + Vector2(22, -6), 24.0 * pulse, Color(1.0, 0.58, 0.18, 0.24), 2.0)
-	var bob: float = floorf(sin(_anim_t * 2.4) * 1.0)
-	if _hero_tex != null:
-		draw_texture_rect_region(_hero_tex, Rect2(hero_pos + Vector2(-14, -22 + bob), Vector2(42, 42)), Rect2(0, 0, 28, 28))
-
-	# 5) Rising ash & glowing cinder embers across the entire frame
+	# 4) Rising cinder embers & drifting ash particles across the scene
 	for e in _embers:
 		var sz: float = float(e["size"])
-		var col: Color = Color(1.0, 0.58, 0.22, 0.85) if bool(e["hot"]) else Color(0.86, 0.76, 0.68, 0.45)
+		var col: Color = Color(1.0, 0.62, 0.24, 0.88) if bool(e["hot"]) else Color(0.92, 0.84, 0.74, 0.42)
 		draw_rect(Rect2(Vector2(floorf(float(e["x"])), floorf(float(e["y"]))), Vector2(sz, sz)), col)
-
-	# Dramatic bottom & left vignette bands for sharp text contrast
-	draw_rect(Rect2(0, 0, 286, h), Color(0.03, 0.02, 0.04, 0.44))
 
 
 func _build_ui() -> void:
-	var left_margin := MarginContainer.new()
-	left_margin.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	left_margin.offset_left = 32.0
-	left_margin.offset_top = 28.0
-	left_margin.offset_right = 296.0
-	left_margin.offset_bottom = -24.0
-	add_child(left_margin)
-
-	var left_v := VBoxContainer.new()
-	left_v.add_theme_constant_override("separation", 6)
-	left_margin.add_child(left_v)
+	# Centered vertical stack: Bold Crest at upper-center + Compact Menu Panel dead-center
+	var center_box := VBoxContainer.new()
+	center_box.set_anchors_preset(Control.PRESET_CENTER)
+	center_box.offset_left = -126.0
+	center_box.offset_right = 126.0
+	center_box.offset_top = -142.0
+	center_box.offset_bottom = 136.0
+	center_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	center_box.add_theme_constant_override("separation", 4)
+	add_child(center_box)
 
 	var kicker_lbl := Label.new()
-	kicker_lbl.text = "ACT I  •  THE UNDYING CYCLE"
+	kicker_lbl.text = "ACT I  ·  THE UNDYING CYCLE"
+	kicker_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	kicker_lbl.add_theme_font_size_override("font_size", 5)
-	kicker_lbl.add_theme_color_override("font_color", Color(0.96, 0.52, 0.34, 0.96))
+	kicker_lbl.add_theme_color_override("font_color", Color(1.0, 0.76, 0.42, 0.98))
+	kicker_lbl.add_theme_color_override("font_shadow_color", Color(0.04, 0.02, 0.04, 0.98))
+	kicker_lbl.add_theme_constant_override("shadow_offset_x", 1)
+	kicker_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	UiTheme.apply_to_control(kicker_lbl)
-	left_v.add_child(kicker_lbl)
+	center_box.add_child(kicker_lbl)
 
 	var title_lbl := Label.new()
-	title_lbl.text = "HERO GAME"
+	title_lbl.text = "ASHBOUND"
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_lbl.add_theme_font_size_override("font_size", 22)
-	title_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.50, 1.0))
-	title_lbl.add_theme_color_override("font_shadow_color", Color(0.18, 0.04, 0.06, 0.96))
+	title_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.56, 1.0))
+	title_lbl.add_theme_color_override("font_shadow_color", Color(0.10, 0.03, 0.05, 0.98))
 	title_lbl.add_theme_constant_override("shadow_offset_x", 2)
 	title_lbl.add_theme_constant_override("shadow_offset_y", 2)
 	UiTheme.apply_to_control(title_lbl)
-	left_v.add_child(title_lbl)
+	center_box.add_child(title_lbl)
 
 	var sub_lbl := Label.new()
 	sub_lbl.text = "CHRONICLES OF THE BLIGHTED CONTINENT"
+	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub_lbl.add_theme_font_size_override("font_size", 5)
-	sub_lbl.add_theme_color_override("font_color", Color(0.88, 0.80, 0.66, 0.95))
+	sub_lbl.add_theme_color_override("font_color", Color(0.94, 0.88, 0.74, 0.98))
+	sub_lbl.add_theme_color_override("font_shadow_color", Color(0.04, 0.02, 0.05, 0.98))
+	sub_lbl.add_theme_constant_override("shadow_offset_x", 1)
+	sub_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	UiTheme.apply_to_control(sub_lbl)
-	left_v.add_child(sub_lbl)
+	center_box.add_child(sub_lbl)
 
+	var rule_wrap := CenterContainer.new()
+	center_box.add_child(rule_wrap)
 	var rule_bar := ColorRect.new()
-	rule_bar.custom_minimum_size = Vector2(210, 2)
-	rule_bar.color = Color(0.86, 0.62, 0.28, 0.85)
-	left_v.add_child(rule_bar)
+	rule_bar.custom_minimum_size = Vector2(168, 2)
+	rule_bar.color = Color(0.92, 0.68, 0.30, 0.92)
+	rule_wrap.add_child(rule_bar)
 
 	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 8)
-	left_v.add_child(spacer)
+	spacer.custom_minimum_size = Vector2(0, 10)
+	center_box.add_child(spacer)
+
+	# Sleek centered semi-transparent dark-tome menu frame
+	var menu_wrap := CenterContainer.new()
+	center_box.add_child(menu_wrap)
 
 	var menu_panel := PanelContainer.new()
+	menu_panel.custom_minimum_size = Vector2(174.0, 0.0)
 	UiTheme.apply_to_control(menu_panel)
-	menu_panel.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
-	left_v.add_child(menu_panel)
-
-	var inner := PanelContainer.new()
-	inner.add_theme_stylebox_override("panel", UiTheme.get_tome_page_style())
-	menu_panel.add_child(inner)
+	var frame_sb := StyleBoxFlat.new()
+	frame_sb.bg_color = Color(0.06, 0.05, 0.09, 0.82)
+	frame_sb.border_color = Color(0.84, 0.66, 0.32, 0.96)
+	frame_sb.set_border_width_all(1)
+	frame_sb.content_margin_left = 8.0
+	frame_sb.content_margin_right = 8.0
+	frame_sb.content_margin_top = 8.0
+	frame_sb.content_margin_bottom = 8.0
+	menu_panel.add_theme_stylebox_override("panel", frame_sb)
+	menu_wrap.add_child(menu_panel)
 
 	_main_menu_box = VBoxContainer.new()
 	_main_menu_box.add_theme_constant_override("separation", 5)
-	inner.add_child(_main_menu_box)
+	menu_panel.add_child(_main_menu_box)
 
 	_continue_btn = Button.new()
 	_continue_btn.text = "CONTINUE JOURNEY"
-	_continue_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_continue_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_continue_btn.pressed.connect(_on_continue_pressed)
 	_main_menu_box.add_child(_continue_btn)
 
 	_continue_sub_lbl = Label.new()
-	_continue_sub_lbl.add_theme_font_size_override("font_size", 5)
-	_continue_sub_lbl.add_theme_color_override("font_color", Color(0.84, 0.80, 0.64, 0.92))
+	_continue_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_continue_sub_lbl.add_theme_font_size_override("font_size", 4)
+	_continue_sub_lbl.add_theme_color_override("font_color", Color(0.88, 0.84, 0.68, 0.96))
 	_main_menu_box.add_child(_continue_sub_lbl)
 
 	var new_btn := Button.new()
 	new_btn.text = "NEW JOURNEY"
-	new_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	new_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	new_btn.pressed.connect(_on_new_journey_pressed)
 	_main_menu_box.add_child(new_btn)
 
 	var load_btn := Button.new()
-	load_btn.text = "LOAD JOURNEY (SLOTS)"
-	load_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	load_btn.text = "LOAD JOURNEY"
+	load_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	load_btn.pressed.connect(_on_load_journey_pressed)
 	_main_menu_box.add_child(load_btn)
 
 	var settings_btn := Button.new()
 	settings_btn.text = "SETTINGS & CONTROLS"
-	settings_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	settings_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	settings_btn.pressed.connect(_on_settings_pressed)
 	_main_menu_box.add_child(settings_btn)
 
 	var quit_btn := Button.new()
 	quit_btn.text = "QUIT GAME"
-	quit_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	quit_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	quit_btn.pressed.connect(_on_quit_pressed)
 	_main_menu_box.add_child(quit_btn)
 
 	var ver_lbl := Label.new()
-	ver_lbl.text = "BETA v0.11.0  •  THE CONTINENT"
+	ver_lbl.text = "ACT I BUILD v0.12.0  ·  THE CONTINENT"
 	ver_lbl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	ver_lbl.offset_left = 14.0
-	ver_lbl.offset_top = -18.0
+	ver_lbl.offset_left = 10.0
+	ver_lbl.offset_top = -16.0
 	ver_lbl.offset_right = 240.0
-	ver_lbl.offset_bottom = -4.0
-	ver_lbl.add_theme_font_size_override("font_size", 5)
-	ver_lbl.add_theme_color_override("font_color", Color(0.76, 0.70, 0.56, 0.82))
+	ver_lbl.offset_bottom = -3.0
+	ver_lbl.add_theme_font_size_override("font_size", 4)
+	ver_lbl.add_theme_color_override("font_color", Color(0.86, 0.80, 0.66, 0.90))
+	ver_lbl.add_theme_color_override("font_shadow_color", Color(0.03, 0.02, 0.04, 0.95))
+	ver_lbl.add_theme_constant_override("shadow_offset_x", 1)
+	ver_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	UiTheme.apply_to_control(ver_lbl)
 	add_child(ver_lbl)
 
@@ -303,13 +301,12 @@ func _refresh_continue_button() -> void:
 		var s := SaveManager.get_slot_summary(recent)
 		_continue_btn.visible = true
 		_continue_sub_lbl.visible = true
-		var run_tag: String = " · IN RUN RM %d/15" % int(s.get("run_room", 1)) if bool(s.get("in_run", false)) else ""
-		_continue_sub_lbl.text = "  Slot %d: %s (Lv.%d%s) — %s" % [
+		var run_tag: String = " · RUN RM %d/15" % int(s.get("run_room", 1)) if bool(s.get("in_run", false)) else ""
+		_continue_sub_lbl.text = "Slot %d: %s (Lv.%d%s)" % [
 			recent,
 			String(s.get("hero_name", "Hero")),
 			int(s.get("level", 1)),
 			run_tag,
-			String(s.get("updated_at", "")),
 		]
 	else:
 		_continue_btn.visible = false

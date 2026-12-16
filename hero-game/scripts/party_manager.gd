@@ -8,8 +8,11 @@ const CompanionScene = preload("res://scenes/entities/companion.tscn")
 const VocationData = preload("res://scripts/data/vocation_data.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 
-# Duo Party Only: Hero + 0 or 1 Hired Guild Adventurer (-1 = Solo)
-var hired_adventurer_idx: int = -1
+# 4-Party System: Hero + up to 3 Hired Guild Adventurers
+const MAX_COMPANIONS: int = 3
+
+var hired_adventurer_indices: Array[int] = []
+var hired_adventurer_idx: int = -1 # Legacy primary slot mirror for compatibility
 var command_mode: int = 0 # 0=GO, 1=COME, 2=HELP
 var active_companions: Array[Node] = []
 
@@ -27,6 +30,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		set_party_command(1)
 	elif event.is_action_pressed("cmd_help"):
 		set_party_command(2)
+	elif event.is_action_pressed("command_toggle"):
+		set_party_command((command_mode + 1) % 3)
 
 
 func get_command_label() -> String:
@@ -48,29 +53,70 @@ func set_party_command(mode: int) -> void:
 	command_mode_changed.emit(get_command_label())
 	var hero := _find_hero()
 	if hero != null and not active_companions.is_empty():
-		CombatVfx.spawn_popup(get_parent(), hero.global_position, "ALLY: " + get_command_label(), Color(0.62, 0.98, 0.86, 1.0))
+		var prefix: String = "PARTY: " if active_companions.size() > 1 else "ALLY: "
+		CombatVfx.spawn_popup(get_parent(), hero.global_position, prefix + get_command_label(), Color(0.62, 0.98, 0.86, 1.0))
 
 
 func has_hired_adventurer() -> bool:
-	return hired_adventurer_idx >= 0 and hired_adventurer_idx < VocationData.NPC_ROSTER.size()
+	return not hired_adventurer_indices.is_empty()
+
+
+func is_adventurer_hired(roster_idx: int) -> bool:
+	return hired_adventurer_indices.has(roster_idx)
+
+
+func get_party_count() -> int:
+	return 1 + hired_adventurer_indices.size()
+
+
+func can_hire_more() -> bool:
+	return hired_adventurer_indices.size() < MAX_COMPANIONS
 
 
 func get_hired_label() -> String:
-	if not has_hired_adventurer():
-		return "SOLO"
-	var npc: Dictionary = VocationData.NPC_ROSTER[hired_adventurer_idx]
-	return "%s (%s)" % [String(npc["name"]).to_upper(), String(npc.get("role", "ALLY"))]
+	if hired_adventurer_indices.is_empty():
+		return "SOLO (1/4)"
+	var names: Array[String] = []
+	for idx in hired_adventurer_indices:
+		if idx >= 0 and idx < VocationData.NPC_ROSTER.size():
+			names.append(String(VocationData.NPC_ROSTER[idx]["name"]).to_upper())
+	return "%d/4 · %s" % [get_party_count(), ", ".join(names)]
 
 
-func hire_adventurer(roster_idx: int) -> void:
+func _sync_legacy_index() -> void:
+	hired_adventurer_idx = hired_adventurer_indices[0] if not hired_adventurer_indices.is_empty() else -1
+
+
+func set_hired_indices(indices: Array) -> void:
+	hired_adventurer_indices.clear()
+	for raw in indices:
+		var idx: int = int(raw)
+		if idx >= 0 and idx < VocationData.NPC_ROSTER.size() and not hired_adventurer_indices.has(idx):
+			hired_adventurer_indices.append(idx)
+			if hired_adventurer_indices.size() >= MAX_COMPANIONS:
+				break
+	_sync_legacy_index()
+
+
+func hire_adventurer(roster_idx: int) -> bool:
 	if roster_idx < 0 or roster_idx >= VocationData.NPC_ROSTER.size():
-		return
-	hired_adventurer_idx = roster_idx
+		return false
+	if hired_adventurer_indices.has(roster_idx):
+		return false
+	if hired_adventurer_indices.size() >= MAX_COMPANIONS:
+		return false
+	hired_adventurer_indices.append(roster_idx)
+	_sync_legacy_index()
 	rebuild_party()
+	return true
 
 
-func dismiss_adventurer() -> void:
-	hired_adventurer_idx = -1
+func dismiss_adventurer(roster_idx: int = -1) -> void:
+	if roster_idx < 0:
+		hired_adventurer_indices.clear()
+	else:
+		hired_adventurer_indices.erase(roster_idx)
+	_sync_legacy_index()
 	rebuild_party()
 
 
@@ -87,9 +133,16 @@ func rebuild_party() -> void:
 	var hero := _find_hero()
 	var base_pos := hero.global_position if hero != null else Vector2.ZERO
 
-	if has_hired_adventurer():
-		var npc: Dictionary = VocationData.NPC_ROSTER[hired_adventurer_idx]
-		var comp := _spawn_companion(arena, 0, String(npc["name"]), String(npc["vocation"]), false, base_pos)
+	# Sync if legacy field was set directly without array
+	if hired_adventurer_indices.is_empty() and hired_adventurer_idx >= 0 and hired_adventurer_idx < VocationData.NPC_ROSTER.size():
+		hired_adventurer_indices.append(hired_adventurer_idx)
+
+	for slot_i in range(hired_adventurer_indices.size()):
+		var r_idx: int = hired_adventurer_indices[slot_i]
+		if r_idx < 0 or r_idx >= VocationData.NPC_ROSTER.size():
+			continue
+		var npc: Dictionary = VocationData.NPC_ROSTER[r_idx]
+		var comp := _spawn_companion(arena, slot_i, String(npc["name"]), String(npc["vocation"]), false, base_pos)
 		active_companions.append(comp)
 
 	command_mode_changed.emit(get_command_label())
@@ -98,7 +151,9 @@ func rebuild_party() -> void:
 
 func _spawn_companion(arena: Node, slot_idx: int, p_name: String, p_vocation: String, p_permanent: bool, base_pos: Vector2) -> Node:
 	var comp := CompanionScene.instantiate()
-	var spawn_pos: Vector2 = base_pos + Vector2(26.0, 10.0)
+	var cfg: Dictionary = VocationData.get_vocation(p_vocation)
+	var form_off: Vector2 = cfg.get("formation_offset", Vector2(24.0, 10.0)) as Vector2
+	var spawn_pos: Vector2 = base_pos + form_off + Vector2(0.0, float(slot_idx) * 4.0)
 	comp.global_position = spawn_pos
 	comp.visible = true
 	comp.z_index = 0

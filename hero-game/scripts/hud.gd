@@ -48,9 +48,6 @@ var _st_fill_dd: ColorRect = null
 var _mp_fill_dd: ColorRect = null
 var _hp_target_ratio: float = 1.0
 var _weapon_strip_lbl: Label = null
-var _ally_pill: PanelContainer = null
-var _ally_name_lbl: Label = null
-var _ally_hp_fill: ColorRect = null
 
 # Bottom-right circular ornate Skill Medallions ([1] [2] [3] [R])
 var _cross_root: Control = null
@@ -272,41 +269,6 @@ func _build_compact_bottom_center_bars() -> void:
 	_mp_fill_dd.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	mp_bg.add_child(_mp_fill_dd)
 
-	# Compact Duo Ally status pill docked just above the Hero bar when hired
-	_ally_pill = PanelContainer.new()
-	_ally_pill.position = Vector2(22.0, -18.0)
-	_ally_pill.size = Vector2(108.0, 15.0)
-	_ally_pill.visible = false
-	_ally_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UiTheme.apply_to_control(_ally_pill)
-	_ally_pill.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
-	_bars_root.add_child(_ally_pill)
-
-	var avb := VBoxContainer.new()
-	avb.add_theme_constant_override("separation", 1)
-	avb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ally_pill.add_child(avb)
-
-	_ally_name_lbl = Label.new()
-	_ally_name_lbl.text = "ALLY"
-	_ally_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_ally_name_lbl.add_theme_font_size_override("font_size", 4)
-	_ally_name_lbl.add_theme_color_override("font_color", Color(0.68, 0.92, 1.0, 1.0))
-	_ally_name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	avb.add_child(_ally_name_lbl)
-
-	var ahp_bg := ColorRect.new()
-	ahp_bg.custom_minimum_size = Vector2(0, 2)
-	ahp_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ahp_bg.color = Color(0.10, 0.14, 0.18, 0.96)
-	ahp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	avb.add_child(ahp_bg)
-
-	_ally_hp_fill = ColorRect.new()
-	_ally_hp_fill.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_ally_hp_fill.color = Color(0.36, 0.84, 0.98, 1.0)
-	_ally_hp_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ahp_bg.add_child(_ally_hp_fill)
 
 
 func _build_circular_skill_bar() -> void:
@@ -437,7 +399,7 @@ func _build_floorplan_minimap() -> void:
 
 	_minimap_biome_lbl = Label.new()
 	_minimap_biome_lbl.position = Vector2(0, 60)
-	_minimap_biome_lbl.size = Vector2(148, 8)
+	_minimap_biome_lbl.size = Vector2(188, 8)
 	_minimap_biome_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_minimap_biome_lbl.text = "HAVEN"
 	_minimap_biome_lbl.add_theme_font_size_override("font_size", 4)
@@ -600,7 +562,7 @@ func _apply_settings() -> void:
 	_minimap_ctrl.size = Vector2(map_dim + 4.0, map_dim)
 	_minimap_ctrl.custom_minimum_size = Vector2(map_dim + 4.0, map_dim)
 	_minimap_biome_lbl.position = Vector2(0, map_dim + 3.0)
-	_minimap_biome_lbl.size.x = maxf(map_dim + 16.0, 148.0)
+	_minimap_biome_lbl.size.x = maxf(map_dim + 16.0, 188.0)
 	if _minimap_rpg_row != null:
 		_minimap_rpg_row.position = Vector2(0, map_dim + 11.0)
 		_minimap_rpg_row.size.x = maxf(map_dim + 16.0, 148.0)
@@ -700,8 +662,8 @@ func show_biome_banner(region_name: String) -> void:
 	_wave_label.text = region_name.to_upper()
 	if _minimap_biome_lbl != null:
 		var short_name := region_name.to_upper()
-		if short_name.length() > 28:
-			short_name = short_name.substr(0, 28)
+		if short_name.length() > 36:
+			short_name = short_name.substr(0, 36)
 		_minimap_biome_lbl.text = short_name
 	_biome_banner.text = region_name.to_upper()
 	_biome_banner.visible = true
@@ -885,8 +847,6 @@ func _on_party_updated() -> void:
 		_comp_labels[i].visible = false
 
 	if _party_manager == null or not ("active_companions" in _party_manager):
-		if _ally_pill != null:
-			_ally_pill.visible = false
 		return
 
 	var comps: Array = _party_manager.active_companions
@@ -907,17 +867,9 @@ func _on_party_updated() -> void:
 			if not comp.downed_state_changed.is_connected(cb_down):
 				comp.downed_state_changed.connect(cb_down)
 		_refresh_companion_row(i)
-	_refresh_ally_pill()
-
-
-func _refresh_ally_pill() -> void:
-	if _ally_pill != null:
-		_ally_pill.visible = false
 
 
 func _refresh_companion_row(slot_idx: int) -> void:
-	if slot_idx == 0:
-		_refresh_ally_pill()
 	if slot_idx < 0 or slot_idx >= _comp_labels.size():
 		return
 	var comp = _slot_companions[slot_idx]

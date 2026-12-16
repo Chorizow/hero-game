@@ -79,7 +79,7 @@ func break_prop(knockback: Vector2) -> void:
 		CombatVfx.spawn_sparks(parent_world, global_position, dir, c2, 6, 2.6, 16.0, 44.0)
 		CombatVfx.spawn_ring(parent_world, global_position, Color(c1.r, c1.g, c1.b, 0.65), 4.0, 16.0, 0.16)
 		if gold_drop > 0:
-			var drop := Node2D.new()
+			var drop = Node2D.new()
 			drop.set_script(WorldDropScript)
 			drop.drop_kind = "coin"
 			drop.amount = gold_drop

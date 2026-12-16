@@ -12,6 +12,7 @@ const PortraitData = preload("res://scripts/data/portrait_data.gd")
 const SaveManager = preload("res://scripts/data/save_manager.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
+const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
 
 var _active_id: String = ""
 var _slides: Array[Dictionary] = []
@@ -365,9 +366,9 @@ func _draw_animated_scene() -> void:
 				flash = 0.35
 			c.draw_rect(Rect2(0.0, top_y, w, bot_y - top_y), Color(0.05 + flash * 0.4, 0.04 + flash * 0.25, 0.11 + flash * 0.5, 1.0))
 			# Eclipsed moon halo
-			c.draw_circle(Vector2(475.0, 86.0), 34.0, Color(0.76, 0.34, 0.48, 0.16))
-			c.draw_circle(Vector2(475.0, 86.0), 20.0, Color(0.96, 0.62, 0.40, 0.48))
-			c.draw_circle(Vector2(475.0, 86.0), 16.0, Color(0.05, 0.03, 0.09, 1.0))
+			PixelDraw.draw_pixel_disc(c, Vector2(475.0, 86.0), 34.0, Color(0.76, 0.34, 0.48, 0.16), 2.0)
+			PixelDraw.draw_pixel_disc(c, Vector2(475.0, 86.0), 20.0, Color(0.96, 0.62, 0.40, 0.48), 2.0)
+			PixelDraw.draw_pixel_disc(c, Vector2(475.0, 86.0), 16.0, Color(0.05, 0.03, 0.09, 1.0), 2.0)
 			# Distant jagged Continent silhouette
 			var ridge_pts := PackedVector2Array([
 				Vector2(340.0, 178.0), Vector2(395.0, 140.0), Vector2(438.0, 152.0),
@@ -395,7 +396,7 @@ func _draw_animated_scene() -> void:
 			])
 			c.draw_colored_polygon(sail, Color(0.82, 0.78, 0.72, 0.88))
 			# Warm ship bow lantern
-			c.draw_circle(Vector2(ship_x + 34.0, ship_y - 10.0 - bob_tilt), 10.0, Color(1.0, 0.78, 0.32, 0.25))
+			PixelDraw.draw_pixel_disc(c, Vector2(ship_x + 34.0, ship_y - 10.0 - bob_tilt), 10.0, Color(1.0, 0.78, 0.32, 0.25), 2.0)
 			c.draw_rect(Rect2(ship_x + 32.0, ship_y - 12.0 - bob_tilt, 4.0, 4.0), Color(1.0, 0.92, 0.56, 1.0))
 			# Rolling dark ocean wave layers
 			for layer_i in range(3):
@@ -434,8 +435,8 @@ func _draw_animated_scene() -> void:
 			var ly_bob: float = absf(sin(t * 5.0)) * 2.0 if ly_x > 310.5 else 0.0
 			# Lantern glow halo
 			var lan_p := Vector2(ly_x - 14.0, 198.0 - ly_bob)
-			c.draw_circle(lan_p, 42.0 + sin(t * 6.0) * 3.0, Color(1.0, 0.78, 0.34, 0.16))
-			c.draw_circle(lan_p, 18.0, Color(1.0, 0.86, 0.44, 0.34))
+			PixelDraw.draw_pixel_disc(c, lan_p, 42.0 + sin(t * 6.0) * 3.0, Color(1.0, 0.78, 0.34, 0.16), 2.0)
+			PixelDraw.draw_pixel_disc(c, lan_p, 18.0, Color(1.0, 0.86, 0.44, 0.34), 2.0)
 			c.draw_rect(Rect2(lan_p.x - 2.0, lan_p.y - 3.0, 5.0, 6.0), Color(1.0, 0.96, 0.74, 1.0))
 			# Hooded robe silhouette
 			c.draw_rect(Rect2(ly_x - 7.0, 194.0 - ly_bob, 14.0, 26.0), Color(0.26, 0.20, 0.42, 1.0))
@@ -445,7 +446,7 @@ func _draw_animated_scene() -> void:
 			for m_i in range(10):
 				var mx: float = fmod(float(m_i * 78) + t * 14.0, 660.0) - 20.0
 				var my: float = 136.0 + sin(t + float(m_i)) * 12.0
-				c.draw_circle(Vector2(mx, my), 18.0, Color(0.46, 0.24, 0.62, 0.12))
+				PixelDraw.draw_pixel_disc(c, Vector2(mx, my), 18.0, Color(0.46, 0.24, 0.62, 0.12), 2.0)
 
 		"awakening":
 			# Cozy candlelit Haven cottage interior where the Hero wakes up!
@@ -460,7 +461,7 @@ func _draw_animated_scene() -> void:
 				c.draw_line(Vector2(60.0, fy), Vector2(580.0, fy), Color(0.14, 0.09, 0.06, 0.8), 1.0)
 			# Cottage window showing misty moonlit night outside
 			c.draw_rect(Rect2(124.0, 74.0, 76.0, 56.0), Color(0.07, 0.09, 0.18, 1.0))
-			c.draw_circle(Vector2(174.0, 92.0), 9.0, Color(0.92, 0.88, 0.76, 0.85))
+			PixelDraw.draw_pixel_disc(c, Vector2(174.0, 92.0), 9.0, Color(0.92, 0.88, 0.76, 0.85), 2.0)
 			c.draw_rect(Rect2(124.0, 74.0, 76.0, 56.0), Color(0.32, 0.21, 0.13, 1.0), false, 4.0)
 			c.draw_line(Vector2(162.0, 74.0), Vector2(162.0, 130.0), Color(0.32, 0.21, 0.13, 1.0), 3.0)
 			c.draw_line(Vector2(124.0, 102.0), Vector2(200.0, 102.0), Color(0.32, 0.21, 0.13, 1.0), 3.0)
@@ -468,9 +469,9 @@ func _draw_animated_scene() -> void:
 			c.draw_rect(Rect2(458.0, 100.0, 72.0, 72.0), Color(0.24, 0.22, 0.25, 1.0))
 			c.draw_rect(Rect2(474.0, 126.0, 40.0, 46.0), Color(0.06, 0.04, 0.05, 1.0))
 			var flk: float = sin(t * 11.0) * 3.0
-			c.draw_circle(Vector2(494.0, 152.0), 48.0 + flk, Color(1.0, 0.62, 0.22, 0.14))
-			c.draw_circle(Vector2(494.0, 156.0), 14.0 + flk * 0.5, Color(1.0, 0.56, 0.16, 0.88))
-			c.draw_circle(Vector2(494.0, 159.0), 8.0, Color(1.0, 0.88, 0.42, 0.96))
+			PixelDraw.draw_pixel_disc(c, Vector2(494.0, 152.0), 48.0 + flk, Color(1.0, 0.62, 0.22, 0.14), 2.0)
+			PixelDraw.draw_pixel_disc(c, Vector2(494.0, 156.0), 14.0 + flk * 0.5, Color(1.0, 0.56, 0.16, 0.88), 2.0)
+			PixelDraw.draw_pixel_disc(c, Vector2(494.0, 159.0), 8.0, Color(1.0, 0.88, 0.42, 0.96), 2.0)
 			# Wooden cot/bed with Hero sitting up as they wake!
 			c.draw_rect(Rect2(204.0, 174.0, 104.0, 32.0), Color(0.34, 0.21, 0.13, 1.0))
 			c.draw_rect(Rect2(210.0, 166.0, 92.0, 20.0), Color(0.76, 0.72, 0.64, 1.0))
@@ -484,7 +485,7 @@ func _draw_animated_scene() -> void:
 			c.draw_rect(Rect2(hx - 7.0, hy - 6.0, 14.0, 5.0), Color(0.36, 0.22, 0.14, 1.0))
 			# Waykeeper Lyraen beside the bed tending a warm lantern
 			var ly_y: float = 154.0 + sin(t * 2.2) * 1.2
-			c.draw_circle(Vector2(354.0, ly_y + 10.0), 34.0 + flk, Color(1.0, 0.82, 0.40, 0.15))
+			PixelDraw.draw_pixel_disc(c, Vector2(354.0, ly_y + 10.0), 34.0 + flk, Color(1.0, 0.82, 0.40, 0.15), 2.0)
 			c.draw_rect(Rect2(344.0, ly_y + 10.0, 20.0, 34.0), Color(0.32, 0.24, 0.54, 1.0))
 			c.draw_rect(Rect2(346.0, ly_y + 10.0, 16.0, 6.0), Color(0.92, 0.78, 0.36, 1.0))
 			c.draw_rect(Rect2(347.0, ly_y - 4.0, 14.0, 14.0), Color(0.94, 0.82, 0.72, 1.0))
@@ -500,10 +501,10 @@ func _draw_animated_scene() -> void:
 			c.draw_rect(Rect2(266.0, 86.0, 108.0, 96.0), Color(0.22, 0.23, 0.28, 1.0))
 			c.draw_rect(Rect2(284.0, 104.0, 72.0, 78.0), Color(0.10, 0.18, 0.20, 1.0))
 			var pulse_g: float = 0.65 + 0.35 * sin(t * 2.6)
-			c.draw_circle(Vector2(320.0, 142.0), 42.0 * pulse_g, Color(0.32, 0.92, 0.74, 0.22))
+			PixelDraw.draw_pixel_disc(c, Vector2(320.0, 142.0), 42.0 * pulse_g, Color(0.32, 0.92, 0.74, 0.22), 2.0)
 			c.draw_rect(Rect2(292.0, 112.0, 56.0, 68.0), Color(0.30, 0.88, 0.72, 0.34 * pulse_g))
 			# Drifting golden fireflies
 			for f_i in range(22):
 				var fx: float = 80.0 + float((f_i * 47) % 480) + sin(t * 1.4 + float(f_i)) * 12.0
 				var fy: float = 64.0 + float((f_i * 31) % 160) + cos(t * 1.7 + float(f_i)) * 8.0
-				c.draw_circle(Vector2(fx, fy), 2.0, Color(1.0, 0.92, 0.56, 0.85))
+				PixelDraw.draw_pixel_disc(c, Vector2(fx, fy), 2.0, Color(1.0, 0.92, 0.56, 0.85), 2.0)
