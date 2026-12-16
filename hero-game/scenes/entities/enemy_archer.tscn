@@ -41,7 +41,7 @@ shape = SubResource("CircleShape2D_archer")
 
 [node name="HealthComponent" type="Node" parent="."]
 script = ExtResource("2_health_script")
-max_hp = 65
+max_hp = 72
 
 [node name="HurtboxComponent" type="Area2D" parent="." node_paths=PackedStringArray("health_component")]
 collision_layer = 4

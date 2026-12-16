@@ -1,5 +1,8 @@
 extends Control
 
+# Epic Dark-Fantasy Title Screen — Shattered Citadel Horizon, Fractured Abyssal Rift,
+# Rising Embers, Bastion Silhouettes, & Bold Crest Typography.
+
 const SaveManager = preload("res://scripts/data/save_manager.gd")
 const GameSettings = preload("res://scripts/data/game_settings.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
@@ -14,35 +17,44 @@ const GAME_SCENE_PATH: String = "res://scenes/world/overworld.tscn"
 const CUSTOMIZER_SCENE_PATH: String = "res://scenes/ui/customizer_screen.tscn"
 
 var _anim_t: float = 0.0
-var _fireflies: Array[Dictionary] = []
+var _embers: Array[Dictionary] = []
+var _stars: Array[Dictionary] = []
 var _settings_menu = null
 
 var _main_menu_box: VBoxContainer = null
 var _slot_panel: PanelContainer = null
 var _slot_title_lbl: Label = null
 var _slot_list_box: VBoxContainer = null
-var _slot_mode: String = "load" # "load" or "new"
+var _slot_mode: String = "load"
 var _continue_btn: Button = null
 var _continue_sub_lbl: Label = null
 var _hero_tex: Texture2D = null
-var _partner_tex: Texture2D = null
+var _fortress_tex: Texture2D = null
 
 
 func _ready() -> void:
 	GameSettings.ensure_loaded()
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_hero_tex = TextureLoader.load_tex("res://assets/textures/hero_sheet.png")
-	_partner_tex = TextureLoader.load_tex("res://assets/textures/companion_fighter_sheet.png")
+	_fortress_tex = TextureLoader.load_tex("res://assets/textures/broken_fortress.png")
 
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 7742
-	for _i in range(28):
-		_fireflies.append({
-			"x": rng.randf_range(24.0, 616.0),
-			"y": rng.randf_range(26.0, 290.0),
+	rng.seed = 9081
+	for _i in range(44):
+		_embers.append({
+			"x": rng.randf_range(0.0, 640.0),
+			"y": rng.randf_range(40.0, 360.0),
+			"vy": rng.randf_range(10.0, 28.0),
+			"vx": rng.randf_range(-8.0, 12.0),
 			"phase": rng.randf_range(0.0, TAU),
-			"speed": rng.randf_range(0.8, 2.2),
-			"size": float(rng.randi_range(2, 3)),
+			"size": 2.0 if rng.randf() < 0.72 else 3.0,
+			"hot": rng.randf() < 0.55,
+		})
+	for _i in range(52):
+		_stars.append({
+			"x": floorf(rng.randf_range(4.0, 636.0)),
+			"y": floorf(rng.randf_range(4.0, 145.0)),
+			"phase": rng.randf_range(0.0, TAU),
 		})
 
 	var music = MusicPlayerScript.new()
@@ -60,95 +72,122 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_anim_t += delta
+	for e in _embers:
+		e["y"] = float(e["y"]) - float(e["vy"]) * delta
+		e["x"] = float(e["x"]) + (float(e["vx"]) + sin(_anim_t * 1.8 + float(e["phase"])) * 6.0) * delta
+		if float(e["y"]) < -6.0:
+			e["y"] = 364.0
+			e["x"] = fposmod(float(e["x"]) + 113.0, 640.0)
 	queue_redraw()
 
 
 func _draw() -> void:
 	var w: float = size.x if size.x > 10.0 else 640.0
 	var h: float = size.y if size.y > 10.0 else 360.0
+	var pulse: float = 0.86 + 0.14 * sin(_anim_t * 2.6)
 
-	# 16-bit dusk-to-midnight banded sky over The Continent
-	draw_rect(Rect2(0, 0, w, h), Color(0.05, 0.06, 0.11, 1.0))
-	draw_rect(Rect2(0, h * 0.24, w, h * 0.32), Color(0.08, 0.09, 0.16, 0.88))
-	draw_rect(Rect2(0, h * 0.50, w, h * 0.22), Color(0.12, 0.12, 0.18, 0.92))
+	# 1) Dramatic multi-band blood-moon & obsidian sky
+	draw_rect(Rect2(0, 0, w, h), Color(0.04, 0.03, 0.06, 1.0))
+	draw_rect(Rect2(0, h * 0.16, w, h * 0.24), Color(0.09, 0.04, 0.09, 0.90))
+	draw_rect(Rect2(0, h * 0.36, w, h * 0.22), Color(0.18, 0.06, 0.09, 0.85))
+	draw_rect(Rect2(0, h * 0.52, w, h * 0.16), Color(0.28, 0.10, 0.08, 0.72))
 
-	# Distant mountain silhouettes
+	# Twinkling stars in upper obsidian sky
+	for st in _stars:
+		var a: float = 0.22 + 0.45 * (0.5 + 0.5 * sin(_anim_t * 2.1 + float(st["phase"])))
+		draw_rect(Rect2(Vector2(float(st["x"]), float(st["y"])), Vector2(1.0, 1.0)), Color(0.95, 0.88, 0.78, a))
+
+	# 2) Fractured Eclipse / Abyssal Rift towering over the Dark Lord's horizon (right-center)
+	var rift_c := Vector2(floorf(w * 0.73), floorf(h * 0.35))
+	PixelDraw.draw_pixel_diamond(self, rift_c, 92.0 * pulse, Color(0.68, 0.14, 0.18, 0.14), 4.0)
+	PixelDraw.draw_pixel_diamond(self, rift_c, 62.0 * pulse, Color(0.92, 0.28, 0.18, 0.22), 4.0)
+	PixelDraw.draw_pixel_diamond(self, rift_c, 34.0 * pulse, Color(1.0, 0.66, 0.28, 0.34), 2.0)
+	# Vertical crimson-gold rift tear splitting the sky
+	draw_rect(Rect2(rift_c + Vector2(-4, -56), Vector2(8, 112)), Color(0.96, 0.32, 0.20, 0.32 * pulse))
+	draw_rect(Rect2(rift_c + Vector2(-2, -46), Vector2(4, 92)), Color(1.0, 0.86, 0.54, 0.82 * pulse))
+
+	# 3) Jagged dark volcanic peaks & distant ruined fortress spires
 	var ridge_far := PackedVector2Array([
-		Vector2(0, h * 0.62), Vector2(90, h * 0.44), Vector2(185, h * 0.54),
-		Vector2(290, h * 0.38), Vector2(410, h * 0.50), Vector2(530, h * 0.41),
-		Vector2(w, h * 0.56), Vector2(w, h), Vector2(0, h),
+		Vector2(0, h * 0.66), Vector2(72, h * 0.50), Vector2(148, h * 0.58),
+		Vector2(236, h * 0.44), Vector2(332, h * 0.55), Vector2(418, h * 0.42),
+		Vector2(490, h * 0.48), Vector2(560, h * 0.37), Vector2(w, h * 0.52),
+		Vector2(w, h), Vector2(0, h),
 	])
-	draw_colored_polygon(ridge_far, Color(0.06, 0.08, 0.13, 1.0))
+	draw_colored_polygon(ridge_far, Color(0.06, 0.04, 0.07, 1.0))
 
-	# Verdant hills foreground
-	var ridge_near := PackedVector2Array([
-		Vector2(0, h * 0.72), Vector2(140, h * 0.64), Vector2(320, h * 0.68),
-		Vector2(490, h * 0.62), Vector2(w, h * 0.70), Vector2(w, h), Vector2(0, h),
+	# Distant shattered citadel keep on the right ridge
+	if _fortress_tex != null:
+		draw_texture_rect(_fortress_tex, Rect2(Vector2(w * 0.62, h * 0.44), Vector2(150.0, 136.0)), false, Color(0.55, 0.42, 0.46, 0.92))
+
+	# 4) Foreground craggy cliff ledge where the Hero stands overlooking the blighted Continent
+	var cliff := PackedVector2Array([
+		Vector2(0, h * 0.78), Vector2(210, h * 0.74), Vector2(390, h * 0.76),
+		Vector2(505, h * 0.68), Vector2(595, h * 0.72), Vector2(w, h * 0.70),
+		Vector2(w, h), Vector2(0, h),
 	])
-	draw_colored_polygon(ridge_near, Color(0.08, 0.13, 0.11, 1.0))
+	draw_colored_polygon(cliff, Color(0.05, 0.04, 0.05, 1.0))
 
-	# Stepped 16-bit stone sanctuary plateau + pixel Waystone aura (ZERO circles)
-	var waystone_pos := Vector2(floorf(w * 0.72), floorf(h * 0.71))
-	PixelDraw.draw_pixel_ellipse(self, waystone_pos + Vector2(0, 8), 58.0, 22.0, Color(0.14, 0.15, 0.16, 0.90), 4.0)
-	PixelDraw.draw_pixel_ellipse(self, waystone_pos + Vector2(0, 6), 44.0, 16.0, Color(0.20, 0.21, 0.22, 0.95), 4.0)
-
-	var pulse: float = 0.88 + sin(_anim_t * 3.4) * 0.12
-	PixelDraw.draw_pixel_diamond(self, waystone_pos + Vector2(0, -10), 68.0 * pulse, Color(0.28, 0.72, 0.96, 0.08), 4.0)
-	PixelDraw.draw_pixel_diamond(self, waystone_pos + Vector2(0, -10), 38.0 * pulse, Color(0.36, 0.84, 1.0, 0.14), 4.0)
-	PixelDraw.draw_pixel_diamond(self, waystone_pos + Vector2(0, -10), 18.0 * pulse, Color(0.62, 0.94, 1.0, 0.24), 2.0)
-
-	# Waystone obelisk monolith with crisp dark pixel outline
-	var ob_rect := Rect2(waystone_pos + Vector2(-8, -28), Vector2(16, 38))
-	draw_rect(ob_rect, Color(0.26, 0.30, 0.36, 1.0))
-	draw_rect(Rect2(waystone_pos + Vector2(-5, -34), Vector2(10, 6)), Color(0.32, 0.36, 0.42, 1.0))
-	PixelDraw.draw_pixel_box_outline(self, ob_rect, Color(0.06, 0.06, 0.08, 1.0), 2.0)
-	draw_rect(Rect2(waystone_pos + Vector2(-2, -24), Vector2(4, 26)), Color(0.55, 0.94, 1.0, 0.92 * pulse))
-
-	# Hero & Partner standing by the Waystone
-	var bob: float = floorf(sin(_anim_t * 2.6) * 1.5)
+	# Glowing Haven Beacon brazier & Hero silhouette on the cliff overlooking the citadel
+	var hero_pos := Vector2(floorf(w * 0.60), floorf(h * 0.70))
+	PixelDraw.draw_pixel_diamond(self, hero_pos + Vector2(22, -6), 24.0 * pulse, Color(1.0, 0.58, 0.18, 0.24), 2.0)
+	var bob: float = floorf(sin(_anim_t * 2.4) * 1.0)
 	if _hero_tex != null:
-		draw_texture_rect_region(_hero_tex, Rect2(waystone_pos + Vector2(-46, -18 + bob), Vector2(28, 28)), Rect2(0, 0, 28, 28))
-	if _partner_tex != null:
-		draw_texture_rect_region(_partner_tex, Rect2(waystone_pos + Vector2(20, -16 - bob), Vector2(28, 28)), Rect2(0, 0, 28, 28))
+		draw_texture_rect_region(_hero_tex, Rect2(hero_pos + Vector2(-14, -22 + bob), Vector2(42, 42)), Rect2(0, 0, 28, 28))
 
-	# Drifting pixel fireflies (square 2x2 / 3x3 pixel sparks)
-	for ff in _fireflies:
-		var fx: float = floorf(float(ff["x"]) + sin(_anim_t * float(ff["speed"]) + float(ff["phase"])) * 10.0)
-		var fy: float = floorf(float(ff["y"]) + cos(_anim_t * float(ff["speed"]) * 0.7 + float(ff["phase"])) * 6.0)
-		var alpha: float = 0.25 + 0.55 * (0.5 + 0.5 * sin(_anim_t * 2.4 + float(ff["phase"])))
-		var sz: float = float(ff["size"])
-		draw_rect(Rect2(Vector2(fx, fy), Vector2(sz, sz)), Color(0.98, 0.92, 0.62, alpha))
+	# 5) Rising ash & glowing cinder embers across the entire frame
+	for e in _embers:
+		var sz: float = float(e["size"])
+		var col: Color = Color(1.0, 0.58, 0.22, 0.85) if bool(e["hot"]) else Color(0.86, 0.76, 0.68, 0.45)
+		draw_rect(Rect2(Vector2(floorf(float(e["x"])), floorf(float(e["y"]))), Vector2(sz, sz)), col)
+
+	# Dramatic bottom & left vignette bands for sharp text contrast
+	draw_rect(Rect2(0, 0, 286, h), Color(0.03, 0.02, 0.04, 0.44))
 
 
 func _build_ui() -> void:
 	var left_margin := MarginContainer.new()
 	left_margin.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	left_margin.offset_left = 34.0
-	left_margin.offset_top = 34.0
-	left_margin.offset_right = 310.0
-	left_margin.offset_bottom = -28.0
+	left_margin.offset_left = 32.0
+	left_margin.offset_top = 28.0
+	left_margin.offset_right = 296.0
+	left_margin.offset_bottom = -24.0
 	add_child(left_margin)
 
 	var left_v := VBoxContainer.new()
-	left_v.add_theme_constant_override("separation", 8)
+	left_v.add_theme_constant_override("separation", 6)
 	left_margin.add_child(left_v)
+
+	var kicker_lbl := Label.new()
+	kicker_lbl.text = "ACT I  •  THE UNDYING CYCLE"
+	kicker_lbl.add_theme_font_size_override("font_size", 5)
+	kicker_lbl.add_theme_color_override("font_color", Color(0.96, 0.52, 0.34, 0.96))
+	UiTheme.apply_to_control(kicker_lbl)
+	left_v.add_child(kicker_lbl)
 
 	var title_lbl := Label.new()
 	title_lbl.text = "HERO GAME"
-	title_lbl.add_theme_font_size_override("font_size", 18)
-	title_lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.56, 1.0))
+	title_lbl.add_theme_font_size_override("font_size", 22)
+	title_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.50, 1.0))
+	title_lbl.add_theme_color_override("font_shadow_color", Color(0.18, 0.04, 0.06, 0.96))
+	title_lbl.add_theme_constant_override("shadow_offset_x", 2)
+	title_lbl.add_theme_constant_override("shadow_offset_y", 2)
 	UiTheme.apply_to_control(title_lbl)
 	left_v.add_child(title_lbl)
 
 	var sub_lbl := Label.new()
-	sub_lbl.text = "CHRONICLES OF THE CONTINENT  —  ACT I"
+	sub_lbl.text = "CHRONICLES OF THE BLIGHTED CONTINENT"
 	sub_lbl.add_theme_font_size_override("font_size", 5)
-	sub_lbl.add_theme_color_override("font_color", Color(0.84, 0.78, 0.62, 0.95))
+	sub_lbl.add_theme_color_override("font_color", Color(0.88, 0.80, 0.66, 0.95))
 	UiTheme.apply_to_control(sub_lbl)
 	left_v.add_child(sub_lbl)
 
+	var rule_bar := ColorRect.new()
+	rule_bar.custom_minimum_size = Vector2(210, 2)
+	rule_bar.color = Color(0.86, 0.62, 0.28, 0.85)
+	left_v.add_child(rule_bar)
+
 	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(0, 14)
+	spacer.custom_minimum_size = Vector2(0, 8)
 	left_v.add_child(spacer)
 
 	var menu_panel := PanelContainer.new()
@@ -199,9 +238,8 @@ func _build_ui() -> void:
 	quit_btn.pressed.connect(_on_quit_pressed)
 	_main_menu_box.add_child(quit_btn)
 
-	# Version footer
 	var ver_lbl := Label.new()
-	ver_lbl.text = "BETA v0.10.0  •  THE CONTINENT"
+	ver_lbl.text = "BETA v0.11.0  •  THE CONTINENT"
 	ver_lbl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	ver_lbl.offset_left = 14.0
 	ver_lbl.offset_top = -18.0
@@ -212,7 +250,6 @@ func _build_ui() -> void:
 	UiTheme.apply_to_control(ver_lbl)
 	add_child(ver_lbl)
 
-	# Save Slot Modal Panel
 	_slot_panel = PanelContainer.new()
 	_slot_panel.set_anchors_preset(Control.PRESET_CENTER)
 	_slot_panel.offset_left = -185.0

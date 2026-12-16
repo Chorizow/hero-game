@@ -73,6 +73,12 @@ static func _synth(sfx_id: String) -> AudioStreamWAV:
 			dur = 0.06
 		"step_stone":
 			dur = 0.05
+		"combo_ting":
+			dur = 0.11
+		"talk_blip":
+			dur = 0.032
+		"gulp":
+			dur = 0.16
 		_:
 			dur = 0.10
 
@@ -196,6 +202,21 @@ static func _synth(sfx_id: String) -> AudioStreamWAV:
 				lp = lerpf(lp, noise, 0.36)
 				p1 += TAU * lerpf(260.0, 110.0, norm) / SAMPLE_RATE
 				sample = (lp * 0.32 + sin(p1) * 0.18) * env * env
+			"combo_ting":
+				# Subtle, crisp high steel-harmonic chime for perfect combo timing window
+				p1 += TAU * 2340.0 / SAMPLE_RATE
+				p2 += TAU * 3510.0 / SAMPLE_RATE
+				sample = (sin(p1) * 0.24 + sin(p2) * 0.12) * pow(env, 2.2)
+			"talk_blip":
+				# Gentle muted parchment/voice blip for typewriter dialogue
+				p1 += TAU * lerpf(320.0, 260.0, norm) / SAMPLE_RATE
+				lp = lerpf(lp, noise, 0.18)
+				sample = (sin(p1) * 0.22 + lp * 0.10) * sin(PI * norm) * env
+			"gulp":
+				# Soft liquid potion sip
+				p1 += TAU * lerpf(280.0, 440.0, norm) / SAMPLE_RATE
+				lp = lerpf(lp, noise, 0.16)
+				sample = (sin(p1) * 0.26 + lp * 0.18) * sin(PI * norm)
 			_:
 				lp = lerpf(lp, noise, 0.25)
 				sample = lp * 0.35 * env

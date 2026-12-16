@@ -5,7 +5,7 @@ extends Node2D
 # wall-aligned carved archway doors with icon-only badges (zero text!), and
 # pillar placement coordinates for real Y-sorted StaticBody2D pillars.
 
-signal door_entered(next_room_index: int)
+signal door_entered(next_room_index: int, door_side: String)
 
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
@@ -55,6 +55,8 @@ var _wall_torches: Array[Dictionary] = [] # {light, glow, phase}
 var _anim_t: float = 0.0
 var _entry_cooldown: float = 0.65
 var _door_triggered: bool = false
+var _nearby_door: Dictionary = {}
+const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 
 # Organic cavernous floor details (no uniform tile grid!)
 var _earth_patches: Array[Dictionary] = []
@@ -93,59 +95,77 @@ func configure(size_key: String, theme_key: String, pillar_count: int, seed_val:
 	var hw: float = room_size.x * 0.5
 	var hh: float = room_size.y * 0.5
 
-	# Build shape-specific solid wall cutouts (keeping S spawn & N/E/W doors open)
-	if room_shape == "l_shape":
-		_cutouts.append(Rect2(Vector2(-hw, -hh), Vector2(floorf(hw * 0.54), floorf(hh * 0.56))))
-	elif room_shape == "u_shape":
-		_cutouts.append(Rect2(Vector2(-hw, -floorf(hh * 0.28)), Vector2(floorf(hw * 0.52), floorf(hh * 0.56))))
-	elif room_shape == "cross":
-		var cw: float = floorf(hw * 0.34)
-		var ch: float = floorf(hh * 0.34)
-		_cutouts.append(Rect2(Vector2(-hw, -hh), Vector2(cw, ch)))
-		_cutouts.append(Rect2(Vector2(hw - cw, -hh), Vector2(cw, ch)))
-		_cutouts.append(Rect2(Vector2(-hw, hh - ch), Vector2(cw, ch)))
-		_cutouts.append(Rect2(Vector2(hw - cw, hh - ch), Vector2(cw, ch)))
-	elif room_shape == "cavern":
-		# Stepped organic rocky outcrops along perimeter corners for a cavernous silhouette
-		var cw2: float = floorf(hw * 0.24)
-		var ch2: float = floorf(hh * 0.24)
-		_cutouts.append(Rect2(Vector2(-hw, -hh), Vector2(cw2, ch2)))
-		_cutouts.append(Rect2(Vector2(hw - cw2, -hh), Vector2(cw2, ch2)))
-		_cutouts.append(Rect2(Vector2(-hw, hh - ch2), Vector2(cw2, ch2)))
-		_cutouts.append(Rect2(Vector2(hw - cw2, hh - ch2), Vector2(cw2, ch2)))
-		for i in range(10):
-			var side_pick: int = i % 4
-			var rx: float = 0.0
-			var ry: float = 0.0
-			var rw: float = float(rng.randi_range(26, 48))
-			var rh: float = float(rng.randi_range(18, 32))
-			if side_pick == 0:
-				rx = rng.randf_range(-hw + cw2 + 12.0, -52.0) if (i < 5) else rng.randf_range(52.0, hw - cw2 - rw - 12.0)
-				ry = -hh
-			elif side_pick == 1:
-				rx = rng.randf_range(-hw + cw2 + 12.0, -52.0) if (i < 5) else rng.randf_range(52.0, hw - cw2 - rw - 12.0)
-				ry = hh - rh
-			elif side_pick == 2:
-				rx = -hw
-				ry = rng.randf_range(-hh + ch2 + 12.0, -48.0) if (i < 5) else rng.randf_range(48.0, hh - ch2 - rh - 12.0)
-			else:
-				rx = hw - rw
-				ry = rng.randf_range(-hh + ch2 + 12.0, -48.0) if (i < 5) else rng.randf_range(48.0, hh - ch2 - rh - 12.0)
-			_cavern_outcrops.append(Rect2(Vector2(floorf(rx), floorf(ry)), Vector2(rw, rh)))
-
-	# Candidate symmetric pillar positions (filtered against cutouts)
-	var px: float = floorf(hw * 0.44)
-	var py: float = floorf(hh * 0.40)
-	var candidates: Array[Vector2] = [
-		Vector2(-px, -py),
-		Vector2(px, -py),
-		Vector2(-px, py),
-		Vector2(px, py),
+	# Curated, intentional architectural room templates (ALWAYS preserving N/S/E/W door corridors!)
+	var door_safe_zones: Array[Rect2] = [
+		Rect2(Vector2(-74.0, -hh - 10.0), Vector2(148.0, 96.0)),   # North door corridor
+		Rect2(Vector2(-74.0, hh - 86.0), Vector2(148.0, 96.0)),    # South door corridor
+		Rect2(Vector2(-hw - 10.0, -68.0), Vector2(104.0, 136.0)),  # West door corridor
+		Rect2(Vector2(hw - 94.0, -68.0), Vector2(104.0, 136.0)),   # East door corridor
 	]
+	var raw_cutouts: Array[Rect2] = []
+	var cw_c: float = floorf(minf(hw * 0.28, hw - 96.0))
+	var ch_c: float = floorf(minf(hh * 0.28, hh - 84.0))
+	if room_shape == "cross" or room_shape == "u_shape":
+		# Sanctum Nave / Cruciform Bastion: symmetric recessed corner bastions framing all 4 doors
+		if cw_c >= 40.0 and ch_c >= 36.0:
+			raw_cutouts.append(Rect2(Vector2(-hw, -hh), Vector2(cw_c, ch_c)))
+			raw_cutouts.append(Rect2(Vector2(hw - cw_c, -hh), Vector2(cw_c, ch_c)))
+			raw_cutouts.append(Rect2(Vector2(-hw, hh - ch_c), Vector2(cw_c, ch_c)))
+			raw_cutouts.append(Rect2(Vector2(hw - cw_c, hh - ch_c), Vector2(cw_c, ch_c)))
+	elif room_shape == "l_shape":
+		# Watchtower Corner Keep: one fortified bastion corner (NW or NE) keeping all cardinal doors wide open
+		var bw: float = floorf(minf(hw * 0.34, hw - 96.0))
+		var bh: float = floorf(minf(hh * 0.34, hh - 84.0))
+		if bw >= 44.0 and bh >= 40.0:
+			if (seed_val % 2) == 0:
+				raw_cutouts.append(Rect2(Vector2(-hw, -hh), Vector2(bw, bh)))
+			else:
+				raw_cutouts.append(Rect2(Vector2(hw - bw, -hh), Vector2(bw, bh)))
+	elif room_shape == "cavern":
+		# Overgrown Hollow / Ruined Glade: gentle symmetrical corner ledges (never obstructing cardinal lanes)
+		var bw2: float = floorf(minf(hw * 0.22, hw - 98.0))
+		var bh2: float = floorf(minf(hh * 0.22, hh - 86.0))
+		if bw2 >= 34.0 and bh2 >= 30.0:
+			raw_cutouts.append(Rect2(Vector2(-hw, -hh), Vector2(bw2, bh2)))
+			raw_cutouts.append(Rect2(Vector2(hw - bw2, -hh), Vector2(bw2, bh2)))
+			raw_cutouts.append(Rect2(Vector2(-hw, hh - bh2), Vector2(bw2, bh2)))
+			raw_cutouts.append(Rect2(Vector2(hw - bw2, hh - bh2), Vector2(bw2, bh2)))
+
+	for rc in raw_cutouts:
+		var safe := true
+		for dz in door_safe_zones:
+			if rc.intersects(dz):
+				safe = false
+				break
+		if safe:
+			_cutouts.append(rc)
+
+	# Theme-matched intentional pillar architecture (Colonnade, Courtyard, or Sanctum Circle)
+	var candidates: Array[Vector2] = []
+	if room_theme == "sanctum":
+		# Grand ceremonial aisle flanking the central nave
+		var ax: float = floorf(hw * 0.34)
+		var ay: float = floorf(hh * 0.36)
+		candidates = [Vector2(-ax, -ay), Vector2(ax, -ay), Vector2(-ax, ay), Vector2(ax, ay)]
+	elif room_theme == "ruin":
+		# Twin inner courtyard columns framing a central combat square
+		var rx_p: float = floorf(hw * 0.38)
+		var ry_p: float = floorf(hh * 0.32)
+		candidates = [Vector2(-rx_p, -ry_p), Vector2(rx_p, -ry_p), Vector2(-rx_p, ry_p), Vector2(rx_p, ry_p)]
+	else:
+		# Verdant clearing: offset standing stones around the glade perimeter
+		var vx: float = floorf(hw * 0.44)
+		var vy: float = floorf(hh * 0.38)
+		candidates = [Vector2(-vx, -vy), Vector2(vx, -vy), Vector2(-vx, vy), Vector2(vx, vy)]
 	for cand in candidates:
 		if _pillar_positions.size() >= pillar_count:
 			break
-		if not _is_point_blocked(cand, 32.0):
+		var near_door := false
+		for dz in door_safe_zones:
+			if dz.grow(14.0).has_point(cand):
+				near_door = true
+				break
+		if not near_door and not _is_point_blocked(cand, 36.0):
 			_pillar_positions.append(cand)
 
 	# Generate natural organic earth/moss veins (irregular stepped blobs)
@@ -277,25 +297,36 @@ func _spawn_wall_torches() -> void:
 		idx += 1
 
 
-func add_exit_door(side: String, next_room_index: int, preview_kind: String) -> void:
+func add_exit_door(side: String, next_room_index: int, preview_kind: String, wall_offset_ratio: float = 0.0) -> void:
 	var hw: float = room_size.x * 0.5
 	var hh: float = room_size.y * 0.5
-	# Flush wall-aligned archway positions!
-	var dpos := Vector2(0.0, -hh)
+	var clamped_off: float = clampf(wall_offset_ratio, -0.46, 0.46)
+	# Flush wall-aligned archway positions with cutout-safe varied wall offsets!
+	var dpos := Vector2(floorf(clamped_off * (hw - 72.0)), -hh)
 	var trigger_off := Vector2(0.0, 10.0)
 	var icon_off := Vector2(0.0, -24.0)
 	if side == "E":
-		dpos = Vector2(hw, 0.0)
+		dpos = Vector2(hw, floorf(clamped_off * (hh - 68.0)))
 		trigger_off = Vector2(-12.0, 0.0)
 		icon_off = Vector2(8.0, -20.0)
 	elif side == "W":
-		dpos = Vector2(-hw, 0.0)
+		dpos = Vector2(-hw, floorf(clamped_off * (hh - 68.0)))
 		trigger_off = Vector2(12.0, 0.0)
 		icon_off = Vector2(-8.0, -20.0)
 	elif side == "S":
-		dpos = Vector2(0.0, hh)
+		dpos = Vector2(floorf(clamped_off * (hw - 72.0)), hh)
 		trigger_off = Vector2(0.0, -12.0)
 		icon_off = Vector2(0.0, 8.0)
+	# Fall back to wall center if the randomized offset hits a shape cutout/outcrop
+	if _is_point_blocked(dpos + trigger_off, 24.0):
+		if side == "N":
+			dpos = Vector2(0.0, -hh)
+		elif side == "S":
+			dpos = Vector2(0.0, hh)
+		elif side == "E":
+			dpos = Vector2(hw, 0.0)
+		elif side == "W":
+			dpos = Vector2(-hw, 0.0)
 
 	var area := Area2D.new()
 	area.position = dpos + trigger_off
@@ -327,14 +358,7 @@ func add_exit_door(side: String, next_room_index: int, preview_kind: String) -> 
 	dlight.position = dpos + trigger_off
 	add_child(dlight)
 
-	var target_idx: int = next_room_index
-	area.body_entered.connect(func(body: Node) -> void:
-		if doors_locked or _door_triggered or _entry_cooldown > 0.0:
-			return
-		if body != null and body.is_in_group("player"):
-			_door_triggered = true
-			door_entered.emit(target_idx)
-	)
+	# Doors require pressing [E] near the archway (no accidental auto-entry)
 
 	_doors.append({
 		"side": side,
@@ -366,8 +390,19 @@ func set_doors_locked(locked: bool) -> void:
 	queue_redraw()
 
 
-func get_spawn_position() -> Vector2:
-	return global_position + Vector2(0.0, room_size.y * 0.5 - 52.0)
+func get_spawn_position(entry_side: String = "S") -> Vector2:
+	var hw: float = room_size.x * 0.5
+	var hh: float = room_size.y * 0.5
+	var local_sp := Vector2(0.0, hh - 52.0)
+	if entry_side == "N":
+		local_sp = Vector2(0.0, -hh + 52.0)
+	elif entry_side == "E":
+		local_sp = Vector2(hw - 56.0, 0.0)
+	elif entry_side == "W":
+		local_sp = Vector2(-hw + 56.0, 0.0)
+	if _is_point_blocked(local_sp, 22.0):
+		local_sp = Vector2(0.0, 0.0)
+	return global_position + local_sp
 
 
 func get_random_combat_point(rng: RandomNumberGenerator) -> Vector2:
@@ -430,16 +465,22 @@ func _process(delta: float) -> void:
 		if gl != null and is_instance_valid(gl) and gl.has_method("set_pulse"):
 			gl.set_pulse(lerpf(0.22, 0.38, p_val))
 
-	# Reliable proximity backup so walking into any unlocked wall door ALWAYS transitions
+	# Track nearby unlocked door and enter ONLY when player presses [E] (interact)
+	_nearby_door = {}
 	if not doors_locked and not _door_triggered and _entry_cooldown <= 0.0:
 		var player := get_tree().get_first_node_in_group("player") as Node2D
 		if player != null and is_instance_valid(player):
+			var best_dist: float = 36.0
 			for d in _doors:
 				var d_world: Vector2 = global_position + (d["trigger_pos"] as Vector2)
-				if player.global_position.distance_to(d_world) <= 28.0:
-					_door_triggered = true
-					door_entered.emit(int(d["next_idx"]))
-					break
+				var dist: float = player.global_position.distance_to(d_world)
+				if dist <= best_dist:
+					best_dist = dist
+					_nearby_door = d
+			if not _nearby_door.is_empty() and Input.is_action_just_pressed("interact"):
+				_door_triggered = true
+				SfxPlayer.play(self, "click", 0.04)
+				door_entered.emit(int(_nearby_door["next_idx"]), String(_nearby_door["side"]))
 
 	queue_redraw()
 
@@ -554,6 +595,19 @@ func _draw() -> void:
 		var p: Vector2 = d["pos"]
 		var col: Color = PREVIEW_COLORS.get(String(d["preview_kind"]), Color.WHITE)
 		_draw_wall_archway_door(side, p, col, pulse, bob, wall_top_col, ink)
+	_draw_nearby_door_prompt()
+
+
+func _draw_nearby_door_prompt() -> void:
+	if _nearby_door.is_empty() or doors_locked:
+		return
+	var tp: Vector2 = (_nearby_door["trigger_pos"] as Vector2) + Vector2(0.0, -24.0 + sin(_anim_t * 2.2) * 1.5)
+	var box := Rect2(tp + Vector2(-24.0, -8.0), Vector2(48.0, 14.0))
+	draw_rect(box.grow(1.0), Color(0.06, 0.05, 0.08, 0.96))
+	draw_rect(box, Color(0.14, 0.12, 0.18, 0.94))
+	draw_rect(box, Color(0.96, 0.84, 0.42, 0.96), false, 1.0)
+	var fnt: Font = UiTheme.get_pixel_font()
+	draw_string(fnt, tp + Vector2(-20.0, 2.0), "[E] ENTER", HORIZONTAL_ALIGNMENT_LEFT, -1, 5, Color(1.0, 0.94, 0.64, 1.0))
 
 
 func _draw_wall_masonry(face: Rect2, brick_col: Color, ink: Color) -> void:

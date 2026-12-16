@@ -4,6 +4,7 @@ class_name Hero
 signal stamina_changed(current_stamina: float, max_stamina: float)
 signal mana_changed(current_mana: float, max_mana: float)
 signal flasks_changed(current_flasks: int, max_flasks: int)
+signal skill_used(slot_idx: int)
 
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
@@ -18,6 +19,7 @@ const DeathPileScript = preload("res://scripts/world/death_pile.gd")
 const ParryIndicatorScript = preload("res://scripts/vfx/parry_indicator.gd")
 const PartyProjectileScene = preload("res://scenes/projectiles/party_projectile.tscn")
 const AppearanceData = preload("res://scripts/data/appearance_data.gd")
+const MenuCameraParallaxScript = preload("res://scripts/vfx/menu_camera_parallax.gd")
 
 @export_group("Movement & Sprint")
 @export var move_speed: float = 74.0
@@ -123,6 +125,23 @@ var _is_guarding: bool = false
 var _parry_window_timer: float = 0.0
 var _guard_break_timer: float = 0.0
 var _shield_recoil: float = 0.0
+var _ranged_partial_block_active: bool = false
+var _is_dying_drag: bool = false
+var in_dialogue: bool = false
+
+# Per-weapon combo perfect-timing ("ting!") stamina-discount window
+var _combo_sweet_active: bool = false
+var _combo_sweet_timer: float = 0.0
+var _combo_sweet_lead_timer: float = 0.0
+var _combo_sweet_played: bool = false
+
+# Monster Hunter Wilds 2.0s gradual healing tonic drink (roll-cancelable)
+var _flask_drink_timer: float = 0.0
+var _flask_drink_duration: float = 2.0
+var _flask_heal_remaining: float = 0.0
+var _flask_heal_acc: float = 0.0
+var _flask_gulp_timer: float = 0.0
+var _flask_sprite: Sprite2D = null
 
 var _is_attacking: bool = false
 var _lmb_held: bool = false
@@ -164,6 +183,14 @@ var _hit_flash_timer: float = 0.0
 var _hitstop_active: bool = false
 var _shake_strength: float = 0.0
 var _sword_tween: Tween = null
+var _offhand_tween: Tween = null
+var _offhand_sword_visual: Sprite2D = null
+var _guard_raise_stamina_spent: float = 0.0
+var _main_hand_arm: Sprite2D = null
+var _off_hand_arm: Sprite2D = null
+var _shield_hand_arm: Sprite2D = null
+var _hand_skin_col: Color = Color(0.95, 0.78, 0.64, 1.0)
+var _hand_sleeve_col: Color = Color(0.24, 0.42, 0.78, 1.0)
 var _anim_time: float = 0.0
 var _roll_ghost_timer: float = 0.0
 var _step_sfx_timer: float = 0.0
@@ -238,11 +265,21 @@ func _ready() -> void:
 	if _camera != null:
 		_camera.position_smoothing_enabled = true
 		_camera.position_smoothing_speed = 10.0
+		var mcp = MenuCameraParallaxScript.new()
+		mcp.name = "MenuCameraParallax"
+		add_child(mcp)
+		mcp.bind_camera(_camera)
 	var def_wpn := TextureLoader.load_tex(ItemData.get_held_texture("iron_longsword"))
 	if def_wpn != null:
 		_sword_visual.texture = def_wpn
 	else:
 		TextureLoader.ensure_texture(_sword_visual, "res://assets/textures/sword.png")
+	_offhand_sword_visual = Sprite2D.new()
+	_offhand_sword_visual.name = "OffhandSwordVisual"
+	_offhand_sword_visual.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_offhand_sword_visual.z_index = 0
+	_offhand_sword_visual.visible = false
+	_attack_pivot.add_child(_offhand_sword_visual)
 	var def_shd := TextureLoader.load_tex(ItemData.get_held_texture("iron_kite_shield"))
 	if def_shd != null:
 		_shield_visual.texture = def_shd
@@ -250,6 +287,7 @@ func _ready() -> void:
 		TextureLoader.ensure_texture(_shield_visual, "res://assets/textures/shield.png")
 	_shield_visual.scale = Vector2(0.84, 0.84)
 	TextureLoader.ensure_texture(_slash_visual, "res://assets/textures/slash_arc.png")
+	_setup_weapon_hands()
 
 	current_stamina = max_stamina
 	stamina_changed.emit(current_stamina, max_stamina)
@@ -284,6 +322,15 @@ func _ready() -> void:
 	_parry_indicator.position = Vector2(0.0, -25.0)
 	add_child(_parry_indicator)
 
+	_flask_sprite = Sprite2D.new()
+	_flask_sprite.name = "FlaskVisual"
+	_flask_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_flask_sprite.texture = TextureLoader.load_tex("res://assets/textures/held/held_flask.png")
+	_flask_sprite.scale = Vector2(0.85, 0.85)
+	_flask_sprite.z_index = 1
+	_flask_sprite.visible = false
+	add_child(_flask_sprite)
+
 	WorldShadow.attach(self, 5.5, 2.4, 1.0)
 	_setup_torch_light()
 	apply_camera_settings()
@@ -291,7 +338,7 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if get_tree().paused:
+	if get_tree().paused or in_dialogue:
 		return
 	if event.is_action_pressed("interact"):
 		var target: Node = InteractFocus.get_best_interactable(get_tree(), self)
@@ -312,13 +359,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				GameSettings.adjust_zoom(-GameSettings.ZOOM_STEP)
 				apply_camera_settings()
 				return
-	if _guard_break_timer > 0.0:
+	if _guard_break_timer > 0.0 or _is_dying_drag or in_dialogue:
 		return
 	if event.is_action_pressed("sprint"):
 		var move_vec := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 		if _is_sprinting:
 			_is_sprinting = false
-		elif move_vec != Vector2.ZERO and current_stamina > 5.0 and not _is_guarding and not _is_attacking and not _is_charging_heavy and not _is_rolling:
+		elif move_vec != Vector2.ZERO and (_is_free_sprint_zone() or current_stamina > 5.0) and not _is_guarding and not _is_attacking and not _is_charging_heavy and not _is_rolling and _flask_drink_timer <= 0.0:
 			_is_sprinting = true
 	elif event.is_action_pressed("guard"):
 		_aim_guard_from_event(event)
@@ -380,6 +427,17 @@ func _aim_guard_from_event(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if _is_dying_drag:
+		velocity = Vector2.ZERO
+		return
+	if in_dialogue:
+		velocity = Vector2.ZERO
+		_is_sprinting = false
+		_lmb_held = false
+		_lmb_hold_time = 0.0
+		_anim_time += delta * 2.6
+		_update_visuals()
+		return
 	if _roll_cooldown_timer > 0.0:
 		_roll_cooldown_timer = maxf(0.0, _roll_cooldown_timer - delta)
 	if _attack_cooldown_timer > 0.0:
@@ -409,24 +467,47 @@ func _physics_process(delta: float) -> void:
 	var input_dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 
 	# Sprint toggle stays on while moving and turns off automatically when stopped
+	# Sprinting costs ZERO stamina in Haven or in a cleared dungeon room!
 	if _is_sprinting:
-		if input_dir == Vector2.ZERO or _is_guarding or _is_attacking or _is_charging_heavy or _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0:
+		if input_dir == Vector2.ZERO or _is_guarding or _is_attacking or _is_charging_heavy or _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0 or _flask_drink_timer > 0.0:
 			_is_sprinting = false
 		else:
-			var drain := sprint_stamina_cost_per_sec * delta
-			if current_stamina <= drain:
-				current_stamina = 0.0
-				stamina_changed.emit(current_stamina, max_stamina)
-				_stamina_regen_timer = stamina_regen_delay
-				_is_sprinting = false
-			else:
-				current_stamina -= drain
-				stamina_changed.emit(current_stamina, max_stamina)
-				_stamina_regen_timer = stamina_regen_delay
+			var free_sprint: bool = _is_free_sprint_zone()
+			if not free_sprint:
+				var drain := sprint_stamina_cost_per_sec * delta
+				if current_stamina <= drain:
+					current_stamina = 0.0
+					stamina_changed.emit(current_stamina, max_stamina)
+					_stamina_regen_timer = stamina_regen_delay
+					_is_sprinting = false
+				else:
+					current_stamina -= drain
+					stamina_changed.emit(current_stamina, max_stamina)
+					_stamina_regen_timer = stamina_regen_delay
+			if _is_sprinting:
 				_sprint_dust_timer += delta
 				if _sprint_dust_timer >= 0.11:
 					_sprint_dust_timer = 0.0
 					CombatVfx.spawn_sparks(get_parent(), global_position + Vector2(0, 5), -input_dir, Color(0.82, 0.86, 0.84, 0.65), 2, 0.6, 12.0, 24.0)
+
+	# Tick Monster Hunter Wilds 2.0s gradual healing potion drink
+	if _flask_drink_timer > 0.0:
+		_update_flask_drinking(delta)
+
+	# Tick per-weapon combo perfect-timing ("ting!") stamina-discount window
+	if _combo_sweet_lead_timer > 0.0:
+		_combo_sweet_lead_timer -= delta
+		if _combo_sweet_lead_timer <= 0.0 and not _combo_sweet_played:
+			_combo_sweet_played = true
+			_combo_sweet_active = true
+			var sweet_params: Vector2 = _get_combo_sweet_params()
+			_combo_sweet_timer = sweet_params.y
+			SfxPlayer.play(self, "combo_ting", 0.025, -6.0)
+			CombatVfx.spawn_sparks(get_parent(), global_position + facing_direction * 11.0, facing_direction, Color(1.0, 0.94, 0.56, 0.92), 3, 0.7, 14.0, 28.0)
+	if _combo_sweet_active:
+		_combo_sweet_timer -= delta
+		if _combo_sweet_timer <= 0.0:
+			_combo_sweet_active = false
 
 	_update_stamina(delta)
 	_update_mana(delta)
@@ -523,6 +604,8 @@ func _physics_process(delta: float) -> void:
 				_sword_hitbox.deactivate()
 				_heavy_hitbox.deactivate()
 				_slash_visual.visible = false
+				if not _is_heavy_thrusting:
+					_arm_combo_sweet_spot()
 				if _swing_recovery_timer <= 0.0:
 					_end_attack()
 		elif _swing_recovery_timer > 0.0:
@@ -532,6 +615,8 @@ func _physics_process(delta: float) -> void:
 		else:
 			_attack_timer -= delta
 			if _attack_timer <= 0.0:
+				if not _is_heavy_thrusting and weapon_style in ["bow", "crossbow", "staff", "wand", "book"]:
+					_arm_combo_sweet_spot()
 				_end_attack()
 
 	if _is_dash_stabbing:
@@ -553,7 +638,9 @@ func _physics_process(delta: float) -> void:
 		velocity = _knockback_velocity
 	else:
 		var mult := 1.0
-		if _is_guarding:
+		if _flask_drink_timer > 0.0:
+			mult = 0.58
+		elif _is_guarding:
 			mult = guard_move_multiplier
 		elif _is_charging_heavy:
 			mult = charge_move_multiplier
@@ -585,7 +672,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_stamina(delta: float) -> void:
-	if _is_sprinting or _is_charging_heavy:
+	if (_is_sprinting and not _is_free_sprint_zone()) or _is_charging_heavy:
 		return
 	if _stamina_regen_timer > 0.0:
 		_stamina_regen_timer = maxf(0.0, _stamina_regen_timer - delta)
@@ -627,18 +714,56 @@ func _consume_mana(cost: float) -> bool:
 	return true
 
 
+func _is_ranged_weapon() -> bool:
+	return weapon_style in ["bow", "staff", "wand", "crossbow", "book"]
+
+
+func _is_free_sprint_zone() -> bool:
+	var world := get_parent()
+	if world == null:
+		return true
+	var drm := world.get_node_or_null("DungeonRunManager")
+	if drm == null:
+		return true
+	if "is_in_run" in drm and not bool(drm.is_in_run):
+		return true
+	if drm.has_method("is_room_cleared") and bool(drm.is_room_cleared()):
+		return true
+	return false
+
+
+func _get_combo_sweet_params() -> Vector2:
+	match weapon_style:
+		"greatsword", "melee_2h":
+			return Vector2(0.08, 0.28)
+		"daggers", "dual_swords", "unarmed":
+			return Vector2(0.02, 0.21)
+		"bow", "staff", "book", "wand", "crossbow":
+			return Vector2(0.04, 0.24)
+		_:
+			return Vector2(0.04, 0.24)
+
+
+func _arm_combo_sweet_spot() -> void:
+	var params: Vector2 = _get_combo_sweet_params()
+	_combo_sweet_lead_timer = params.x
+	_combo_sweet_played = false
+	_combo_sweet_active = false
+	_combo_sweet_timer = 0.0
+
+
 func _start_guard() -> void:
-	if _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0:
+	if _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0 or _is_dying_drag:
 		return
+	_cancel_flask_drink()
 	_is_sprinting = false
 	if _is_attacking:
 		_end_attack()
 	if _is_charging_heavy:
 		_cancel_heavy_charge()
 
-	# Spider-Man Remastered Active Counter: if a melee attacker is in its counter window,
-	# pressing Parry immediately snaps toward them, interrupts their attack, and deals riposte damage!
-	if _counter_target != null and is_instance_valid(_counter_target):
+	# Only melee weapons can execute active parries & counters; ranged weapons only partially ward!
+	if not _is_ranged_weapon() and _counter_target != null and is_instance_valid(_counter_target):
 		if _counter_target.has_method("is_parryable_now") and _counter_target.is_parryable_now():
 			_execute_active_counter(_counter_target)
 			return
@@ -647,9 +772,10 @@ func _start_guard() -> void:
 	if current_stamina < guard_cost:
 		CombatVfx.spawn_popup(get_parent(), global_position, "LOW STAM", Color(1.0, 0.82, 0.35, 1.0))
 		return
+	_guard_raise_stamina_spent = guard_cost
 	_consume_stamina(guard_cost)
 	_is_guarding = true
-	_parry_window_timer = parry_window
+	_parry_window_timer = 0.0 if _is_ranged_weapon() else parry_window
 	_shield_aura.visible = true
 	var shield_pos := global_position + guard_direction * 9.0
 	CombatVfx.spawn_ring(get_parent(), shield_pos, Color(0.55, 0.96, 1.0, 0.55), 5.0, 16.0, 0.14)
@@ -669,7 +795,7 @@ func _execute_active_counter(target: Node2D) -> void:
 	_hit_flash_timer = 0.14
 	SfxPlayer.play(self, "parry", 0.04)
 	add_screen_shake(5.0)
-	_apply_hitstop(0.085)
+	_apply_parry_slowmo(0.28)
 	CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.88, 0.82, 0.36), 0.055)
 
 	var rel := target.global_position - global_position
@@ -731,16 +857,35 @@ func evaluate_incoming_hit(amount: int, knockback: Vector2, source: Node2D) -> S
 
 	var shield_world_pos := global_position + (guard_direction * 10.0)
 
+	# Ranged weapons cannot parry and cannot fully block — right-click only partially wards damage (40% reduction)
+	if _is_ranged_weapon():
+		var ward_stam: float = 14.0
+		_stamina_regen_timer = stamina_regen_delay
+		if current_stamina >= ward_stam:
+			current_stamina = maxf(0.0, current_stamina - ward_stam)
+			stamina_changed.emit(current_stamina, max_stamina)
+			_ranged_partial_block_active = true
+			SfxPlayer.play(self, "block", 0.10)
+			CombatVfx.spawn_ring(get_parent(), shield_world_pos, Color(0.72, 0.56, 1.0, 0.72), 5.0, 18.0, 0.16)
+			CombatVfx.spawn_popup(get_parent(), global_position, "WARDED", Color(0.78, 0.68, 1.0, 1.0))
+		else:
+			current_stamina = 0.0
+			stamina_changed.emit(current_stamina, max_stamina)
+			_end_guard()
+		return "hit"
+
 	if _parry_window_timer > 0.0:
 		_parry_window_timer = 0.0
 		_shield_recoil = 2.0
 		_hurtbox.set_invincible_for(0.36)
-		current_stamina = minf(max_stamina, current_stamina + parry_stamina_refund)
+		var parry_refund_total: float = _guard_raise_stamina_spent + parry_stamina_refund
+		_guard_raise_stamina_spent = 0.0
+		current_stamina = minf(max_stamina, current_stamina + parry_refund_total)
 		stamina_changed.emit(current_stamina, max_stamina)
 		_hit_flash_timer = 0.14
 		SfxPlayer.play(self, "parry", 0.04)
 		add_screen_shake(5.2)
-		_apply_hitstop(0.095)
+		_apply_parry_slowmo(0.28)
 		CombatVfx.spawn_impact_frame(get_tree(), Color(0.75, 0.96, 1.0, 0.45), 0.06)
 
 		CombatVfx.spawn_ring(get_parent(), shield_world_pos, Color(0.42, 0.92, 1.0, 0.95), 8.0, 46.0, 0.24)
@@ -807,6 +952,7 @@ func evaluate_incoming_hit(amount: int, knockback: Vector2, source: Node2D) -> S
 
 
 func _start_roll(input_dir: Vector2) -> void:
+	_cancel_flask_drink()
 	_is_sprinting = false
 	if _is_attacking:
 		_end_attack()
@@ -815,6 +961,13 @@ func _start_roll(input_dir: Vector2) -> void:
 	if _is_guarding:
 		_end_guard()
 	var is_perfect_dodge := (_counter_target != null or _unblockable_threat != null)
+	if not is_perfect_dodge:
+		for en in get_tree().get_nodes_in_group("enemy"):
+			if en is Node2D and is_instance_valid(en):
+				if global_position.distance_to((en as Node2D).global_position) <= 68.0:
+					if (en.has_method("is_parryable_now") and en.is_parryable_now()) or (en.has_method("is_unblockable_now") and en.is_unblockable_now()):
+						is_perfect_dodge = true
+						break
 	SfxPlayer.play(self, "parry" if is_perfect_dodge else "roll", 0.08)
 	_is_rolling = true
 	_roll_timer = roll_duration
@@ -908,7 +1061,7 @@ func _try_cast_skill(slot_idx: int) -> bool:
 		return false
 
 	var stam_cost: float = maxf(16.0, float(cfg.get("stamina", 18.0)))
-	var mp_cost: float = float(cfg.get("mana", 0.0))
+	var mp_cost: float = maxf(20.0, float(cfg.get("mana", 22.0)))
 	if current_mana < mp_cost:
 		CombatVfx.spawn_popup(get_parent(), global_position, "LOW MANA", Color(0.45, 0.75, 1.0, 1.0))
 		return false
@@ -916,10 +1069,12 @@ func _try_cast_skill(slot_idx: int) -> bool:
 		CombatVfx.spawn_popup(get_parent(), global_position, "LOW STAM", Color(1.0, 0.82, 0.35, 1.0))
 		return false
 
+	_cancel_flask_drink()
 	_consume_stamina(stam_cost)
 	_consume_mana(mp_cost)
 	var cd_mult := float(_tree_mods.get("skill_cd_mult", 1.0))
 	skill_cooldowns[slot_idx] = float(cfg.get("cooldown", 4.0)) * cd_mult
+	skill_used.emit(slot_idx)
 
 	_is_sprinting = false
 	if _is_guarding:
@@ -927,10 +1082,13 @@ func _try_cast_skill(slot_idx: int) -> bool:
 	_aim_at_mouse_for_skill()
 	SfxPlayer.play(self, "skill", 0.05)
 
+	var is_unarmed_cast: bool = (weapon_style == "unarmed")
+	var range_scale: float = 0.62 if is_unarmed_cast else 1.0
 	var kind: String = String(cfg.get("kind", "aoe"))
 	var col: Color = cfg.get("color", Color(1.5, 1.35, 0.72, 1.0))
 	var tree_skl_mult := float(_tree_mods.get("skill_dmg_mult", 1.0))
-	var dmg := int(roundf(float(cfg.get("damage", 40)) * skill_damage_mult * tree_skl_mult))
+	var unarmed_mult: float = 0.38 if is_unarmed_cast else 1.0
+	var dmg := maxi(3, int(roundf(float(cfg.get("damage", 18)) * skill_damage_mult * tree_skl_mult * unarmed_mult)))
 	var kb := float(cfg.get("knockback", 180.0))
 	var stun := float(cfg.get("stun", 0.0))
 	var sname: String = String(cfg.get("name", "SKILL")).to_upper()
@@ -941,7 +1099,7 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			_is_dash_stabbing = true
 			_dash_stab_timer = float(cfg.get("duration", 0.24))
 			_dash_stab_dir = facing_direction
-			_dash_stab_speed = float(cfg.get("speed", 295.0))
+			_dash_stab_speed = float(cfg.get("speed", 220.0)) * range_scale
 			_dash_stab_damage = dmg
 			_dash_stab_knockback = kb
 			_dash_stab_hit_ids.clear()
@@ -958,7 +1116,7 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			_is_attacking = true
 			_attack_timer = 0.28
 			_attack_cooldown_timer = 0.32
-			var rad_rb: float = float(cfg.get("radius", 68.0))
+			var rad_rb: float = float(cfg.get("radius", 46.0)) * range_scale
 			_bulwark_timer = maxf(_bulwark_timer, 3.0)
 			_squash_scale = Vector2(1.22, 0.80)
 			CombatVfx.spawn_sanctuary_zone(get_parent(), global_position, rad_rb, col, 1.1)
@@ -979,7 +1137,7 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			_is_attacking = true
 			_attack_timer = 0.30
 			_attack_cooldown_timer = 0.34
-			var rad_ca: float = float(cfg.get("radius", 66.0))
+			var rad_ca: float = float(cfg.get("radius", 46.0)) * range_scale
 			_attack_pivot.rotation = facing_direction.angle()
 			_attack_pivot.scale = Vector2(1.45, 1.45)
 			_play_sword_swing(-2.1, 2.2, 0.24, col)
@@ -998,7 +1156,7 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			_is_attacking = true
 			_attack_timer = 0.34
 			_attack_cooldown_timer = 0.38
-			var len_ts: float = float(cfg.get("length", 96.0))
+			var len_ts: float = float(cfg.get("length", 64.0)) * range_scale
 			var wid_ts: float = float(cfg.get("width", 32.0))
 			_attack_pivot.rotation = facing_direction.angle()
 			_attack_pivot.scale = Vector2(1.5, 1.5)
@@ -1018,9 +1176,10 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			_is_attacking = true
 			_attack_timer = 0.22
 			_attack_cooldown_timer = 0.22
-			var rad_tf: float = float(cfg.get("radius", 48.0))
+			var rad_tf: float = float(cfg.get("radius", 34.0)) * range_scale
 			_thrust_lunge_velocity = facing_direction * 85.0
 			_squash_scale = Vector2(1.18, 0.84)
+			_play_dual_whirlwind(0.22)
 			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), rad_tf, 3.6, 10.0, col, 0.20)
 			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle() + PI, rad_tf * 0.92, 3.6, 9.0, Color(0.85, 0.98, 1.0, 1.0), 0.22)
 			CombatVfx.spawn_sparks(get_parent(), global_position, facing_direction, col, 20, PI, 42.0, 96.0)
@@ -1040,6 +1199,7 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			_dash_stab_hit_ids.clear()
 			_hurtbox.set_invincible_for(0.24)
 			_spawn_roll_ghost()
+			_play_dual_thrust(_dash_stab_dir, 0.20)
 			CombatVfx.spawn_thrust_beam(get_parent(), global_position, _dash_stab_dir, 66.0, 12.0, col, 0.22)
 			CombatVfx.spawn_slash_crescent(get_parent(), global_position + _dash_stab_dir * 26.0, _dash_stab_dir.angle(), 34.0, 2.4, 9.0, col, 0.20)
 			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
@@ -1052,6 +1212,7 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			var wid_vf: float = float(cfg.get("width", 22.0))
 			_thrust_lunge_velocity = facing_direction * 185.0
 			_hurtbox.set_invincible_for(0.16)
+			_play_dual_thrust(facing_direction, 0.16)
 			var base_vf: float = facing_direction.angle()
 			for a_off in [-0.18, 0.0, 0.18]:
 				CombatVfx.spawn_thrust_beam(get_parent(), global_position, Vector2.from_angle(base_vf + a_off), len_vf, 5.5, col, 0.18)
@@ -1137,6 +1298,39 @@ func _try_cast_skill(slot_idx: int) -> bool:
 				_fire_hero_projectile(dir_vs, dmg, kb, col)
 			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
 			add_screen_shake(3.2)
+		"grimoire_barrage":
+			# Spellbook [1]: Swift 5-bolt fan of homing-feel arcane runes toward cursor
+			_is_attacking = true
+			_attack_timer = 0.20
+			_attack_cooldown_timer = 0.24
+			_thrust_lunge_velocity = -facing_direction * 45.0
+			_squash_scale = Vector2(0.88, 1.14)
+			var cnt_gb: int = int(cfg.get("count", 5))
+			var spread_gb: float = float(cfg.get("spread", 0.44))
+			var base_gb: float = facing_direction.angle()
+			for kb_i in range(cnt_gb):
+				var frac_gb: float = 0.0 if cnt_gb <= 1 else (float(kb_i) / float(cnt_gb - 1) - 0.5)
+				var dir_gb: Vector2 = Vector2.from_angle(base_gb + frac_gb * spread_gb)
+				_fire_hero_projectile(dir_gb, dmg, kb, col)
+			CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 10.0, col, 6.0, 26.0, 0.20)
+			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
+			add_screen_shake(3.4)
+		"void_sigil":
+			# Spellbook [2]: Detonates a crushing void sigil at cursor that stuns enemies
+			_is_attacking = true
+			_attack_timer = 0.24
+			_attack_cooldown_timer = 0.30
+			var rad_vsig: float = float(cfg.get("radius", 66.0))
+			var to_cur_vs: Vector2 = get_global_mouse_position() - global_position
+			var void_pos: Vector2 = global_position + to_cur_vs.limit_length(155.0)
+			CombatVfx.spawn_sanctuary_zone(get_parent(), void_pos, rad_vsig, col, 0.85)
+			CombatVfx.spawn_ring(get_parent(), void_pos, col, 10.0, rad_vsig * 2.1, 0.28)
+			CombatVfx.spawn_sparks(get_parent(), void_pos, Vector2.UP, col, 18, PI, 34.0, 88.0)
+			CombatVfx.spawn_popup(get_parent(), void_pos, sname + "!", col)
+			var hits_vsig := _hit_enemies_in_circle(void_pos, rad_vsig, dmg, kb, stun, col)
+			add_screen_shake(5.2 if hits_vsig > 0 else 2.8)
+			if hits_vsig > 0:
+				_apply_hitstop(0.075)
 		"armor_buff":
 			var buff_id: String = String(cfg.get("buff", "bulwark"))
 			if buff_id == "bulwark":
@@ -1329,18 +1523,28 @@ func _get_light_attack_stamina_cost() -> float:
 
 
 func _try_light_attack() -> bool:
-	if _is_attacking or _is_charging_heavy or _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0 or _attack_cooldown_timer > 0.0:
+	var can_sweet_chain: bool = _combo_sweet_active and _is_attacking and _swing_windup_timer <= 0.0 and _swing_active_timer <= 0.0
+	if (not can_sweet_chain and (_is_attacking or _attack_cooldown_timer > 0.0)) or _is_charging_heavy or _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0:
 		return false
-	var light_stam: float = _get_light_attack_stamina_cost()
+	var is_perfect_combo: bool = _combo_sweet_active
+	var light_stam: float = _get_light_attack_stamina_cost() * (0.55 if is_perfect_combo else 1.0)
 	if current_stamina < light_stam:
 		CombatVfx.spawn_popup(get_parent(), global_position, "LOW STAM", Color(1.0, 0.82, 0.35, 1.0))
 		return false
+	_cancel_flask_drink()
+	if can_sweet_chain:
+		_end_attack()
+	_combo_sweet_active = false
+	_combo_sweet_timer = 0.0
+	_combo_sweet_lead_timer = 0.0
+	if is_perfect_combo:
+		CombatVfx.spawn_sparks(get_parent(), global_position + facing_direction * 10.0, facing_direction, Color(1.0, 0.94, 0.48, 1.0), 6, 1.0, 22.0, 52.0)
 	_is_sprinting = false
 	if _is_guarding:
 		_end_guard()
 
-	# Ranged weapon styles: Bow, Crossbow, Staff, Wand
-	if weapon_style in ["bow", "crossbow", "staff", "wand"]:
+	# Ranged weapon styles: Bow, Crossbow, Staff, Wand, Spellbook
+	if weapon_style in ["bow", "crossbow", "staff", "wand", "book"]:
 		# Infinite bow/crossbow ammo & 0-mana magic light attacks (still consume stamina!)
 		var ammo_bonus: int = 4 if weapon_style in ["bow", "crossbow"] else 0
 
@@ -1352,14 +1556,16 @@ func _try_light_attack() -> bool:
 		var p_col := Color(1.45, 1.38, 0.82, 1.0)
 		if weapon_style == "staff":
 			p_col = Color(1.25, 0.85, 1.85, 1.0)
+		elif weapon_style == "book":
+			p_col = Color(0.58, 0.86, 1.90, 1.0)
 		elif weapon_style == "wand":
 			p_col = Color(1.85, 0.95, 0.42, 1.0)
 		elif weapon_style == "crossbow":
 			p_col = Color(1.35, 1.55, 1.75, 1.0)
 		_fire_hero_projectile(facing_direction, attack_power + ammo_bonus, weapon_knockback, p_col)
-		_thrust_lunge_velocity = -facing_direction * (55.0 if weapon_style == "crossbow" else 28.0) # Gungeon recoil!
+		_thrust_lunge_velocity = -facing_direction * (55.0 if weapon_style == "crossbow" else 24.0)
 		_squash_scale = Vector2(0.88, 1.12)
-		SfxPlayer.play(self, "skill" if weapon_style in ["staff", "wand"] else "slash", 0.09)
+		SfxPlayer.play(self, "skill" if weapon_style in ["staff", "wand", "book"] else "slash", 0.09)
 		add_screen_shake(2.2 if weapon_style == "crossbow" else 1.1)
 		return true
 
@@ -1435,14 +1641,33 @@ func _try_light_attack() -> bool:
 		_swing_start_rot = -1.72
 		_swing_end_rot = 1.82
 
-	# Windup telegraph: draw weapon back before releasing the strike
+	# Windup telegraph: draw weapon(s) back before releasing the strike
 	if _sword_tween != null and _sword_tween.is_running():
 		_sword_tween.kill()
+	if _offhand_tween != null and _offhand_tween.is_running():
+		_offhand_tween.kill()
 	_sword_tween = create_tween()
 	_sword_tween.set_parallel(true)
 	var pull_pos := Vector2(5.0, 0.0) if _swing_is_spear else Vector2(10.0, 0.0)
-	_sword_tween.tween_property(_sword_visual, "position", pull_pos, _swing_windup_timer).set_ease(Tween.EASE_OUT)
-	_sword_tween.tween_property(_sword_visual, "rotation", _swing_start_rot, _swing_windup_timer).set_ease(Tween.EASE_OUT)
+	if _is_dual_wield():
+		if idx == 0:
+			_sword_tween.tween_property(_sword_visual, "position", Vector2(10.0, 5.0), _swing_windup_timer).set_ease(Tween.EASE_OUT)
+			_sword_tween.tween_property(_sword_visual, "rotation", -1.42, _swing_windup_timer).set_ease(Tween.EASE_OUT)
+			_sword_tween.tween_property(_offhand_sword_visual, "position", Vector2(7.0, -6.0), _swing_windup_timer).set_ease(Tween.EASE_OUT)
+			_sword_tween.tween_property(_offhand_sword_visual, "rotation", -0.55, _swing_windup_timer).set_ease(Tween.EASE_OUT)
+		elif idx == 1:
+			_sword_tween.tween_property(_sword_visual, "position", Vector2(7.0, 6.0), _swing_windup_timer).set_ease(Tween.EASE_OUT)
+			_sword_tween.tween_property(_sword_visual, "rotation", 0.65, _swing_windup_timer).set_ease(Tween.EASE_OUT)
+			_sword_tween.tween_property(_offhand_sword_visual, "position", Vector2(10.0, -5.0), _swing_windup_timer).set_ease(Tween.EASE_OUT)
+			_sword_tween.tween_property(_offhand_sword_visual, "rotation", 1.48, _swing_windup_timer).set_ease(Tween.EASE_OUT)
+		else:
+			_sword_tween.tween_property(_sword_visual, "position", Vector2(11.0, 6.0), _swing_windup_timer).set_ease(Tween.EASE_OUT)
+			_sword_tween.tween_property(_sword_visual, "rotation", -1.78, _swing_windup_timer).set_ease(Tween.EASE_OUT)
+			_sword_tween.tween_property(_offhand_sword_visual, "position", Vector2(11.0, -6.0), _swing_windup_timer).set_ease(Tween.EASE_OUT)
+			_sword_tween.tween_property(_offhand_sword_visual, "rotation", 1.78, _swing_windup_timer).set_ease(Tween.EASE_OUT)
+	else:
+		_sword_tween.tween_property(_sword_visual, "position", pull_pos, _swing_windup_timer).set_ease(Tween.EASE_OUT)
+		_sword_tween.tween_property(_sword_visual, "rotation", _swing_start_rot, _swing_windup_timer).set_ease(Tween.EASE_OUT)
 	_squash_scale = Vector2(0.92, 1.08)
 
 	_combo_step = (idx + 1) % COMBO_DAMAGES.size()
@@ -1459,12 +1684,17 @@ func _begin_swing_active() -> void:
 	var is_gs := (weapon_style == "greatsword" or weapon_style == "melee_2h")
 	var is_fast := (weapon_style == "dual_swords" or weapon_style == "daggers" or weapon_speed_mult >= 1.25)
 
-	# Bespoke per-weapon crescent slash animations
-	var arc_rad := clampf(weapon_reach * (1.18 if _swing_combo_idx == 2 else 0.98), 24.0, 58.0)
-	var arc_span := 3.0 if is_gs else (2.4 if _swing_combo_idx == 2 else 1.95)
-	CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), arc_rad, arc_span, 11.0 if is_gs else 8.0, _active_slash_color, _swing_active_dur + 0.06)
-	if weapon_style == "dual_swords":
-		CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle() + 0.22, arc_rad * 0.88, 1.8, 7.0, Color(0.65, 0.98, 1.0, 0.95), _swing_active_dur + 0.05)
+	# Bespoke per-weapon crescent slash animations (or crisp punch burst when unarmed)
+	if weapon_style == "unarmed":
+		var punch_pos: Vector2 = global_position + facing_direction * 14.0
+		CombatVfx.spawn_ring(get_parent(), punch_pos, Color(1.0, 0.92, 0.72, 0.85), 4.0, 18.0 if _swing_combo_idx == 2 else 13.0, 0.14)
+		CombatVfx.spawn_sparks(get_parent(), punch_pos, facing_direction, Color(1.0, 0.92, 0.72, 0.95), 5, 0.9, 18.0, 42.0)
+	else:
+		var arc_rad := clampf(weapon_reach * (1.18 if _swing_combo_idx == 2 else 0.98), 24.0, 58.0)
+		var arc_span := 3.0 if is_gs else (2.4 if _swing_combo_idx == 2 else 1.95)
+		CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), arc_rad, arc_span, 11.0 if is_gs else 8.0, _active_slash_color, _swing_active_dur + 0.06)
+		if weapon_style == "dual_swords":
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle() + 0.22, arc_rad * 0.88, 1.8, 7.0, Color(0.65, 0.98, 1.0, 0.95), _swing_active_dur + 0.05)
 
 	if _swing_combo_idx == 2:
 		if is_gs:
@@ -1574,6 +1804,7 @@ func _release_heavy_thrust() -> void:
 			_hurtbox.set_invincible_for(0.24)
 			_thrust_lunge_velocity = facing_direction * lerpf(190.0, 290.0, charge_ratio)
 			_spawn_roll_ghost()
+			_play_dual_whirlwind(0.22)
 			var rad_ds := lerpf(38.0, 56.0, charge_ratio)
 			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), rad_ds, 3.8, 10.0, Color(0.45, 0.96, 1.0, 1.0), 0.24)
 			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle() + PI, rad_ds * 0.9, 3.8, 9.0, _active_slash_color, 0.26)
@@ -1584,6 +1815,7 @@ func _release_heavy_thrust() -> void:
 			_spawn_roll_ghost()
 			_hurtbox.set_invincible_for(0.32)
 			_thrust_lunge_velocity = facing_direction * lerpf(240.0, 340.0, charge_ratio)
+			_play_dual_thrust(facing_direction, 0.20)
 			var len_dg := lerpf(48.0, 74.0, charge_ratio)
 			CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, len_dg, 14.0, Color(0.75, 0.55, 1.0, 1.0), 0.22)
 			_hit_enemies_in_box(global_position, facing_direction, len_dg, 20.0, dmg, kb * 0.7, 0.4, Color(0.75, 0.55, 1.0, 1.0))
@@ -1605,6 +1837,23 @@ func _release_heavy_thrust() -> void:
 			CombatVfx.spawn_sparks(get_parent(), nova_pos, Vector2.UP, nova_col, 18, PI, 36.0, 92.0)
 			_hit_enemies_in_circle(nova_pos, nova_rad, dmg, kb, 0.55 if is_full else 0.2, nova_col)
 			add_screen_shake(4.8)
+		"book":
+			# Spellbook Heavy: Void Burst 3-bolt piercing arcane fan (uses Mana)
+			var book_mp: float = lerpf(12.0, 22.0, charge_ratio)
+			if not _consume_mana(book_mp):
+				CombatVfx.spawn_popup(get_parent(), global_position, "LOW MANA!", Color(0.45, 0.78, 1.0, 1.0))
+				_end_attack()
+				return
+			var b_col := Color(0.65, 0.85, 2.0, 1.0) if is_full else Color(0.55, 0.78, 1.75, 1.0)
+			_thrust_lunge_velocity = -facing_direction * 65.0
+			_squash_scale = Vector2(0.84, 1.18)
+			var base_bk: float = facing_direction.angle()
+			for a_bk in [-0.20, 0.0, 0.20]:
+				_fire_hero_projectile(Vector2.from_angle(base_bk + a_bk), int(roundf(float(dmg) * 0.65)), kb * 0.75, b_col)
+			CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 10.0, b_col, 8.0, 38.0, 0.24)
+			if is_full:
+				CombatVfx.spawn_popup(get_parent(), global_position, "VOID BURST!", b_col)
+			add_screen_shake(4.4)
 		"bow":
 			# Sweet-Spot Power Shot: piercing golden arrow beam + recoil
 			var len_bw := lerpf(150.0, 230.0, charge_ratio)
@@ -1640,18 +1889,101 @@ func _release_heavy_thrust() -> void:
 		_hit_enemies_in_circle(global_position + facing_direction * 18.0, 42.0, int(roundf(float(dmg) * 0.45)), kb * 0.8, 0.45, _active_slash_color)
 
 
+func _is_dual_wield() -> bool:
+	return (weapon_style in ["dual_swords", "daggers"]) and _offhand_sword_visual != null and _offhand_sword_visual.visible
+
+
+func _play_dual_whirlwind(duration: float) -> void:
+	if not _is_dual_wield():
+		return
+	if _sword_tween != null and _sword_tween.is_running():
+		_sword_tween.kill()
+	if _offhand_tween != null and _offhand_tween.is_running():
+		_offhand_tween.kill()
+	_attack_pivot.rotation = facing_direction.angle()
+	_sword_visual.position = Vector2(13.0, -3.0)
+	_sword_visual.rotation = -0.35
+	_offhand_sword_visual.position = Vector2(-13.0, 3.0)
+	_offhand_sword_visual.rotation = PI - 0.35
+	_sword_tween = create_tween()
+	_sword_tween.tween_property(_attack_pivot, "rotation", _attack_pivot.rotation + TAU, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+
+
+func _play_dual_thrust(dir: Vector2, duration: float) -> void:
+	if not _is_dual_wield():
+		return
+	if _sword_tween != null and _sword_tween.is_running():
+		_sword_tween.kill()
+	if _offhand_tween != null and _offhand_tween.is_running():
+		_offhand_tween.kill()
+	_attack_pivot.rotation = dir.angle()
+	_sword_visual.position = Vector2(6.0, 5.0)
+	_sword_visual.rotation = 0.0
+	_offhand_sword_visual.position = Vector2(6.0, -5.0)
+	_offhand_sword_visual.rotation = 0.0
+	_sword_tween = create_tween()
+	_sword_tween.set_parallel(true)
+	_sword_tween.tween_property(_sword_visual, "position", Vector2(19.0, 5.0), duration * 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+	_sword_tween.tween_property(_offhand_sword_visual, "position", Vector2(19.0, -5.0), duration * 0.45).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+
+
 func _play_sword_swing(start_rot: float, end_rot: float, duration: float, slash_color: Color) -> void:
 	if _sword_tween != null and _sword_tween.is_running():
 		_sword_tween.kill()
-	_sword_visual.position = Vector2(12, 0)
-	_sword_visual.rotation = start_rot
+	if _offhand_tween != null and _offhand_tween.is_running():
+		_offhand_tween.kill()
 	_slash_visual.visible = true
 	_slash_visual.self_modulate = slash_color
 	_slash_visual.scale = Vector2(0.85, 0.85)
 
 	_sword_tween = create_tween()
 	_sword_tween.set_parallel(true)
-	_sword_tween.tween_property(_sword_visual, "rotation", end_rot, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	if weapon_style == "unarmed":
+		# Snappy 3-hit Jab -> Cross -> Uppercut punch animation using held_fist.png
+		_slash_visual.visible = false
+		if _swing_combo_idx == 0:
+			_sword_visual.position = Vector2(5.0, 4.0)
+			_sword_visual.rotation = -0.18
+			_sword_tween.tween_property(_sword_visual, "position", Vector2(18.0, -1.0), duration * 0.55).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+		elif _swing_combo_idx == 1:
+			_sword_visual.position = Vector2(5.0, -4.0)
+			_sword_visual.rotation = 0.18
+			_sword_tween.tween_property(_sword_visual, "position", Vector2(19.0, 2.0), duration * 0.55).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+		else:
+			_sword_visual.position = Vector2(4.0, 5.0)
+			_sword_visual.rotation = -0.45
+			_sword_tween.tween_property(_sword_visual, "position", Vector2(20.0, -4.0), duration * 0.60).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+			_sword_tween.tween_property(_sword_visual, "rotation", 0.35, duration * 0.60).set_ease(Tween.EASE_OUT)
+	elif _is_dual_wield():
+		if _swing_combo_idx == 0:
+			# Right-hand slash while left blade coils back
+			_sword_visual.position = Vector2(12.0, 4.0)
+			_sword_visual.rotation = -1.42
+			_offhand_sword_visual.position = Vector2(7.0, -6.0)
+			_offhand_sword_visual.rotation = -0.55
+			_sword_tween.tween_property(_sword_visual, "rotation", 1.42, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+			_sword_tween.tween_property(_offhand_sword_visual, "rotation", -1.15, duration).set_ease(Tween.EASE_OUT)
+		elif _swing_combo_idx == 1:
+			# Left-hand reverse slash while right blade follows through
+			_sword_visual.position = Vector2(7.0, 6.0)
+			_sword_visual.rotation = 0.75
+			_offhand_sword_visual.position = Vector2(12.0, -4.0)
+			_offhand_sword_visual.rotation = 1.48
+			_sword_tween.tween_property(_offhand_sword_visual, "rotation", -1.48, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+			_sword_tween.tween_property(_sword_visual, "rotation", 0.28, duration).set_ease(Tween.EASE_OUT)
+		else:
+			# Twin Scissor X-Slash: BOTH blades sweep simultaneously in opposite arcs!
+			_sword_visual.position = Vector2(13.0, 4.0)
+			_sword_visual.rotation = -1.78
+			_offhand_sword_visual.position = Vector2(13.0, -4.0)
+			_offhand_sword_visual.rotation = 1.78
+			_sword_tween.tween_property(_sword_visual, "rotation", 1.65, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+			_sword_tween.tween_property(_offhand_sword_visual, "rotation", -1.65, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+	else:
+		_sword_visual.position = Vector2(12, 0)
+		_sword_visual.rotation = start_rot
+		_sword_tween.tween_property(_sword_visual, "rotation", end_rot, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+
 	_sword_tween.tween_property(_slash_visual, "scale", Vector2(1.15, 1.15), duration).set_ease(Tween.EASE_OUT)
 	_sword_tween.tween_property(_slash_visual, "self_modulate:a", 0.0, duration).set_ease(Tween.EASE_IN)
 
@@ -1694,8 +2026,12 @@ func modify_incoming_damage(amount: int) -> int:
 	var se_node := get_node_or_null("StatusEffectComponent")
 	if se_node != null and se_node.has_method("get_damage_taken_multiplier"):
 		status_mult = float(se_node.get_damage_taken_multiplier())
-	var hardcore_mult: float = 1.95
-	return maxi(1, int(roundf(float(amount) * hardcore_mult * (1.0 - reduction) * status_mult)))
+	var ward_mult: float = 1.0
+	if _ranged_partial_block_active:
+		_ranged_partial_block_active = false
+		ward_mult = 0.60
+	var hardcore_mult: float = 3.25
+	return maxi(1, int(roundf(float(amount) * hardcore_mult * (1.0 - reduction) * status_mult * ward_mult)))
 
 
 func _on_hurt(amount: int, knockback: Vector2, _source: Node2D) -> void:
@@ -1766,19 +2102,73 @@ func _on_died() -> void:
 
 
 func _try_use_flask() -> void:
+	if _flask_drink_timer > 0.0 or _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0:
+		return
 	if current_flasks <= 0:
 		CombatVfx.spawn_popup(get_parent(), global_position, "NO TONICS", Color(0.9, 0.5, 0.4, 1.0))
 		return
 	if _health.current_hp >= _health.max_hp:
 		CombatVfx.spawn_popup(get_parent(), global_position, "FULL HP", Color(0.75, 0.9, 0.75, 1.0))
 		return
-	SfxPlayer.play(self, "flask", 0.04)
+	_is_sprinting = false
+	if _is_guarding:
+		_end_guard()
+	if _is_charging_heavy:
+		_cancel_heavy_charge()
+	if _is_attacking:
+		_end_attack()
 	current_flasks -= 1
 	flasks_changed.emit(current_flasks, max_flasks)
-	_health.heal(flask_heal_amount)
-	CombatVfx.spawn_ring(get_parent(), global_position, Color(0.35, 1.0, 0.55, 0.85), 6.0, 26.0, 0.22)
-	CombatVfx.spawn_sparks(get_parent(), global_position, Vector2.UP, Color(0.45, 1.0, 0.65, 1.0), 8, 2.2, 20.0, 48.0)
-	CombatVfx.spawn_popup(get_parent(), global_position, "+%d HP" % flask_heal_amount, Color(0.4, 1.0, 0.6, 1.0))
+	skill_used.emit(3)
+	_flask_drink_duration = 2.0
+	_flask_drink_timer = _flask_drink_duration
+	_flask_heal_remaining = float(maxi(flask_heal_amount, int(roundf(float(_health.max_hp) * 0.55))))
+	_flask_heal_acc = 0.0
+	_flask_gulp_timer = 0.05
+	if _flask_sprite != null:
+		_flask_sprite.visible = true
+	SfxPlayer.play(self, "gulp", 0.05)
+
+
+func _update_flask_drinking(delta: float) -> void:
+	var prev_t: float = _flask_drink_timer
+	_flask_drink_timer = maxf(0.0, _flask_drink_timer - delta)
+	var rate: float = _flask_heal_remaining / maxf(delta, prev_t)
+	_flask_heal_acc += rate * delta
+	if _flask_heal_acc >= 1.0:
+		var pts: int = int(floor(_flask_heal_acc))
+		_flask_heal_acc -= float(pts)
+		_flask_heal_remaining = maxf(0.0, _flask_heal_remaining - float(pts))
+		if _health != null:
+			_health.heal(pts)
+	_flask_gulp_timer -= delta
+	if _flask_gulp_timer <= 0.0:
+		_flask_gulp_timer = 0.56
+		SfxPlayer.play(self, "gulp", 0.08, -2.0)
+		CombatVfx.spawn_sparks(get_parent(), global_position + Vector2(0.0, -6.0), Vector2.UP, Color(0.40, 1.0, 0.62, 0.92), 4, 1.4, 14.0, 32.0)
+	if _flask_sprite != null:
+		var side: float = 5.0 if facing_direction.x >= 0.0 else -5.0
+		var sip_bob: float = sin((_flask_drink_duration - _flask_drink_timer) * 14.0) * 1.4
+		_flask_sprite.position = Vector2(side, -10.5 + sip_bob)
+		_flask_sprite.rotation = -0.35 if side > 0.0 else 0.35
+	if _flask_drink_timer <= 0.0:
+		if _flask_heal_remaining >= 0.5 and _health != null:
+			_health.heal(int(roundf(_flask_heal_remaining)))
+		_flask_heal_remaining = 0.0
+		_flask_heal_acc = 0.0
+		if _flask_sprite != null:
+			_flask_sprite.visible = false
+		CombatVfx.spawn_ring(get_parent(), global_position, Color(0.35, 1.0, 0.55, 0.85), 6.0, 26.0, 0.22)
+
+
+func _cancel_flask_drink() -> void:
+	if _flask_drink_timer <= 0.0:
+		return
+	_flask_drink_timer = 0.0
+	_flask_heal_remaining = 0.0
+	_flask_heal_acc = 0.0
+	if _flask_sprite != null:
+		_flask_sprite.visible = false
 
 
 func refill_flasks() -> void:
@@ -1818,6 +2208,84 @@ func apply_custom_appearance(app: Dictionary) -> void:
 		_visual.texture = custom_tex
 		_visual.hframes = 4
 		_visual.vframes = 3
+	var skin_idx: int = int(app.get("skin", 0))
+	var tunic_idx: int = int(app.get("tunic_color", 0))
+	if skin_idx >= 0 and skin_idx < AppearanceData.SKIN_TONES.size():
+		var sd: Dictionary = AppearanceData.SKIN_TONES[skin_idx]
+		if sd.has("base"):
+			_hand_skin_col = sd["base"]
+	if tunic_idx >= 0 and tunic_idx < AppearanceData.TUNIC_COLORS.size():
+		var td: Dictionary = AppearanceData.TUNIC_COLORS[tunic_idx]
+		if td.has("base"):
+			_hand_sleeve_col = td["base"]
+	_refresh_weapon_hand_textures()
+
+
+func _setup_weapon_hands() -> void:
+	if _sword_visual != null and _main_hand_arm == null:
+		_main_hand_arm = Sprite2D.new()
+		_main_hand_arm.name = "MainHandArm"
+		_main_hand_arm.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_main_hand_arm.position = Vector2(-5.0, 2.0)
+		_main_hand_arm.z_index = 1
+		_sword_visual.add_child(_main_hand_arm)
+	if _offhand_sword_visual != null and _off_hand_arm == null:
+		_off_hand_arm = Sprite2D.new()
+		_off_hand_arm.name = "OffHandArm"
+		_off_hand_arm.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_off_hand_arm.position = Vector2(-5.0, -2.0)
+		_off_hand_arm.z_index = 1
+		_offhand_sword_visual.add_child(_off_hand_arm)
+	if _shield_visual != null and _shield_hand_arm == null:
+		_shield_hand_arm = Sprite2D.new()
+		_shield_hand_arm.name = "ShieldHandArm"
+		_shield_hand_arm.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_shield_hand_arm.position = Vector2(-4.0, 1.0)
+		_shield_hand_arm.z_index = -1
+		_shield_visual.add_child(_shield_hand_arm)
+	_refresh_weapon_hand_textures()
+
+
+func _refresh_weapon_hand_textures() -> void:
+	var tex := _build_arm_grip_texture(_hand_skin_col, _hand_sleeve_col)
+	if _main_hand_arm != null:
+		_main_hand_arm.texture = tex
+		_main_hand_arm.visible = (weapon_style != "unarmed")
+	if _off_hand_arm != null:
+		_off_hand_arm.texture = tex
+		_off_hand_arm.visible = (weapon_style == "dual_swords")
+	if _shield_hand_arm != null:
+		_shield_hand_arm.texture = tex
+		_shield_hand_arm.visible = (_shield_visual != null and _shield_visual.visible)
+
+
+func _build_arm_grip_texture(skin: Color, sleeve: Color) -> ImageTexture:
+	var img := Image.create(10, 6, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var ink := Color(0.08, 0.06, 0.09, 1.0)
+	var sl_hi := sleeve.lightened(0.16)
+	var sl_sh := sleeve.darkened(0.24)
+	var sk_sh := skin.darkened(0.18)
+	# Sleeve (left half) + gripping hand/fist (right half) with crisp 1px dark outline
+	var rows: Array[String] = [
+		".oooooooo.",
+		"oLLllSSss.",
+		"oLLllSSsso",
+		"oDDddSSsso",
+		"oDDddKKkko",
+		".oooooooo.",
+	]
+	var pal: Dictionary = {
+		"o": ink, "L": sl_hi, "l": sleeve, "D": sl_sh, "d": sl_sh,
+		"S": skin, "s": skin, "K": sk_sh, "k": sk_sh,
+	}
+	for y in range(6):
+		var r: String = rows[y]
+		for x in range(10):
+			var ch: String = r.substr(x, 1)
+			if pal.has(ch):
+				img.set_pixel(x, y, pal[ch])
+	return ImageTexture.create_from_image(img)
 
 
 func set_weapon_appearance(weapon_id: String) -> void:
@@ -2022,20 +2490,41 @@ func _update_visuals() -> void:
 	if _is_charging_heavy:
 		_attack_pivot.rotation = facing_direction.angle()
 		var jitter := randf_range(-0.8, 0.8) if _heavy_full_notified else 0.0
-		_sword_visual.position = Vector2(1.0 + jitter, jitter)
-		_sword_visual.rotation = 0.0
+		var ch_mod := Color(1.6, 1.4, 0.7, 1.0) if _heavy_full_notified else Color(1.25, 1.15, 0.85, 1.0)
+		if _is_dual_wield():
+			_sword_visual.position = Vector2(2.0 + jitter, 4.5 + jitter)
+			_sword_visual.rotation = 0.48
+			_offhand_sword_visual.position = Vector2(2.0 + jitter, -4.5 - jitter)
+			_offhand_sword_visual.rotation = -0.48
+			_offhand_sword_visual.scale = _weapon_scale
+			_offhand_sword_visual.flip_v = not (facing_direction.x < 0.0)
+			_offhand_sword_visual.self_modulate = ch_mod
+		else:
+			_sword_visual.position = Vector2(1.0 + jitter, jitter)
+			_sword_visual.rotation = 0.0
 		_sword_visual.scale = _weapon_scale
 		_sword_visual.flip_v = (facing_direction.x < 0.0)
-		_sword_visual.self_modulate = Color(1.6, 1.4, 0.7, 1.0) if _heavy_full_notified else Color(1.25, 1.15, 0.85, 1.0)
+		_sword_visual.self_modulate = ch_mod
 	elif not _is_attacking and not _is_dash_stabbing:
 		_attack_pivot.rotation = facing_direction.angle()
-		_sword_visual.position = Vector2(9, 4)
-		_sword_visual.rotation = 0.0
+		if _is_dual_wield():
+			_sword_visual.position = Vector2(9.0, 5.0)
+			_sword_visual.rotation = 0.22
+			_offhand_sword_visual.position = Vector2(9.0, -5.0)
+			_offhand_sword_visual.rotation = -0.22
+			_offhand_sword_visual.scale = _weapon_scale
+			_offhand_sword_visual.flip_v = not (facing_direction.x < 0.0)
+			_offhand_sword_visual.self_modulate = _weapon_tint
+		else:
+			_sword_visual.position = Vector2(9, 4)
+			_sword_visual.rotation = 0.0
 		_sword_visual.scale = _weapon_scale
 		_sword_visual.flip_v = (facing_direction.x < 0.0)
 		_sword_visual.self_modulate = _weapon_tint
 	else:
 		_sword_visual.flip_v = (facing_direction.x < 0.0)
+		if _is_dual_wield():
+			_offhand_sword_visual.flip_v = not (facing_direction.x < 0.0)
 
 	if _is_guarding:
 		_shield_pivot.rotation = guard_direction.angle()
@@ -2101,12 +2590,51 @@ func apply_equipment_from_inventory(inv: Node) -> void:
 		if _reach_cursor != null:
 			_reach_cursor.reach_radius = minf(weapon_reach, 52.0)
 		if _sword_visual != null:
-			var held_path := ItemData.get_held_texture(equipped_weapon_id)
-			var held_tex: Texture2D = TextureLoader.load_tex(held_path) if held_path != "" else null
-			if held_tex != null:
-				_sword_visual.texture = held_tex
-			_sword_visual.scale = _weapon_scale
-			_sword_visual.self_modulate = _weapon_tint
+			if equipped_weapon_id == "" or equipped_weapon_id == "bare_hands" or weapon_style == "unarmed":
+				var fist_path: String = ItemData.get_held_texture("bare_hands")
+				if fist_path == "":
+					fist_path = "res://assets/textures/held/held_fist.png"
+				var fist_tex: Texture2D = TextureLoader.load_tex(fist_path)
+				if fist_tex != null:
+					_sword_visual.texture = fist_tex
+				_sword_visual.region_enabled = false
+				_sword_visual.visible = true
+				_weapon_scale = Vector2(0.82, 0.82)
+				_sword_visual.scale = _weapon_scale
+				_sword_visual.self_modulate = Color.WHITE
+				if _offhand_sword_visual != null:
+					_offhand_sword_visual.visible = false
+			else:
+				_sword_visual.visible = true
+				var held_path := ItemData.get_held_texture(equipped_weapon_id)
+				var held_tex: Texture2D = TextureLoader.load_tex(held_path) if held_path != "" else null
+				if held_tex != null:
+					_sword_visual.texture = held_tex
+				var dual_mode: bool = weapon_style in ["dual_swords", "daggers"]
+				if dual_mode and held_tex != null:
+					var tw: float = float(held_tex.get_width())
+					var th: float = float(held_tex.get_height())
+					var half_h: float = floorf(th * 0.5)
+					_sword_visual.region_enabled = true
+					_sword_visual.region_rect = Rect2(0.0, 0.0, tw, half_h)
+					if _offhand_sword_visual != null:
+						_offhand_sword_visual.texture = held_tex
+						_offhand_sword_visual.region_enabled = true
+						_offhand_sword_visual.region_rect = Rect2(0.0, half_h, tw, th - half_h)
+						_offhand_sword_visual.scale = _weapon_scale
+						_offhand_sword_visual.self_modulate = _weapon_tint
+						_offhand_sword_visual.visible = true
+				else:
+					_sword_visual.region_enabled = false
+					if _offhand_sword_visual != null:
+						_offhand_sword_visual.visible = false
+				_sword_visual.scale = _weapon_scale
+				_sword_visual.self_modulate = _weapon_tint
+	var world_eq := get_parent()
+	if world_eq != null:
+		var drm_eq := world_eq.get_node_or_null("DungeonRunManager")
+		if drm_eq != null and drm_eq.has_method("record_weapon_used"):
+			drm_eq.record_weapon_used(equipped_weapon_id)
 
 	if _shield_visual != null:
 		var off_slot: Dictionary = inv.hero_equip.get("offhand", {})
@@ -2149,8 +2677,16 @@ func apply_equipment_from_inventory(inv: Node) -> void:
 	block_stamina_multiplier = 0.85 * float(sb.get("block_mult", 1.0))
 
 	if _health != null:
-		var bonus_hp := int(sb.get("bonus_hp", 0)) + int(arm.get("armor", 0))
-		var target_max := 100 + bonus_hp
+		var class_base_hp: int = ItemData.get_class_base_hp(weapon_style)
+		var vit_bonus: int = 0
+		if world_eq != null:
+			var prog_eq := world_eq.get_node_or_null("ProgressionManager")
+			if prog_eq != null and "stats" in prog_eq:
+				vit_bonus = (int(prog_eq.stats.get("vit", 10)) - 10) * 3
+				if "unlocked_nodes" in prog_eq and prog_eq.unlocked_nodes.has("iron_vitality"):
+					vit_bonus += 25
+		var bonus_hp := int(sb.get("bonus_hp", 0)) + int(arm.get("armor", 0)) + _tree_bonus_hp + vit_bonus
+		var target_max := maxi(50, class_base_hp + bonus_hp)
 		var cur_max := int(_health.max_hp)
 		if cur_max != target_max:
 			var diff := target_max - cur_max
@@ -2167,6 +2703,7 @@ func apply_equipment_from_inventory(inv: Node) -> void:
 		ask,
 	]
 	skill_cooldowns = [0.0, 0.0, 0.0]
+	_refresh_weapon_hand_textures()
 
 
 func apply_skill_tree_passives(mods: Dictionary) -> void:
@@ -2240,7 +2777,7 @@ func _update_parry_indicator() -> void:
 				if dist <= 40.0 or to_hero.dot(attack_dir) > 0.05:
 					best_parry_dist = dist
 					best_parry = enemy
-	_counter_target = best_parry
+	_counter_target = null if _is_ranged_weapon() else best_parry
 	_unblockable_threat = best_unblock
 	if _unblockable_threat != null and (_counter_target == null or best_unblock_dist <= best_parry_dist):
 		_parry_indicator.set_active(true, "unblockable")
@@ -2307,3 +2844,96 @@ func _apply_perfect_dodge_slowmo(duration: float) -> void:
 	if not _hitstop_active:
 		Engine.time_scale = 1.0
 	_slowmo_active = false
+
+
+func _apply_parry_slowmo(duration: float = 0.28) -> void:
+	if _slowmo_active:
+		return
+	_slowmo_active = true
+	Engine.time_scale = 0.22
+	await get_tree().create_timer(duration, true, false, true).timeout
+	if not _hitstop_active:
+		Engine.time_scale = 1.0
+	_slowmo_active = false
+
+
+func play_drag_down_death() -> void:
+	if _is_dying_drag:
+		return
+	_is_dying_drag = true
+	_cancel_flask_drink()
+	_is_sprinting = false
+	_is_rolling = false
+	_is_dash_stabbing = false
+	_end_attack()
+	_end_guard()
+	_cancel_heavy_charge()
+	velocity = Vector2.ZERO
+	if _hurtbox != null:
+		_hurtbox.is_invincible = true
+
+	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0.0, -14.0), "DRAGGED BELOW...", Color(0.74, 0.34, 0.88, 1.0))
+	add_screen_shake(5.5)
+
+	# Spawn dark shadow-rift fissure and 4 clutching shadow tendrils beneath the Hero
+	var rift := Node2D.new()
+	rift.name = "DragDownRift"
+	rift.z_index = -1
+	rift.position = Vector2(0.0, 2.0)
+	add_child(rift)
+
+	var hole := Polygon2D.new()
+	hole.color = Color(0.04, 0.02, 0.07, 0.94)
+	hole.polygon = PackedVector2Array([
+		Vector2(-12.0, -2.0), Vector2(-6.0, -6.0), Vector2(6.0, -6.0), Vector2(12.0, -2.0),
+		Vector2(12.0, 3.0), Vector2(6.0, 6.0), Vector2(-6.0, 6.0), Vector2(-12.0, 3.0),
+	])
+	hole.scale = Vector2(0.2, 0.2)
+	rift.add_child(hole)
+
+	var tendrils: Array[ColorRect] = []
+	var tx_offsets: Array[float] = [-7.0, -3.0, 2.0, 6.0]
+	for tx in tx_offsets:
+		var tr := ColorRect.new()
+		tr.color = Color(0.08, 0.03, 0.14, 0.95)
+		tr.position = Vector2(tx, 0.0)
+		tr.size = Vector2(2.0, 1.0)
+		rift.add_child(tr)
+		tendrils.append(tr)
+
+	var orig_vis_pos: Vector2 = _visual.position if _visual != null else Vector2(0.0, -11.0)
+	var orig_vis_scale: Vector2 = _visual.scale if _visual != null else Vector2.ONE
+	var orig_vis_mod: Color = _visual.modulate if _visual != null else Color.WHITE
+
+	# Phase 1: Rift tears open & tendrils reach up to grip Hero (0.28s)
+	var tw1 := create_tween()
+	tw1.set_parallel(true)
+	tw1.tween_property(hole, "scale", Vector2(1.15, 1.0), 0.26).set_ease(Tween.EASE_OUT)
+	for tr in tendrils:
+		tw1.tween_property(tr, "position:y", -14.0, 0.26).set_ease(Tween.EASE_OUT)
+		tw1.tween_property(tr, "size:y", 15.0, 0.26).set_ease(Tween.EASE_OUT)
+	await tw1.finished
+
+	# Phase 2: Drag Hero down into the earth & dissolve into the cycle (0.68s)
+	CombatVfx.spawn_sparks(get_parent(), global_position, Vector2.UP, Color(0.55, 0.22, 0.78, 0.92), 14, PI, 18.0, 48.0)
+	var tw2 := create_tween()
+	tw2.set_parallel(true)
+	if _visual != null:
+		tw2.tween_property(_visual, "position:y", orig_vis_pos.y + 15.0, 0.65).set_ease(Tween.EASE_IN)
+		tw2.tween_property(_visual, "scale", Vector2(0.75, 0.12), 0.65).set_ease(Tween.EASE_IN)
+		tw2.tween_property(_visual, "modulate", Color(0.18, 0.06, 0.24, 0.0), 0.65).set_ease(Tween.EASE_IN)
+	for tr in tendrils:
+		tw2.tween_property(tr, "position:y", 2.0, 0.62).set_ease(Tween.EASE_IN)
+		tw2.tween_property(tr, "size:y", 1.0, 0.62).set_ease(Tween.EASE_IN)
+	tw2.tween_property(hole, "scale", Vector2(0.05, 0.05), 0.68).set_ease(Tween.EASE_IN)
+	await tw2.finished
+
+	if is_instance_valid(rift):
+		rift.queue_free()
+	if _visual != null:
+		_visual.position = orig_vis_pos
+		_visual.scale = orig_vis_scale
+		_visual.modulate = orig_vis_mod
+	if _hurtbox != null:
+		_hurtbox.is_invincible = false
+	_is_dying_drag = false

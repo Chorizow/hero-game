@@ -57,18 +57,8 @@ func _ready() -> void:
 	posture.bar_y_offset = -19.0
 	add_child(posture)
 
-	_dps_label = Label.new()
-	_dps_label.text = "TRAINING DUMMY"
-	_dps_label.position = Vector2(-42.0, -32.0)
-	_dps_label.size = Vector2(84.0, 10.0)
-	_dps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_dps_label.add_theme_font_override("font", UiTheme.get_pixel_font())
-	_dps_label.add_theme_font_size_override("font_size", 5)
-	_dps_label.add_theme_color_override("font_color", Color(0.96, 0.88, 0.56, 1.0))
-	_dps_label.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.08, 0.95))
-	_dps_label.add_theme_constant_override("outline_size", 2)
-	_dps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_dps_label)
+	var tag: Dictionary = UiTheme.create_world_tag(self, "TRAINING DUMMY", -33.0, Color(1.0, 0.92, 0.58, 1.0), false, 45)
+	_dps_label = tag["label"] as Label
 
 	WorldShadow.attach(self, 6.5, 2.8, 6.0)
 

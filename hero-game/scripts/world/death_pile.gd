@@ -9,19 +9,14 @@ const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 var dropped_xp: int = 0
 var dropped_coins: int = 0
 var _pulse: float = 0.0
-var _label: Label = null
+var _label: Control = null
 
 
 func _ready() -> void:
 	add_to_group("death_pile")
-	_label = Label.new()
-	_label.text = "[E] RECOVER SOULS"
-	_label.position = Vector2(-46, -24)
-	_label.add_theme_font_size_override("font_size", 5)
-	_label.add_theme_color_override("font_color", Color(0.65, 1.0, 0.82, 1.0))
-	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UiTheme.apply_to_control(_label)
-	add_child(_label)
+	var tag: Dictionary = UiTheme.create_world_tag(self, "[E] RECOVER SOULS", -26.0, Color(0.65, 1.0, 0.82, 1.0), true, 48)
+	_label = tag["root"] as Control
+	_label.visible = false
 
 
 func _process(delta: float) -> void:

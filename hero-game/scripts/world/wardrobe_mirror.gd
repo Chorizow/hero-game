@@ -6,7 +6,7 @@ const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 
 var interact_radius: float = 36.0
-var _prompt: Label = null
+var _prompt: Control = null
 var _anim_t: float = 0.0
 
 
@@ -14,28 +14,11 @@ func _ready() -> void:
 	add_to_group("interactable")
 	WorldShadow.attach(self, 7.0, 2.8, 6.0)
 
-	var lbl := Label.new()
-	lbl.text = "WARDROBE"
-	lbl.position = Vector2(-36, -24)
-	lbl.size = Vector2(72, 10)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.add_theme_font_size_override("font_size", 5)
-	lbl.add_theme_color_override("font_color", Color(0.76, 0.90, 1.0, 0.92))
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UiTheme.apply_to_control(lbl)
-	add_child(lbl)
+	UiTheme.create_world_tag(self, "WARDROBE", -27.0, Color(0.84, 0.94, 1.0, 1.0), false, 45)
 
-	_prompt = Label.new()
-	_prompt.text = "[E] CUSTOMIZE"
-	_prompt.position = Vector2(-42, -35)
-	_prompt.size = Vector2(84, 10)
-	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var prompt_tag: Dictionary = UiTheme.create_world_tag(self, "[E] CUSTOMIZE", -40.0, Color(1.0, 0.92, 0.45, 1.0), true, 48)
+	_prompt = prompt_tag["root"] as Control
 	_prompt.visible = false
-	_prompt.add_theme_font_size_override("font_size", 5)
-	_prompt.add_theme_color_override("font_color", Color(1.0, 0.92, 0.45, 1.0))
-	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UiTheme.apply_to_control(_prompt)
-	add_child(_prompt)
 
 
 func _draw() -> void:

@@ -11,6 +11,7 @@ var _npc_role: String = ""
 var _role_title: String = ""
 var _status_msg: String = ""
 
+var _panel: PanelContainer = null
 var _title_lbl: Label = null
 var _coin_lbl: Label = null
 var _content_box: VBoxContainer = null
@@ -30,13 +31,13 @@ func open_for_npc(p_name: String, p_role: String, p_title: String) -> void:
 	_role_title = p_title
 	_status_msg = ""
 	visible = true
-	get_tree().paused = true
+	_set_hero_dialogue_lock(true)
 	_rebuild()
 
 
 func close_menu() -> void:
 	visible = false
-	get_tree().paused = false
+	_set_hero_dialogue_lock(false)
 	SfxPlayer.play(self, "click", 0.03)
 
 
@@ -47,19 +48,19 @@ func _build_ui() -> void:
 	bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(bg)
 
-	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.offset_left = -200.0
-	panel.offset_top = -124.0
-	panel.offset_right = 200.0
-	panel.offset_bottom = 124.0
-	UiTheme.apply_to_control(panel)
-	panel.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
-	add_child(panel)
+	_panel = PanelContainer.new()
+	_panel.set_anchors_preset(Control.PRESET_CENTER)
+	_panel.offset_left = -132.0
+	_panel.offset_top = -86.0
+	_panel.offset_right = 132.0
+	_panel.offset_bottom = 86.0
+	UiTheme.apply_to_control(_panel)
+	_panel.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
+	add_child(_panel)
 
 	var page := PanelContainer.new()
 	page.add_theme_stylebox_override("panel", UiTheme.get_tome_page_style())
-	panel.add_child(page)
+	_panel.add_child(page)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 5)
@@ -92,7 +93,7 @@ func _build_ui() -> void:
 
 	_content_box = VBoxContainer.new()
 	_content_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_content_box.add_theme_constant_override("separation", 4)
+	_content_box.add_theme_constant_override("separation", 3)
 	scroll.add_child(_content_box)
 
 	_status_lbl = Label.new()
@@ -109,12 +110,13 @@ func _rebuild() -> void:
 	var prog: Node = world.get_node_or_null("ProgressionManager") if world != null else null
 	var inv: Node = world.get_node_or_null("InventoryManager") if world != null else null
 	var party: Node = world.get_node_or_null("PartyManager") if world != null else null
-	var coins_str: String = String(inv.format_coins()) if (inv != null and inv.has_method("format_coins")) else "0C"
+	var coins_str: String = String(inv.format_coins()) if (inv != null and inv.has_method("format_coins")) else "0G"
 
 	_title_lbl.text = "%s  ·  %s" % [_npc_name.to_upper(), _role_title]
 	_coin_lbl.text = coins_str
 	_status_lbl.text = _status_msg
 
+	_resize_for_role(_npc_role)
 	match _npc_role:
 		"firekeeper":
 			_build_firekeeper(world, prog)
@@ -124,6 +126,30 @@ func _rebuild() -> void:
 			_build_blacksmith(prog, inv)
 		"guildmaster":
 			_build_guildmaster(party, inv)
+
+
+func _resize_for_role(role: String) -> void:
+	if _panel == null:
+		return
+	var hw: float = 132.0
+	var hh: float = 86.0
+	match role:
+		"firekeeper":
+			hw = 118.0
+			hh = 84.0
+		"blacksmith":
+			hw = 166.0
+			hh = 112.0
+		"guildmaster":
+			hw = 132.0
+			hh = 88.0
+		"merchant":
+			hw = 152.0
+			hh = 104.0
+	_panel.offset_left = -hw
+	_panel.offset_right = hw
+	_panel.offset_top = -hh
+	_panel.offset_bottom = hh
 
 
 func _make_icon_row(icon_path: String, primary_txt: String, badge_txt: String, btn_txt: String, btn_disabled: bool, on_press: Callable) -> HBoxContainer:
@@ -157,7 +183,7 @@ func _make_icon_row(icon_path: String, primary_txt: String, badge_txt: String, b
 	var btn := Button.new()
 	btn.text = btn_txt
 	btn.disabled = btn_disabled
-	btn.custom_minimum_size = Vector2(74, 0)
+	btn.custom_minimum_size = Vector2(42 if btn_txt.length() <= 3 else 62, 0)
 	btn.pressed.connect(on_press)
 	row.add_child(btn)
 	return row
@@ -211,92 +237,57 @@ func _build_firekeeper(world: Node, prog: Node) -> void:
 		_content_box.add_child(row)
 
 
-func _build_merchant(world: Node, prog: Node, inv: Node) -> void:
+func _build_merchant(world: Node, _prog: Node, inv: Node) -> void:
 	if inv == null:
 		return
-	var stock := [
-		["iron_longsword", 1, 55],
-		["claymore_greatsword", 1, 95],
-		["twin_fang_blades", 1, 80],
-		["shadow_daggers", 1, 75],
-		["astral_staff", 1, 90],
-		["yew_longbow", 1, 80],
-		["runed_longsword", 1, 165],
-		["runed_greatsword", 1, 195],
-		["runed_dual_swords", 1, 180],
-		["runed_daggers", 1, 175],
-		["runed_staff", 1, 190],
-		["runed_longbow", 1, 180],
-		["shadowstep_hood", 1, 55],
-		["emberweave_crown", 1, 60],
-	]
-	for entry in stock:
-		var iid: String = entry[0]
-		var qty: int = entry[1]
-		var cost: int = entry[2]
-		var cfg: Dictionary = ItemData.get_item(iid)
-		var tier: int = int(cfg.get("tier", 1))
-		var nm: String = String(cfg.get("name", iid)).to_upper()
-		if String(cfg.get("type", "")) == "weapon":
-			nm = "[T%d] %s" % [tier, nm]
-		var icon_p: String = String(cfg.get("icon", ""))
-		var badge: String = ""
-		if int(cfg.get("damage", 0)) > 0:
-			badge = "%d ATK" % int(cfg.get("damage", 0))
-		elif int(cfg.get("armor", 0)) > 0:
-			badge = "%d DEF" % int(cfg.get("armor", 0))
-		elif qty > 1:
-			badge = "x%d" % qty
+	var intro := Label.new()
+	intro.text = "BASIC STARTER ARMS  —  CHOOSE YOUR CLASS"
+	intro.add_theme_font_size_override("font_size", 4)
+	intro.add_theme_color_override("font_color", Color(0.86, 0.88, 0.94, 0.92))
+	_content_box.add_child(intro)
 
+	# Maren sells ONLY the 3 basic starter weapons: Sword & Shield, Bow, and Staff.
+	var stock := [
+		["iron_longsword", 15, "KNIGHT · SWORD & SHIELD"],
+		["yew_longbow", 15, "ROGUE · BOW"],
+		["astral_staff", 15, "MAGE · STAFF"],
+	]
+	var cur_wid: String = inv.get_equipped_weapon_id(true) if inv.has_method("get_equipped_weapon_id") else ""
+	for entry in stock:
+		var iid: String = String(entry[0])
+		var cost: int = int(entry[1])
+		var role_tag: String = String(entry[2])
+		var cfg: Dictionary = ItemData.get_item(iid)
+		var nm: String = String(cfg.get("name", iid)).to_upper()
+		var icon_p: String = String(cfg.get("icon", ""))
+		var already: bool = (cur_wid == iid)
 		var row := _make_icon_row(
 			icon_p,
 			nm,
-			badge,
-			"%dC" % cost,
-			false,
+			role_tag,
+			"EQUIPPED" if already else "%dG" % cost,
+			already,
 			func() -> void:
 				var cur_c: int = inv.get_total_coins()
 				if cur_c < cost:
-					_status_msg = "NEED %dC" % cost
+					_status_msg = "NEED %dG" % cost
 					SfxPlayer.play(self, "block", 0.04, -4.0)
 				else:
 					inv.set_total_coins(cur_c - cost)
-					var slot_key: String = String(cfg.get("slot", ""))
-					if slot_key in ["weapon", "offhand", "head", "chest", "legs"]:
-						_equip_and_drop_old(world, inv, slot_key, iid)
-						_status_msg = "EQUIPPED %s" % nm
+					_equip_and_drop_old(world, inv, "weapon", iid)
+					if iid == "iron_longsword":
+						inv.hero_equip["offhand"] = {"id": "iron_kite_shield", "qty": 1}
+						inv.inventory_changed.emit()
 					else:
-						inv.add_item(iid, qty)
-						_status_msg = "+%d %s" % [qty, nm]
+						inv.enforce_two_handed_rule(true)
+					var h: Node = world.get_node_or_null("Hero") if world != null else null
+					if h != null and h.has_method("apply_equipment_from_inventory"):
+						h.apply_equipment_from_inventory(inv)
+					_status_msg = "EQUIPPED %s" % nm
 					SfxPlayer.play(self, "coin", 0.06)
 				_rebuild()
 		)
 		_content_box.add_child(row)
-
-	if prog != null:
-		for res_entry in [["iron_ore", "IRON ORE", 25], ["ember_shard", "AETHER SHARD", 45]]:
-			var rid: String = res_entry[0]
-			var rnm: String = res_entry[1]
-			var rcost: int = res_entry[2]
-			var rrow := _make_icon_row(
-				"",
-				rnm,
-				"OWN: %d" % int(prog.resources.get(rid, 0)),
-				"%dC" % rcost,
-				false,
-				func() -> void:
-					var cur_c: int = inv.get_total_coins()
-					if cur_c < rcost:
-						_status_msg = "NEED %dC" % rcost
-					else:
-						inv.set_total_coins(cur_c - rcost)
-						prog.resources[rid] = int(prog.resources.get(rid, 0)) + 1
-						prog.progression_changed.emit()
-						SfxPlayer.play(self, "coin", 0.06)
-						_status_msg = "+1 %s" % rnm
-					_rebuild()
-			)
-			_content_box.add_child(rrow)
 
 
 func _equip_and_drop_old(world: Node, inv: Node, slot_key: String, new_id: String) -> void:
@@ -308,11 +299,10 @@ func _equip_and_drop_old(world: Node, inv: Node, slot_key: String, new_id: Strin
 		var hero := world.get_node_or_null("Hero") as Node2D
 		var drop_script := load("res://scripts/world/world_drop.gd")
 		if hero != null and drop_script != null:
-			var d := Node2D.new()
-			d.set_script(drop_script)
-			d.drop_kind = "item"
-			d.item_id = old_id
-			d.qty = 1
+			var d = drop_script.new()
+			d.set("drop_kind", "item")
+			d.set("item_id", old_id)
+			d.set("qty", 1)
 			d.global_position = hero.global_position + Vector2(0.0, 14.0)
 			world.add_child(d)
 
@@ -323,86 +313,69 @@ func _build_blacksmith(prog: Node, inv: Node) -> void:
 	var ore: int = int(prog.resources.get("iron_ore", 0))
 	var emb: int = int(prog.resources.get("ember_shard", 0))
 
+	var intro_lbl := Label.new()
+	intro_lbl.text = "UNLOCK WEAPON BLUEPRINTS TO SPAWN IN DUNGEON RUNS"
+	intro_lbl.add_theme_font_size_override("font_size", 4)
+	intro_lbl.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94, 0.92))
+	_content_box.add_child(intro_lbl)
+
 	var mat_lbl := Label.new()
 	mat_lbl.text = "ORE: %d   |   AETHER: %d" % [ore, emb]
 	mat_lbl.add_theme_font_size_override("font_size", 5)
 	mat_lbl.add_theme_color_override("font_color", Color(1.0, 0.82, 0.45, 1.0))
 	_content_box.add_child(mat_lbl)
 
-	var wid: String = inv.get_equipped_weapon_id(true)
-	var wcfg: Dictionary = ItemData.get_item(wid)
-	var wtier: int = int(wcfg.get("tier", 1))
-	var wname: String = String(wcfg.get("name", wid)).to_upper()
-	var upg_lvl: int = int(prog.owned_weapons.get(wid, 0))
-	var is_max: bool = upg_lvl >= 5
-	var ore_c: int = 1 + upg_lvl
-	var emb_c: int = 1 if upg_lvl >= 2 else 0
-	var coin_c: int = 35 * (upg_lvl + 1)
-	var cost_txt: String = "MAX" if is_max else "%dC %dO%s" % [coin_c, ore_c, (" %dA" % emb_c if emb_c > 0 else "")]
+	# Blueprints unlock weapons into the dungeon chest & enemy drop pool (no direct equip at start)
+	var blueprint_catalog := [
+		["claymore_greatsword", 1, 75, 2, 0],
+		["shadow_daggers", 1, 70, 2, 0],
+		["arcane_tome", 1, 75, 1, 1],
+		["runed_longsword", 2, 160, 4, 2],
+		["runed_greatsword", 2, 185, 4, 2],
+		["runed_daggers", 2, 165, 4, 2],
+		["runed_longbow", 2, 175, 4, 2],
+		["runed_staff", 2, 180, 3, 3],
+		["runed_tome", 2, 180, 3, 3],
+		["mythic_longsword", 3, 340, 7, 5],
+		["mythic_greatsword", 3, 380, 8, 5],
+		["mythic_daggers", 3, 355, 7, 5],
+		["mythic_longbow", 3, 360, 7, 5],
+		["mythic_staff", 3, 370, 6, 6],
+		["mythic_tome", 3, 370, 6, 6],
+	]
 
-	var row := _make_icon_row(
-		String(wcfg.get("icon", "")),
-		"[T%d] %s +%d" % [wtier, wname, upg_lvl],
-		"" if is_max else "FORGE +%d" % (upg_lvl + 1),
-		cost_txt,
-		is_max,
-		func() -> void:
-			var cur_c: int = inv.get_total_coins()
-			if cur_c < coin_c or int(prog.resources.get("iron_ore", 0)) < ore_c or int(prog.resources.get("ember_shard", 0)) < emb_c:
-				_status_msg = "NEED MATS / COINS"
-				SfxPlayer.play(self, "block", 0.04, -4.0)
-			else:
-				inv.set_total_coins(cur_c - coin_c)
-				prog.resources["iron_ore"] = int(prog.resources.get("iron_ore", 0)) - ore_c
-				prog.resources["ember_shard"] = int(prog.resources.get("ember_shard", 0)) - emb_c
-				prog.owned_weapons[wid] = upg_lvl + 1
-				inv.inventory_changed.emit()
-				prog.progression_changed.emit()
-				SfxPlayer.play(self, "parry", 0.04)
-				_status_msg = "FORGED +%d" % (upg_lvl + 1)
-			_rebuild()
-	)
-	_content_box.add_child(row)
-
-	# Weapon Tier Ascension (T1 IRON -> T2 RUNED -> T3 MYTHIC)
-	var next_id: String = ItemData.get_next_tier_id(wid)
-	if next_id != "":
-		var ncfg: Dictionary = ItemData.get_item(next_id)
-		var ntier: int = int(ncfg.get("tier", wtier + 1))
-		var nname: String = String(ncfg.get("name", next_id)).to_upper()
-		var asc_coins: int = 120 if ntier == 2 else 240
-		var asc_ore: int = 3 if ntier == 2 else 5
-		var asc_emb: int = 2 if ntier == 2 else 4
-		var asc_row := _make_icon_row(
-			String(ncfg.get("icon", "")),
-			"ASCEND -> [T%d] %s" % [ntier, nname],
-			"%d ATK" % int(ncfg.get("damage", 0)),
-			"%dC %dO %dA" % [asc_coins, asc_ore, asc_emb],
-			false,
+	for entry in blueprint_catalog:
+		var wid: String = String(entry[0])
+		var wtier: int = int(entry[1])
+		var c_cost: int = int(entry[2])
+		var o_cost: int = int(entry[3])
+		var a_cost: int = int(entry[4])
+		var wcfg: Dictionary = ItemData.get_item(wid)
+		var wname: String = String(wcfg.get("name", wid)).to_upper()
+		var unlocked: bool = prog.is_blueprint_unlocked(wid) if prog.has_method("is_blueprint_unlocked") else false
+		var cost_txt: String = "IN POOL" if unlocked else "%dG %dO%s" % [c_cost, o_cost, (" %dA" % a_cost if a_cost > 0 else "")]
+		var row := _make_icon_row(
+			String(wcfg.get("icon", "")),
+			"[T%d] %s" % [wtier, wname],
+			"UNLOCKED" if unlocked else "%d ATK" % int(wcfg.get("damage", 0)),
+			cost_txt,
+			unlocked,
 			func() -> void:
 				var cur_c: int = inv.get_total_coins()
-				if cur_c < asc_coins or int(prog.resources.get("iron_ore", 0)) < asc_ore or int(prog.resources.get("ember_shard", 0)) < asc_emb:
-					_status_msg = "NEED %dC %dO %dA" % [asc_coins, asc_ore, asc_emb]
+				if cur_c < c_cost or int(prog.resources.get("iron_ore", 0)) < o_cost or int(prog.resources.get("ember_shard", 0)) < a_cost:
+					_status_msg = "NEED %dG %dO%s" % [c_cost, o_cost, (" %dA" % a_cost if a_cost > 0 else "")]
 					SfxPlayer.play(self, "block", 0.04, -4.0)
 				else:
-					inv.set_total_coins(cur_c - asc_coins)
-					prog.resources["iron_ore"] = int(prog.resources.get("iron_ore", 0)) - asc_ore
-					prog.resources["ember_shard"] = int(prog.resources.get("ember_shard", 0)) - asc_emb
-					inv.hero_equip["weapon"] = {"id": next_id, "qty": 1}
-					prog.owned_weapons[next_id] = maxi(int(prog.owned_weapons.get(next_id, 0)), 0)
-					inv.inventory_changed.emit()
-					prog.progression_changed.emit()
+					inv.set_total_coins(cur_c - c_cost)
+					prog.resources["iron_ore"] = int(prog.resources.get("iron_ore", 0)) - o_cost
+					prog.resources["ember_shard"] = int(prog.resources.get("ember_shard", 0)) - a_cost
+					if prog.has_method("unlock_blueprint"):
+						prog.unlock_blueprint(wid)
 					SfxPlayer.play(self, "quest", 0.04)
-					_status_msg = "ASCENDED TO %s!" % nname
+					_status_msg = "%s NOW SPAWNS IN RUNS!" % wname
 				_rebuild()
 		)
-		_content_box.add_child(asc_row)
-	else:
-		var max_lbl := Label.new()
-		max_lbl.text = "MYTHIC TIER III — MAX ASCENSION REACHED"
-		max_lbl.add_theme_font_size_override("font_size", 5)
-		max_lbl.add_theme_color_override("font_color", Color(1.0, 0.80, 0.30, 1.0))
-		_content_box.add_child(max_lbl)
+		_content_box.add_child(row)
 
 
 func _build_guildmaster(party: Node, inv: Node) -> void:
@@ -443,12 +416,12 @@ func _build_guildmaster(party: Node, inv: Node) -> void:
 			String(voc_cfg.get("texture", "")),
 			nm,
 			role,
-			"ACTIVE" if is_active else "HIRE %dC" % fee,
+			"ACTIVE" if is_active else "HIRE %dG" % fee,
 			is_active,
 			func() -> void:
 				var cur_c: int = inv.get_total_coins() if (inv != null and inv.has_method("get_total_coins")) else 999
 				if cur_c < fee:
-					_status_msg = "NEED %dC" % fee
+					_status_msg = "NEED %dG" % fee
 					SfxPlayer.play(self, "block", 0.04, -4.0)
 				else:
 					if inv != null and inv.has_method("set_total_coins"):
@@ -459,3 +432,20 @@ func _build_guildmaster(party: Node, inv: Node) -> void:
 				_rebuild()
 		)
 		_content_box.add_child(row)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		close_menu()
+		get_viewport().set_input_as_handled()
+
+
+func _set_hero_dialogue_lock(locked: bool) -> void:
+	var world := get_parent()
+	if world == null:
+		return
+	var hero := world.get_node_or_null("Hero")
+	if hero != null and "in_dialogue" in hero:
+		hero.set("in_dialogue", locked)

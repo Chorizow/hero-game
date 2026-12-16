@@ -6,13 +6,14 @@ const RpgData = preload("res://scripts/data/rpg_data.gd")
 const SkillTreeData = preload("res://scripts/data/skill_tree_data.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
+const ItemData = preload("res://scripts/data/item_data.gd")
 
 var current_class_id: String = "vanguard"
 var level: int = 1
 var xp: int = 0
-var xp_to_next: int = 100
-var stat_points: int = 2
-var skill_points: int = 3
+var xp_to_next: int = 260
+var stat_points: int = 0
+var skill_points: int = 0
 var renown: int = 0
 
 var stats: Dictionary = {"str": 12, "dex": 9, "int": 6, "vit": 12, "end": 11}
@@ -21,9 +22,11 @@ var tree_ranks: Dictionary = {}
 
 var equipped_weapon_id: String = "iron_longsword"
 var owned_weapons: Dictionary = {"iron_longsword": 0}
+# Weapon blueprints unlocked via Borrak (Blacksmith) so they can spawn in dungeon runs
+var unlocked_blueprints: Array[String] = ["iron_longsword", "yew_longbow", "astral_staff"]
 
-var gold: int = 50
-var resources: Dictionary = {"iron_ore": 2, "ember_shard": 1}
+var gold: int = 25
+var resources: Dictionary = {"iron_ore": 1, "ember_shard": 0}
 
 
 func _ready() -> void:
@@ -47,6 +50,10 @@ func select_starting_class(class_id: String) -> void:
 func grant_rewards(xp_amount: int, gold_amount: int, ore_drop: int = 0, ember_drop: int = 0, world_pos: Vector2 = Vector2.ZERO) -> void:
 	xp += xp_amount
 	gold += gold_amount
+	var _w_inv: Node = get_parent().get_node_or_null("InventoryManager") if get_parent() != null else null
+	if _w_inv != null and _w_inv.has_method("add_coins") and gold_amount > 0:
+		_w_inv.add_coins(gold_amount)
+		gold = int(_w_inv.get_total_coins())
 	resources["iron_ore"] = int(resources.get("iron_ore", 0)) + ore_drop
 	resources["ember_shard"] = int(resources.get("ember_shard", 0)) + ember_drop
 
@@ -66,10 +73,13 @@ func grant_rewards(xp_amount: int, gold_amount: int, ore_drop: int = 0, ember_dr
 	while xp >= xp_to_next:
 		xp -= xp_to_next
 		level += 1
-		xp_to_next = int(roundf(100.0 * pow(1.32, float(level - 1))))
-		stat_points += 3
+		xp_to_next = int(roundf(260.0 * pow(1.48, float(level - 1))))
+		stat_points += 2
 		skill_points += 1
 		SfxPlayer.play(self, "quest", 0.02)
+		var drm_lvl: Node = arena.get_node_or_null("DungeonRunManager") if arena != null else null
+		if drm_lvl != null and drm_lvl.has_method("record_level_up"):
+			drm_lvl.record_level_up()
 		var hero := _find_hero()
 		if hero != null and arena != null:
 			CombatVfx.spawn_ring(arena, hero.global_position, Color(1.0, 0.92, 0.35, 0.9), 8.0, 46.0, 0.35)
@@ -86,6 +96,10 @@ func spend_stat_point(stat_key: String) -> bool:
 		return false
 	stat_points -= 1
 	stats[stat_key] = int(stats[stat_key]) + 1
+	var arena := get_parent()
+	var drm_st: Node = arena.get_node_or_null("DungeonRunManager") if arena != null else null
+	if drm_st != null and drm_st.has_method("record_stat_chosen"):
+		drm_st.record_stat_chosen(stat_key)
 	apply_to_hero()
 	progression_changed.emit()
 	return true
@@ -201,6 +215,18 @@ func craft_weapon(weapon_id: String) -> String:
 	return "Crafted %s!" % w["name"]
 
 
+func is_blueprint_unlocked(weapon_id: String) -> bool:
+	return unlocked_blueprints.has(weapon_id)
+
+
+func unlock_blueprint(weapon_id: String) -> bool:
+	if unlocked_blueprints.has(weapon_id):
+		return false
+	unlocked_blueprints.append(weapon_id)
+	progression_changed.emit()
+	return true
+
+
 func get_weapon_display_name(weapon_id: String) -> String:
 	var w: Dictionary = RpgData.get_weapon(weapon_id)
 	var lvl: int = int(owned_weapons.get(weapon_id, 0))
@@ -208,14 +234,29 @@ func get_weapon_display_name(weapon_id: String) -> String:
 
 
 func get_attack_power() -> int:
-	var w: Dictionary = RpgData.get_weapon(equipped_weapon_id)
-	var upg: int = int(owned_weapons.get(equipped_weapon_id, 0))
-	var base := float(w["base_damage"]) + float(upg) * 6.0
-	var bonus := float(stats["str"]) * float(w["scale_str"]) + float(stats["dex"]) * float(w["scale_dex"]) + float(stats["int"]) * float(w["scale_int"])
-	var total := base + bonus * 0.65
-	if unlocked_nodes.has("blade_mastery"):
-		total *= 1.18
-	return int(roundf(total))
+	var wid: String = equipped_weapon_id
+	var world_p := get_parent()
+	if world_p != null:
+		var inv_p := world_p.get_node_or_null("InventoryManager")
+		if inv_p != null and inv_p.has_method("get_equipped_weapon_id"):
+			wid = String(inv_p.get_equipped_weapon_id(true))
+	var icfg: Dictionary = ItemData.get_item(wid)
+	var style: String = String(icfg.get("style", "unarmed"))
+	var base: float = float(icfg.get("damage", 3))
+	var upg: int = int(owned_weapons.get(wid, 0))
+	var stat_bonus: float = 0.0
+	if style == "unarmed":
+		stat_bonus = maxf(0.0, float(int(stats["str"]) - 10)) * 0.25
+	elif style in ["bow", "daggers", "dual_swords"]:
+		stat_bonus = maxf(0.0, float(int(stats["dex"]) - 9)) * 0.65 + maxf(0.0, float(int(stats["str"]) - 12)) * 0.20
+	elif style in ["staff", "book"]:
+		stat_bonus = maxf(0.0, float(int(stats["int"]) - 6)) * 0.70
+	else:
+		stat_bonus = maxf(0.0, float(int(stats["str"]) - 12)) * 0.75 + maxf(0.0, float(int(stats["dex"]) - 9)) * 0.20
+	var total: float = base + float(upg) * 2.5 + stat_bonus
+	if unlocked_nodes.has("blade_mastery") and style != "unarmed":
+		total *= 1.14
+	return maxi(2, int(roundf(total)))
 
 
 func get_skill_damage_multiplier() -> float:
@@ -231,7 +272,20 @@ func apply_to_hero() -> void:
 		return
 
 	var w: Dictionary = RpgData.get_weapon(equipped_weapon_id)
-	var max_hp := 70 + int(stats["vit"]) * 4 + (25 if unlocked_nodes.has("iron_vitality") else 0)
+	var w_style: String = String(hero.weapon_style) if "weapon_style" in hero else "unarmed"
+	var class_base: int = ItemData.get_class_base_hp(w_style)
+	var arm_bonus: int = 0
+	var world_p := get_parent()
+	if world_p != null:
+		var inv_p := world_p.get_node_or_null("InventoryManager")
+		if inv_p != null and inv_p.has_method("get_armor_totals"):
+			var arm_d: Dictionary = inv_p.get_armor_totals(true)
+			arm_bonus += int(arm_d.get("armor", 0))
+			var aset: String = String(arm_d.get("active_set", ""))
+			if aset != "":
+				arm_bonus += int(ItemData.get_set_bonus(aset).get("bonus_hp", 0))
+	var tree_hp: int = int(hero._tree_bonus_hp) if "_tree_bonus_hp" in hero else 0
+	var max_hp := maxi(50, class_base + (int(stats["vit"]) - 10) * 3 + (25 if unlocked_nodes.has("iron_vitality") else 0) + arm_bonus + tree_hp)
 	var max_stam := 70.0 + float(stats["end"]) * 3.0 + (25.0 if unlocked_nodes.has("relentless_endurance") else 0.0)
 	var max_mp := 60.0 + float(stats["int"]) * 5.0 + (30.0 if unlocked_nodes.has("arcane_flow") else 0.0)
 

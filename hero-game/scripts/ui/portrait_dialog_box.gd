@@ -1,9 +1,10 @@
 extends CanvasLayer
 
-# Stardew Valley x Hades Portrait Dialogue Box:
-# Displays 48x48 pixel-art portraits (2x crisp Nearest), 5-Heart affinity meter,
-# Chat, Gift (Ore / Aether Shard), Run Favor -> Permanent Quest offering,
-# Partner Bond Choice (Sworn Best Friends vs Romance at 3+ Hearts), and NPC Services.
+# Compact Portrait Dialogue Box:
+# Displays 48x48 pixel-art portraits (Nearest) with lively idle animation,
+# 5-Heart affinity meter, Converse, Run Favor -> Permanent Quest offering,
+# Partner Bond Choice (Sworn Best Friends vs Romance at 3+ Hearts),
+# Step-by-step Haven Guide dialogue, and NPC Services.
 
 const PortraitData = preload("res://scripts/data/portrait_data.gd")
 const RelationshipManager = preload("res://scripts/data/relationship_manager.gd")
@@ -16,11 +17,16 @@ var _npc_role: String = "firekeeper"
 var _role_title: String = "WAYKEEPER"
 
 var _portrait_rect: TextureRect = null
+var _portrait_anim_t: float = 0.0
+var _talk_bounce: float = 0.0
 var _name_lbl: Label = null
 var _hearts_lbl: Label = null
 var _body_lbl: Label = null
 var _status_lbl: Label = null
 var _btn_row: HBoxContainer = null
+var _type_full_text: String = ""
+var _type_char_f: float = 0.0
+var _type_last_char: int = 0
 
 
 func _ready() -> void:
@@ -29,6 +35,21 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_ui()
 	visible = false
+
+
+func _process(delta: float) -> void:
+	if not visible or _portrait_rect == null:
+		return
+	_portrait_anim_t += delta
+	if _talk_bounce > 0.0:
+		_talk_bounce = maxf(0.0, _talk_bounce - delta * 4.5)
+	var breath: float = sin(_portrait_anim_t * 2.8)
+	var sway: float = sin(_portrait_anim_t * 1.55) * 0.026
+	var talk_hop: float = sin(_talk_bounce * PI) * 2.2
+	_portrait_rect.pivot_offset = Vector2(28.0, 52.0)
+	_portrait_rect.position.y = -breath * 1.1 - talk_hop
+	_portrait_rect.rotation = sway
+	_portrait_rect.scale = Vector2(1.0 - breath * 0.018, 1.0 + breath * 0.026)
 
 
 func _input(event: InputEvent) -> void:
@@ -53,25 +74,64 @@ func open_for_npc(p_name: String, p_role: String, p_title: String, explicit_id: 
 		_npc_id = "maren"
 	elif p_role == "guildmaster":
 		_npc_id = "vex"
+	elif p_role == "guide":
+		_npc_id = "lyraen"
 	else:
 		_npc_id = "partner"
 
 	visible = true
-	get_tree().paused = true
-	var dlg: Dictionary = RelationshipManager.get_next_dialogue(_npc_id)
+	_set_hero_dialogue_lock(true)
+
+	if p_role == "guide":
+		_open_guide_dialogue()
+		return
+
+	var interact_res: Dictionary = RelationshipManager.record_interaction(_npc_id)
+	var dlg: Dictionary = RelationshipManager.get_next_dialogue(_npc_id, false)
+	var leveled: bool = bool(interact_res.get("leveled_up", false)) or bool(dlg.get("leveled_up", false))
 	_apply_display(String(dlg["expr"]), String(dlg["text"]))
-	if bool(dlg["leveled_up"]):
-		_status_lbl.text = "HEART INCREASED! (%d/5)" % int(dlg["hearts"])
+	if leveled:
+		_status_lbl.text = "BOND DEEPENED! (%d/5)" % RelationshipManager.get_hearts(_npc_id)
 		SfxPlayer.play(self, "quest", 0.02)
 	else:
-		_status_lbl.text = "Affinity grows as you chat, share gifts, and complete Run Favors."
+		_status_lbl.text = "Bonds deepen permanently as you converse across runs."
 		SfxPlayer.play(self, "click", 0.03)
 	_rebuild_action_buttons()
 
 
+func _open_guide_dialogue() -> void:
+	var world := get_parent()
+	var guide := world.get_node_or_null("HavenGuide") if world != null else null
+	var step: int = 0
+	if guide != null and guide.has_method("get_current_step"):
+		step = int(guide.get_current_step())
+	var expr: String = "warm"
+	var text: String = ""
+	match step:
+		0:
+			text = "Welcome to Haven! First, walk north toward the Expedition Gate and claim a starter weapon from the stands: Sword, Bow, or Staff."
+			_status_lbl.text = "STEP 1/3: Equip a weapon beside the North Gate."
+		1:
+			text = "Good steel in hand! Next, head northeast to the Guild Hall and speak with Guildmaster Vex to recruit a companion for your run."
+			_status_lbl.text = "STEP 2/3: Hire an ally from Guildmaster Vex (NE)."
+		2:
+			text = "You and your ally are ready. Step into the glowing North Expedition Gate to enter the Wilds—and remember, hold [E] for 3s to revive a downed ally!"
+			_status_lbl.text = "STEP 3/3: Enter the North Expedition Gate!"
+		_:
+			expr = "happy"
+			text = "You know the ropes now! Grab a starter weapon by the gate whenever you reset, check the Quest Board for bounties, and push deeper into the Wilds."
+			_status_lbl.text = "TIP: Talk to Lyraen to level up, Borrak to forge, Maren to shop."
+	_apply_display(expr, text)
+	_hearts_lbl.text = "GUIDE"
+	SfxPlayer.play(self, "click", 0.03)
+	for ch in _btn_row.get_children():
+		ch.queue_free()
+	_add_btn("GOT IT", close_box)
+
+
 func close_box() -> void:
 	visible = false
-	get_tree().paused = false
+	_set_hero_dialogue_lock(false)
 	var world := get_parent()
 	if world != null and world.has_method("auto_save"):
 		world.auto_save("TALK")
@@ -79,17 +139,18 @@ func close_box() -> void:
 
 func _apply_display(expr: String, text: String) -> void:
 	_portrait_rect.texture = PortraitData.get_portrait(_npc_id, expr)
+	_talk_bounce = 1.0
 	var hearts: int = RelationshipManager.get_hearts(_npc_id)
 	var bond_tag: String = ""
 	if _npc_id == "partner":
 		var b: String = RelationshipManager.get_bond("partner")
 		if b == "romance":
-			bond_tag = "  [BELOVED]"
+			bond_tag = " [BELOVED]"
 		elif b == "best_friend":
-			bond_tag = "  [SWORN BEST FRIEND]"
+			bond_tag = " [SWORN]"
 	_name_lbl.text = "%s — %s%s" % [_npc_name.to_upper(), _role_title, bond_tag]
 	_hearts_lbl.text = RelationshipManager.get_heart_string(hearts)
-	_body_lbl.text = text
+	_set_dialog_text(text)
 
 
 func _rebuild_action_buttons() -> void:
@@ -97,27 +158,19 @@ func _rebuild_action_buttons() -> void:
 		ch.queue_free()
 
 	_add_btn("CHAT", func() -> void:
-		var dlg: Dictionary = RelationshipManager.get_next_dialogue(_npc_id)
+		var dlg: Dictionary = RelationshipManager.get_next_dialogue(_npc_id, true)
 		_apply_display(String(dlg["expr"]), String(dlg["text"]))
-		_status_lbl.text = "HEART UP! (%d/5)" % int(dlg["hearts"]) if bool(dlg["leveled_up"]) else "Shared stories of The Continent."
+		_status_lbl.text = "BOND DEEPENED! (%d/5)" % int(dlg["hearts"]) if bool(dlg["leveled_up"]) else "Shared stories of The Continent."
 		SfxPlayer.play(self, "quest" if bool(dlg["leveled_up"]) else "click", 0.03)
 		_rebuild_action_buttons()
 	)
 
-	_add_btn("GIFT ORE", func() -> void:
-		_do_gift("iron_ore")
-	)
-
-	_add_btn("GIFT SHARD", func() -> void:
-		_do_gift("ember_shard")
-	)
-
-	_add_btn("QUEST / FAVOR", func() -> void:
+	_add_btn("QUEST", func() -> void:
 		_offer_npc_quest()
 	)
 
 	if _npc_id == "partner" and RelationshipManager.get_hearts("partner") >= 3:
-		_add_btn("CHOOSE BOND", func() -> void:
+		_add_btn("BOND", func() -> void:
 			_open_bond_choice()
 		)
 
@@ -133,20 +186,6 @@ func _rebuild_action_buttons() -> void:
 		)
 
 	_add_btn("CLOSE", close_box)
-
-
-func _do_gift(res_key: String) -> void:
-	var world := get_parent()
-	var prog: Node = world.get_node_or_null("ProgressionManager") if world != null else null
-	var res: Dictionary = RelationshipManager.give_gift(_npc_id, res_key, prog)
-	_apply_display(String(res["expr"]), String(res["text"]))
-	if bool(res["ok"]):
-		_status_lbl.text = "HEART UP! (%d/5)" % int(res["hearts"]) if bool(res["leveled_up"]) else "Gift accepted! Affinity increased."
-		SfxPlayer.play(self, "chest", 0.03)
-	else:
-		_status_lbl.text = String(res["text"])
-		SfxPlayer.play(self, "block", 0.03)
-	_rebuild_action_buttons()
 
 
 func _offer_npc_quest() -> void:
@@ -167,20 +206,20 @@ func _offer_npc_quest() -> void:
 
 func _open_bond_choice() -> void:
 	_apply_display("warm", "We've walked through Miasma and fire together since leaving home. Tell me—what are we to each other on this journey?")
-	_status_lbl.text = "Choose your Partner Bond (unlocks permanent synergy perk):"
+	_status_lbl.text = "Choose your Partner Bond (permanent synergy perk):"
 	for ch in _btn_row.get_children():
 		ch.queue_free()
-	_add_btn("SWORN BEST FRIENDS (+STAM)", func() -> void:
+	_add_btn("BEST FRIENDS (+STAM)", func() -> void:
 		RelationshipManager.set_partner_bond("best_friend")
 		_apply_display("happy", "Sworn Best Friends—back to back against whatever the Continent throws at us! Oath of the Hearth sealed!")
-		_status_lbl.text = "BOND SEALED: SWORN BEST FRIENDS (Oath of the Hearth)"
+		_status_lbl.text = "BOND SEALED: SWORN BEST FRIENDS"
 		SfxPlayer.play(self, "quest", 0.02)
 		_rebuild_action_buttons()
 	)
-	_add_btn("ROMANCE (+ATK & SKILL)", func() -> void:
+	_add_btn("ROMANCE (+ATK)", func() -> void:
 		RelationshipManager.set_partner_bond("romance")
 		_apply_display("happy", "I was hoping you'd say that. Even if the Sovereign's shadow falls over the whole Continent, my heart is yours.")
-		_status_lbl.text = "BOND SEALED: BELOVED (Oath of the Starlight)"
+		_status_lbl.text = "BOND SEALED: BELOVED"
 		SfxPlayer.play(self, "quest", 0.02)
 		_rebuild_action_buttons()
 	)
@@ -199,40 +238,48 @@ func _add_btn(label_txt: String, cb: Callable) -> void:
 func _build_ui() -> void:
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.02, 0.02, 0.04, 0.56)
+	dim.color = Color(0.02, 0.02, 0.04, 0.50)
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
 
 	var frame := PanelContainer.new()
-	frame.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	frame.offset_left = 44.0
-	frame.offset_right = -44.0
-	frame.offset_top = -134.0
-	frame.offset_bottom = -10.0
+	frame.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	frame.offset_left = -196.0
+	frame.offset_right = 196.0
+	frame.offset_top = -94.0
+	frame.offset_bottom = -8.0
 	UiTheme.apply_to_control(frame)
 	frame.add_theme_stylebox_override("panel", UiTheme.get_parchment_dialog_style())
 	add_child(frame)
 
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
+	row.add_theme_constant_override("separation", 7)
 	frame.add_child(row)
 
-	# Portrait Card
+	# Compact Portrait Card with animated portrait holder
 	var p_frame := PanelContainer.new()
-	p_frame.custom_minimum_size = Vector2(92, 92)
+	p_frame.custom_minimum_size = Vector2(62, 62)
+	p_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p_frame.clip_contents = true
 	p_frame.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
 	row.add_child(p_frame)
 
+	var p_holder := Control.new()
+	p_holder.custom_minimum_size = Vector2(56, 56)
+	p_holder.clip_contents = true
+	p_frame.add_child(p_holder)
+
 	_portrait_rect = TextureRect.new()
-	_portrait_rect.custom_minimum_size = Vector2(90, 90)
+	_portrait_rect.size = Vector2(56, 56)
+	_portrait_rect.custom_minimum_size = Vector2(56, 56)
 	_portrait_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_portrait_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	p_frame.add_child(_portrait_rect)
+	p_holder.add_child(_portrait_rect)
 
 	# Right Dialogue Column
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 4)
+	col.add_theme_constant_override("separation", 3)
 	row.add_child(col)
 
 	var hdr := HBoxContainer.new()
@@ -240,27 +287,59 @@ func _build_ui() -> void:
 
 	_name_lbl = Label.new()
 	_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_name_lbl.add_theme_font_size_override("font_size", 6)
+	_name_lbl.add_theme_font_size_override("font_size", 5)
 	_name_lbl.add_theme_color_override("font_color", Color(0.32, 0.16, 0.08, 1.0))
 	hdr.add_child(_name_lbl)
 
 	_hearts_lbl = Label.new()
-	_hearts_lbl.add_theme_font_size_override("font_size", 7)
+	_hearts_lbl.add_theme_font_size_override("font_size", 6)
 	_hearts_lbl.add_theme_color_override("font_color", Color(0.76, 0.14, 0.24, 1.0))
 	hdr.add_child(_hearts_lbl)
 
 	_body_lbl = Label.new()
 	_body_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_body_lbl.add_theme_font_size_override("font_size", 6)
+	_body_lbl.add_theme_font_size_override("font_size", 5)
 	_body_lbl.add_theme_color_override("font_color", Color(0.16, 0.10, 0.07, 1.0))
 	col.add_child(_body_lbl)
 
 	_status_lbl = Label.new()
-	_status_lbl.add_theme_font_size_override("font_size", 5)
+	_status_lbl.add_theme_font_size_override("font_size", 4)
 	_status_lbl.add_theme_color_override("font_color", Color(0.18, 0.42, 0.24, 1.0))
 	col.add_child(_status_lbl)
 
 	_btn_row = HBoxContainer.new()
-	_btn_row.add_theme_constant_override("separation", 4)
+	_btn_row.add_theme_constant_override("separation", 3)
 	col.add_child(_btn_row)
+
+
+func _set_dialog_text(txt: String) -> void:
+	_type_full_text = txt
+	_type_char_f = 0.0
+	_type_last_char = 0
+	if _body_lbl != null:
+		_body_lbl.text = txt
+		_body_lbl.visible_characters = 0
+
+
+func _advance_typewriter(delta: float) -> void:
+	if _body_lbl == null or not visible:
+		return
+	var total_len: int = _type_full_text.length()
+	if _type_last_char >= total_len:
+		return
+	_type_char_f += delta * 52.0
+	var next_c: int = mini(total_len, int(_type_char_f))
+	if next_c > _type_last_char:
+		_body_lbl.visible_characters = next_c
+		if next_c % 3 == 1 and _type_full_text.substr(next_c - 1, 1) != " ":
+			SfxPlayer.play(self, "talk_blip", 0.08, -9.0)
+		_type_last_char = next_c
+
+
+func _set_hero_dialogue_lock(locked: bool) -> void:
+	var world := get_parent()
+	if world != null:
+		var hero := world.get_node_or_null("Hero")
+		if hero != null and "in_dialogue" in hero:
+			hero.in_dialogue = locked

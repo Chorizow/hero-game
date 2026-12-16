@@ -38,7 +38,7 @@ static func create_default_data(slot_idx: int) -> Dictionary:
 			"hair_color": 0,
 			"tunic_color": 0,
 			"pants_color": 0,
-			"starting_weapon": "iron_longsword",
+			"starting_weapon": "bare_hands",
 		},
 		"partner_appearance": {
 			"gender": 1,
@@ -52,18 +52,18 @@ static func create_default_data(slot_idx: int) -> Dictionary:
 		"progression": {
 			"level": 1,
 			"xp": 0,
-			"xp_to_next": 100,
-			"stat_points": 2,
-			"skill_points": 3,
+			"xp_to_next": 260,
+			"stat_points": 0,
+			"skill_points": 0,
 			"renown": 0,
-			"gold": 50,
+			"gold": 25,
 			"stats": {"str": 12, "dex": 9, "int": 6, "vit": 12, "end": 11},
 			"unlocked_nodes": {},
 			"tree_ranks": {},
-			"equipped_weapon_id": "iron_longsword",
+			"equipped_weapon_id": "bare_hands",
 			"owned_weapons": {"iron_longsword": 0},
-			"resources": {"iron_ore": 2, "ember_shard": 1},
-			"blueprints": ["iron_longsword", "claymore_greatsword", "twin_fang_blades", "shadow_daggers", "astral_staff", "yew_longbow"],
+			"resources": {"iron_ore": 1, "ember_shard": 0},
+			"blueprints": ["iron_longsword", "yew_longbow", "astral_staff"],
 		},
 		"inventory": {},
 		"party": {
@@ -71,17 +71,18 @@ static func create_default_data(slot_idx: int) -> Dictionary:
 		},
 		"quests": {},
 		"relationships": {
-			"partner": {"hearts": 1, "points": 20, "bond": "friend", "talked": 0, "gifted": 0},
-			"lyraen": {"hearts": 0, "points": 0, "talked": 0, "gifted": 0},
-			"borrak": {"hearts": 0, "points": 0, "talked": 0, "gifted": 0},
-			"maren": {"hearts": 0, "points": 0, "talked": 0, "gifted": 0},
-			"vex": {"hearts": 0, "points": 0, "talked": 0, "gifted": 0},
-			"sera": {"hearts": 0, "points": 0, "talked": 0, "gifted": 0},
-			"kael": {"hearts": 0, "points": 0, "talked": 0, "gifted": 0},
+			"partner": {"hearts": 1, "points": 20, "bond": "friend", "talked": 0, "interactions": 0, "last_run_interacted": -1, "run_chats": 0, "last_chat_run": -1},
+			"lyraen": {"hearts": 0, "points": 0, "talked": 0, "interactions": 0, "last_run_interacted": -1, "run_chats": 0, "last_chat_run": -1},
+			"borrak": {"hearts": 0, "points": 0, "talked": 0, "interactions": 0, "last_run_interacted": -1, "run_chats": 0, "last_chat_run": -1},
+			"maren": {"hearts": 0, "points": 0, "talked": 0, "interactions": 0, "last_run_interacted": -1, "run_chats": 0, "last_chat_run": -1},
+			"vex": {"hearts": 0, "points": 0, "talked": 0, "interactions": 0, "last_run_interacted": -1, "run_chats": 0, "last_chat_run": -1},
+			"sera": {"hearts": 0, "points": 0, "talked": 0, "interactions": 0, "last_run_interacted": -1, "run_chats": 0, "last_chat_run": -1},
+			"kael": {"hearts": 0, "points": 0, "talked": 0, "interactions": 0, "last_run_interacted": -1, "run_chats": 0, "last_chat_run": -1},
 		},
 		"story_flags": {
 			"intro_seen": false,
 			"bram_defeated": false,
+			"guide_completed": false,
 			"runs_attempted": 0,
 			"runs_completed": 0,
 			"permanent_quests_done": [],
@@ -194,7 +195,7 @@ static func save_world_state(world: Node, slot_idx: int = -1) -> bool:
 		current_data = create_default_data(active_slot)
 
 	if world != null:
-		var prog: Node = world.get_node_or_null("ProgressionManager")
+		var prog = world.get_node_or_null("ProgressionManager")
 		if prog != null:
 			current_data["progression"] = {
 				"level": int(prog.level),
@@ -210,9 +211,10 @@ static func save_world_state(world: Node, slot_idx: int = -1) -> bool:
 				"equipped_weapon_id": String(prog.equipped_weapon_id),
 				"owned_weapons": prog.owned_weapons.duplicate(true),
 				"resources": prog.resources.duplicate(true),
+				"blueprints": prog.unlocked_blueprints.duplicate() if "unlocked_blueprints" in prog else ["iron_longsword", "yew_longbow", "astral_staff"],
 			}
 
-		var inv: Node = world.get_node_or_null("InventoryManager")
+		var inv = world.get_node_or_null("InventoryManager")
 		if inv != null:
 			var rpos: Vector2 = inv.respawn_position if "respawn_position" in inv else Vector2(0, 12)
 			current_data["inventory"] = {
@@ -226,13 +228,13 @@ static func save_world_state(world: Node, slot_idx: int = -1) -> bool:
 				"respawn_y": rpos.y,
 			}
 
-		var party: Node = world.get_node_or_null("PartyManager")
+		var party = world.get_node_or_null("PartyManager")
 		if party != null:
 			current_data["party"] = {
 				"hired_adventurer_idx": int(party.hired_adventurer_idx) if "hired_adventurer_idx" in party else -1,
 			}
 
-		var qm: Node = world.get_node_or_null("QuestManager")
+		var qm = world.get_node_or_null("QuestManager")
 		if qm != null and "quests" in qm:
 			var q_state: Dictionary = {}
 			for q in qm.quests:
@@ -251,18 +253,18 @@ static func apply_to_world(world: Node) -> void:
 	if world == null or current_data.is_empty():
 		return
 
-	var prog: Node = world.get_node_or_null("ProgressionManager")
+	var prog = world.get_node_or_null("ProgressionManager")
 	var pdata: Variant = current_data.get("progression", {})
 	if prog != null and typeof(pdata) == TYPE_DICTIONARY and not (pdata as Dictionary).is_empty():
 		var pd: Dictionary = pdata
 		prog.level = int(pd.get("level", 1))
 		prog.xp = int(pd.get("xp", 0))
-		prog.xp_to_next = int(pd.get("xp_to_next", 100))
-		prog.stat_points = int(pd.get("stat_points", 2))
-		prog.skill_points = int(pd.get("skill_points", 3))
+		prog.xp_to_next = int(pd.get("xp_to_next", 260))
+		prog.stat_points = int(pd.get("stat_points", 0))
+		prog.skill_points = int(pd.get("skill_points", 0))
 		if "renown" in prog:
 			prog.renown = int(pd.get("renown", 0))
-		prog.gold = int(pd.get("gold", 50))
+		prog.gold = int(pd.get("gold", 25))
 		var st_v: Variant = pd.get("stats", {})
 		if typeof(st_v) == TYPE_DICTIONARY and not (st_v as Dictionary).is_empty():
 			for k in (st_v as Dictionary).keys():
@@ -285,10 +287,16 @@ static func apply_to_world(world: Node) -> void:
 		if typeof(res_v) == TYPE_DICTIONARY and not (res_v as Dictionary).is_empty():
 			for k in (res_v as Dictionary).keys():
 				prog.resources[String(k)] = int((res_v as Dictionary)[k])
+		if "unlocked_blueprints" in prog:
+			var bp_v: Variant = pd.get("blueprints", [])
+			if typeof(bp_v) == TYPE_ARRAY and not (bp_v as Array).is_empty():
+				prog.unlocked_blueprints.clear()
+				for b_item in (bp_v as Array):
+					prog.unlocked_blueprints.append(String(b_item))
 		prog.apply_to_hero()
 		prog.progression_changed.emit()
 
-	var inv: Node = world.get_node_or_null("InventoryManager")
+	var inv = world.get_node_or_null("InventoryManager")
 	var idata: Variant = current_data.get("inventory", {})
 	if inv != null and typeof(idata) == TYPE_DICTIONARY and not (idata as Dictionary).is_empty():
 		var idict: Dictionary = idata
@@ -310,7 +318,7 @@ static func apply_to_world(world: Node) -> void:
 		if hero_node != null and has_loaded_state:
 			hero_node.global_position = inv.respawn_position
 
-	var party: Node = world.get_node_or_null("PartyManager")
+	var party = world.get_node_or_null("PartyManager")
 	var pt_v: Variant = current_data.get("party", {})
 	if party != null and typeof(pt_v) == TYPE_DICTIONARY and not (pt_v as Dictionary).is_empty():
 		var ptd: Dictionary = pt_v
@@ -318,7 +326,7 @@ static func apply_to_world(world: Node) -> void:
 			party.hired_adventurer_idx = int(ptd.get("hired_adventurer_idx", -1))
 		party.call_deferred("rebuild_party")
 
-	var qm: Node = world.get_node_or_null("QuestManager")
+	var qm = world.get_node_or_null("QuestManager")
 	var q_v: Variant = current_data.get("quests", {})
 	if qm != null and typeof(q_v) == TYPE_DICTIONARY and not (q_v as Dictionary).is_empty():
 		var qdict: Dictionary = q_v

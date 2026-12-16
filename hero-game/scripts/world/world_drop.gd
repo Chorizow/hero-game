@@ -78,18 +78,25 @@ func _ready() -> void:
 	TextureLoader.ensure_texture(_sprite, icon_path)
 	add_child(_sprite)
 
+	var unshaded := UiTheme.get_unshaded_material()
 	_tooltip_panel = PanelContainer.new()
 	_tooltip_panel.visible = false
-	_tooltip_panel.z_index = 42
+	_tooltip_panel.z_index = 48
+	_tooltip_panel.material = unshaded
 	_tooltip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_to_control(_tooltip_panel)
 	_tooltip_panel.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style() if _is_gear else UiTheme.get_parchment_dialog_style())
 
 	_tooltip_lbl = Label.new()
 	_tooltip_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tooltip_lbl.material = unshaded
 	_tooltip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tooltip_lbl.add_theme_font_size_override("font_size", 5)
 	_tooltip_lbl.add_theme_color_override("font_color", _rarity_color if _is_gear else Color(0.14, 0.10, 0.07, 1.0))
+	if _is_gear:
+		_tooltip_lbl.add_theme_color_override("font_shadow_color", Color(0.02, 0.02, 0.04, 1.0))
+		_tooltip_lbl.add_theme_constant_override("shadow_offset_x", 1)
+		_tooltip_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	_tooltip_panel.add_child(_tooltip_lbl)
 	_tooltip_panel.position = Vector2(-56.0, -48.0)
 	add_child(_tooltip_panel)
@@ -276,8 +283,12 @@ func _swap_gear_with_hero(hero: Node2D) -> void:
 			CombatVfx.spawn_ring(world, global_position, _rarity_color, 5.0, 26.0, 0.22)
 			CombatVfx.spawn_popup(world, hero.global_position, "EQUIP: %s" % nm, _rarity_color)
 
+			var drm := world.get_node_or_null("DungeonRunManager")
+			if drm != null and drm.has_method("record_item_gained"):
+				drm.record_item_gained(item_id)
+
 			# Drop previously equipped item onto the floor so player can always swap back!
-			if prev_id != "" and prev_id != item_id:
+			if prev_id != "" and prev_id != "bare_hands" and prev_id != item_id:
 				var drop_script := load("res://scripts/world/world_drop.gd")
 				if drop_script != null:
 					var old_drop := Node2D.new()

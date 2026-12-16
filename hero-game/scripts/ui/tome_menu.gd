@@ -175,10 +175,10 @@ func _build_ui() -> void:
 
 	var book_wrap := HBoxContainer.new()
 	book_wrap.set_anchors_preset(Control.PRESET_CENTER)
-	book_wrap.offset_left = -286.0
-	book_wrap.offset_top = -152.0
-	book_wrap.offset_right = 286.0
-	book_wrap.offset_bottom = 152.0
+	book_wrap.offset_left = -244.0
+	book_wrap.offset_top = -142.0
+	book_wrap.offset_right = 244.0
+	book_wrap.offset_bottom = 142.0
 	book_wrap.add_theme_constant_override("separation", 0)
 	add_child(book_wrap)
 
@@ -297,7 +297,7 @@ func _build_gear_page(parent: Control) -> Control:
 
 	# Right: Compact Hero Stat Grid + Duo Ally
 	var right_frame := PanelContainer.new()
-	right_frame.custom_minimum_size = Vector2(214, 0)
+	right_frame.custom_minimum_size = Vector2(188, 0)
 	right_frame.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
 	page.add_child(right_frame)
 
@@ -313,7 +313,7 @@ func _build_gear_page(parent: Control) -> Control:
 
 	_stats_grid = GridContainer.new()
 	_stats_grid.columns = 2
-	_stats_grid.add_theme_constant_override("h_separation", 6)
+	_stats_grid.add_theme_constant_override("h_separation", 5)
 	_stats_grid.add_theme_constant_override("v_separation", 4)
 	right_v.add_child(_stats_grid)
 
@@ -419,7 +419,7 @@ func _refresh_active_tab() -> void:
 	]
 	var titles := ["GEAR & STATS", "PASSIVE SKILLS", "WORLD MAP"]
 	_header_title.text = titles[_active_tab]
-	var coins_str: String = String(_inv.format_coins()) if (_inv != null and _inv.has_method("format_coins")) else "0C"
+	var coins_str: String = String(_inv.format_coins()) if (_inv != null and _inv.has_method("format_coins")) else "0G"
 	var lv: int = int(_prog.level) if (_prog != null and "level" in _prog) else 1
 	_header_sub.text = "LV %d   |   %s" % [lv, coins_str]
 
@@ -538,21 +538,23 @@ func _refresh_gear_tab() -> void:
 func _add_stat_chip(k_txt: String, v_txt: String) -> void:
 	var pill := PanelContainer.new()
 	pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pill.add_theme_stylebox_override("panel", UiTheme.get_slot_box_style())
+	pill.add_theme_stylebox_override("panel", UiTheme.get_stat_pill_style())
 	_stats_grid.add_child(pill)
 
 	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 4)
 	pill.add_child(hb)
 
 	var kl := Label.new()
 	kl.text = k_txt
 	kl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	kl.add_theme_font_size_override("font_size", 5)
-	kl.add_theme_color_override("font_color", Color(0.84, 0.80, 0.68, 1.0))
+	kl.add_theme_color_override("font_color", Color(0.86, 0.82, 0.72, 1.0))
 	hb.add_child(kl)
 
 	var vl := Label.new()
 	vl.text = v_txt
+	vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	vl.add_theme_font_size_override("font_size", 5)
 	vl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.56, 1.0))
 	hb.add_child(vl)

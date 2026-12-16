@@ -15,11 +15,11 @@ var ammo_slots: Array[Dictionary] = []
 var hub_chest: Array[Dictionary] = []
 
 var hero_equip: Dictionary = {
-	"weapon": {"id": "iron_longsword", "qty": 1},
-	"offhand": {"id": "iron_kite_shield", "qty": 1},
-	"head": {"id": "ironclad_helm", "qty": 1},
-	"chest": {"id": "ironclad_cuirass", "qty": 1},
-	"legs": {"id": "ironclad_greaves", "qty": 1},
+	"weapon": {"id": "bare_hands", "qty": 1},
+	"offhand": {},
+	"head": {},
+	"chest": {},
+	"legs": {},
 }
 
 var main_comp_equip: Dictionary = {
@@ -59,31 +59,13 @@ func _init_empty_arrays() -> void:
 
 
 func _populate_starter_sandbox() -> void:
-	# Starter bag has the 6 core weapons ready for on-the-fly swapping!
-	add_item("claymore_greatsword", 1)
-	add_item("twin_fang_blades", 1)
-	add_item("shadow_daggers", 1)
-	add_item("astral_staff", 1)
-	add_item("yew_longbow", 1)
-	add_item("shadowstep_hood", 1)
-	add_item("shadowstep_jerkin", 1)
-	add_item("shadowstep_boots", 1)
-
-	# Ammo slots pre-stocked with arrows
+	# Player starts bare-handed with no armor, scarce coins, and picks a starter weapon by the North Gate.
 	ammo_slots[0] = {"id": "iron_arrow", "qty": 120}
+	add_coins(25)
 
-	# Starting money (50 copper + 1 silver = 150 value)
-	add_coins(150)
-
-	# Haven Storage Chest pre-stocked with Aetherweave set & spare supplies
+	# Haven Storage Chest holds basic spare supplies
 	var chest_samples := [
-		["iron_longsword", 1],
-		["iron_kite_shield", 1],
-		["emberweave_crown", 1],
-		["emberweave_mantle", 1],
-		["emberweave_leggings", 1],
-		["iron_arrow", 180],
-		["silver_coin", 5],
+		["iron_arrow", 120],
 	]
 	for i in range(mini(chest_samples.size(), CHEST_SIZE)):
 		hub_chest[i] = {"id": chest_samples[i][0], "qty": chest_samples[i][1]}
@@ -161,17 +143,7 @@ func set_total_coins(total_copper: int) -> void:
 
 func format_coins(total_copper: int = -1) -> String:
 	var val := get_total_coins() if total_copper < 0 else total_copper
-	var g := int(val / 10000)
-	var s := int((val % 10000) / 100)
-	var c := val % 100
-	var parts: Array[String] = []
-	if g > 0:
-		parts.append("%dG" % g)
-	if s > 0:
-		parts.append("%dS" % s)
-	if c > 0 or parts.is_empty():
-		parts.append("%dC" % c)
-	return " ".join(parts)
+	return "%dG" % maxi(0, val)
 
 
 func consume_ammo(ammo_id: String, count: int = 1) -> bool:
@@ -202,7 +174,23 @@ func count_ammo(ammo_id: String) -> int:
 func get_equipped_weapon_id(for_hero: bool = true) -> String:
 	var eq := hero_equip if for_hero else main_comp_equip
 	var w: Dictionary = eq.get("weapon", {})
-	return String(w.get("id", "iron_longsword"))
+	var fallback: String = "bare_hands" if for_hero else "iron_longsword"
+	return String(w.get("id", fallback))
+
+
+func reset_gear_to_bare_handed(hero: Node = null) -> void:
+	hero_equip = {
+		"weapon": {"id": "bare_hands", "qty": 1},
+		"offhand": {},
+		"head": {},
+		"chest": {},
+		"legs": {},
+	}
+	for i in range(backpack.size()):
+		backpack[i] = {}
+	inventory_changed.emit()
+	if hero != null and hero.has_method("apply_equipment_from_inventory"):
+		hero.apply_equipment_from_inventory(self)
 
 
 func get_armor_totals(for_hero: bool = true) -> Dictionary:

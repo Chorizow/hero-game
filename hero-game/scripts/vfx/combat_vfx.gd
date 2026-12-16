@@ -131,12 +131,14 @@ static func spawn_popup(scene_root: Node, world_pos: Vector2, text: String, colo
 	label.text = text
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.z_index = 50
+	label.material = UiTheme.get_unshaded_material()
 	label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	label.add_theme_font_override("font", UiTheme.get_pixel_font())
 	label.add_theme_font_size_override("font_size", 6)
 	label.add_theme_color_override("font_color", color)
-	label.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.08, 0.95))
-	label.add_theme_constant_override("outline_size", 2)
+	label.add_theme_color_override("font_shadow_color", Color(0.02, 0.02, 0.04, 1.0))
+	label.add_theme_constant_override("shadow_offset_x", 1)
+	label.add_theme_constant_override("shadow_offset_y", 1)
 	label.global_position = world_pos + Vector2(randf_range(-5.0, 5.0), -14.0)
 	scene_root.add_child(label)
 

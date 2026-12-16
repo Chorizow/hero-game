@@ -22,18 +22,21 @@ const TrainingDummyScript = preload("res://scripts/world/training_dummy.gd")
 const PortraitDialogBoxScript = preload("res://scripts/ui/portrait_dialog_box.gd")
 const CutscenePlayerScript = preload("res://scripts/ui/cutscene_player.gd")
 const HavenWallVisualScript = preload("res://scripts/world/haven_wall_visual.gd")
+const GameOverMenuScript = preload("res://scripts/ui/game_over_menu.gd")
+const HavenGuideScript = preload("res://scripts/world/haven_guide.gd")
+const WeaponPedestalScript = preload("res://scripts/world/weapon_pedestal.gd")
 
 const HUB_HALF_W: float = 200.0
 const HUB_HALF_H: float = 152.0
 
 var _current_biome: String = ""
-var _ambient: Node2D = null
-var _music: Node = null
+var _ambient = null
+var _music = null
 var _wardrobe_layer: CanvasLayer = null
 var _ambient_light: CanvasModulate = null
 
-@onready var _hero: Node2D = $Hero
-@onready var _hud: Node = $Hud
+@onready var _hero = $Hero
+@onready var _hud = $Hud
 @onready var _prog: Node = $ProgressionManager
 @onready var _quests: Node = $QuestManager
 
@@ -62,15 +65,13 @@ func _ready() -> void:
 	_setup_torch_lighting()
 	_setup_inventory_systems()
 
-	_music = Node.new()
+	_music = MusicPlayerScript.new()
 	_music.name = "MusicPlayer"
-	_music.set_script(MusicPlayerScript)
 	add_child(_music)
 	_music.play_track("haven")
 
-	_ambient = Node2D.new()
+	_ambient = AmbientPropsScript.new()
 	_ambient.name = "AmbientProps"
-	_ambient.set_script(AmbientPropsScript)
 	add_child(_ambient)
 
 	call_deferred("_populate_world")
@@ -109,9 +110,8 @@ func _build_haven_sanctuary_walls() -> void:
 		cs.position = wr.position + wr.size * 0.5
 		body.add_child(cs)
 
-	var wall_vis := Node2D.new()
+	var wall_vis = HavenWallVisualScript.new()
 	wall_vis.name = "HavenWallVisual"
-	wall_vis.set_script(HavenWallVisualScript)
 	wall_vis.half_w = HUB_HALF_W
 	wall_vis.half_h = HUB_HALF_H
 	add_child(wall_vis)
@@ -133,6 +133,7 @@ func _process(_delta: float) -> void:
 
 func _populate_world() -> void:
 	_setup_bonfires_and_hub_npcs()
+	_build_ambient_workers()
 	_populate_scenery()
 	_spawn_destructibles()
 
@@ -154,6 +155,8 @@ func _populate_world() -> void:
 	exp_gate.set_script(ExpeditionGateScript)
 	exp_gate.global_position = Vector2(0, -130)
 	add_child(exp_gate)
+
+	# Starter weapons are now sold by Merchant Maren (Sword & Shield, Bow, Staff)
 
 	var dummy := StaticBody2D.new()
 	dummy.name = "TrainingDummy"
@@ -201,8 +204,7 @@ func open_wardrobe_customizer() -> void:
 	_wardrobe_layer = CanvasLayer.new()
 	_wardrobe_layer.layer = 29
 	_wardrobe_layer.process_mode = Node.PROCESS_MODE_ALWAYS
-	var cust := Control.new()
-	cust.set_script(CustomizerMenuScript)
+	var cust = CustomizerMenuScript.new()
 	cust.standalone_mode = false
 	cust.customization_applied.connect(func() -> void:
 		apply_saved_appearances()
@@ -212,6 +214,9 @@ func open_wardrobe_customizer() -> void:
 			_wardrobe_layer = null
 		get_tree().paused = false
 	)
+	var vp_sz := get_viewport().get_visible_rect().size
+	cust.position = Vector2.ZERO
+	cust.size = vp_sz if vp_sz.x >= 100.0 else Vector2(640.0, 360.0)
 	_wardrobe_layer.add_child(cust)
 	add_child(_wardrobe_layer)
 	get_tree().paused = true
@@ -230,21 +235,30 @@ func _setup_bonfires_and_hub_npcs() -> void:
 		haven_cf.bonfire_name = "Haven Hamlet Waystone"
 
 	# Safe Sanctuary NPCs stationed right at their profession stalls & halls
-	_spawn_hub_npc("Lyraen", "firekeeper", "WAYKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(-28, -24))
-	_spawn_hub_npc("Borrak", "blacksmith", "BLACKSMITH", "res://assets/textures/npc_blacksmith.png", Vector2(-128, 34))
-	_spawn_hub_npc("Maren", "merchant", "MERCHANT", "res://assets/textures/npc_merchant.png", Vector2(126, 26))
-	_spawn_hub_npc("Guildmaster Vex", "guildmaster", "GUILDMASTER", "res://assets/textures/npc_guildmaster.png", Vector2(118, -68))
+	_spawn_hub_npc("Lyraen", "firekeeper", "WAYKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(-54, -32))
+	_spawn_hub_npc("Elder Aldric", "guide", "HAVEN GUIDE", "res://assets/textures/npc_firekeeper.png", Vector2(56, -26))
+	_spawn_hub_npc("Borrak", "blacksmith", "BLACKSMITH", "res://assets/textures/npc_blacksmith.png", Vector2(-148, 42))
+	_spawn_hub_npc("Maren", "merchant", "MERCHANT", "res://assets/textures/npc_merchant.png", Vector2(146, 32))
+	_spawn_hub_npc("Guildmaster Vex", "guildmaster", "GUILDMASTER", "res://assets/textures/npc_guildmaster.png", Vector2(138, -72))
 
 
 func _spawn_hub_npc(p_name: String, p_role: String, p_title: String, p_tex: String, pos: Vector2) -> void:
-	var npc := Node2D.new()
-	npc.set_script(HubNpcScript)
+	var npc = HubNpcScript.new()
 	npc.npc_name = p_name
 	npc.npc_role = p_role
 	npc.role_title = p_title
 	npc.texture_path = p_tex
 	npc.global_position = pos
 	add_child(npc)
+
+
+func _spawn_weapon_pedestal(wpn_id: String, off_id: String, lbl: String, pos: Vector2) -> void:
+	var ped = WeaponPedestalScript.new()
+	ped.weapon_id = wpn_id
+	ped.offhand_id = off_id
+	ped.label_text = lbl
+	ped.global_position = pos
+	add_child(ped)
 
 
 func _populate_scenery() -> void:
@@ -278,31 +292,40 @@ func _populate_scenery() -> void:
 	for p in [Vector2(-116, 94), Vector2(64, 108), Vector2(160, 66)]:
 		_ambient.spawn_static_prop(self, p, "res://assets/textures/rock_moss.png", 6.0, -4.0, 5.5)
 
-	# Lived-in outer world backdrop strictly outside Haven's sanctuary walls (+52px canopy buffer!)
+	# Gruesome corrupted wasteland strictly outside Haven's sanctuary walls
+	# (broken fortresses, dilapidated ruins, shattered watchtowers, dead gnarled trees, cut-off stumps)
 	var outer_buildings: Array[Array] = [
-		[Vector2(-286, -196), "res://assets/textures/watchtower_ruin.png", 18.0, -32.0, 16.0],
-		[Vector2(286, -196), "res://assets/textures/watchtower_ruin.png", 18.0, -32.0, 16.0],
-		[Vector2(-304, -22), "res://assets/textures/house_cottage.png", 26.0, -28.0, 22.0],
-		[Vector2(304, -18), "res://assets/textures/house_cottage.png", 26.0, -28.0, 22.0],
-		[Vector2(-282, 186), "res://assets/textures/crumbling_wall.png", 16.0, -10.0, 12.0],
-		[Vector2(282, 186), "res://assets/textures/crumbling_wall.png", 16.0, -10.0, 12.0],
+		[Vector2(-304, -196), "res://assets/textures/broken_fortress.png", 34.0, -32.0, 26.0],
+		[Vector2(304, -196), "res://assets/textures/broken_fortress.png", 34.0, -32.0, 26.0],
+		[Vector2(-308, -16), "res://assets/textures/dilapidated_ruin.png", 26.0, -24.0, 20.0],
+		[Vector2(308, -14), "res://assets/textures/dilapidated_ruin.png", 26.0, -24.0, 20.0],
+		[Vector2(-296, 178), "res://assets/textures/broken_fortress.png", 34.0, -32.0, 26.0],
+		[Vector2(296, 178), "res://assets/textures/dilapidated_ruin.png", 26.0, -24.0, 20.0],
+		[Vector2(-150, -226), "res://assets/textures/watchtower_ruin.png", 18.0, -32.0, 16.0],
+		[Vector2(154, -226), "res://assets/textures/watchtower_ruin.png", 18.0, -32.0, 16.0],
+		[Vector2(-252, -110), "res://assets/textures/crumbling_wall.png", 16.0, -10.0, 12.0],
+		[Vector2(252, -110), "res://assets/textures/crumbling_wall.png", 16.0, -10.0, 12.0],
+		[Vector2(-252, 92), "res://assets/textures/crumbling_wall.png", 16.0, -10.0, 12.0],
+		[Vector2(252, 92), "res://assets/textures/crumbling_wall.png", 16.0, -10.0, 12.0],
 	]
 	for ob in outer_buildings:
 		_ambient.spawn_static_prop(self, ob[0] as Vector2, String(ob[1]), float(ob[2]), float(ob[3]), float(ob[4]))
 
-	# Dense outer pine & oak forest ringing Haven cleanly OUTSIDE the sanctuary perimeter wall
-	var sanctuary_buffer := Rect2(Vector2(-248.0, -206.0), Vector2(496.0, 412.0))
-	for ring_i in range(48):
-		var ang: float = (float(ring_i) / 48.0) * TAU + rng.randf_range(-0.03, 0.03)
-		var rx: float = 264.0 + rng.randf_range(0.0, 110.0)
-		var ry: float = 216.0 + rng.randf_range(0.0, 92.0)
+	# Scorched dead gnarled trees & splintered cut-off stumps ringing the outside wasteland
+	var sanctuary_buffer := Rect2(Vector2(-244.0, -202.0), Vector2(488.0, 404.0))
+	for ring_i in range(44):
+		var ang: float = (float(ring_i) / 44.0) * TAU + rng.randf_range(-0.04, 0.04)
+		var rx: float = 258.0 + rng.randf_range(0.0, 115.0)
+		var ry: float = 212.0 + rng.randf_range(0.0, 96.0)
 		var pos := Vector2(cos(ang) * rx, sin(ang) * ry)
 		if sanctuary_buffer.has_point(pos):
 			continue
 		if absf(pos.x) < 56.0 and pos.y < -150.0:
 			continue
-		var tree_tex: String = "res://assets/textures/tree_pine.png" if (ring_i % 2 == 0) else "res://assets/textures/tree_oak.png"
-		_ambient.spawn_static_prop(self, pos, tree_tex, 10.0, -28.0, 10.0)
+		if ring_i % 3 == 0:
+			_ambient.spawn_static_prop(self, pos, "res://assets/textures/tree_stump.png", 8.0, -8.0, 6.0)
+		else:
+			_ambient.spawn_static_prop(self, pos, "res://assets/textures/tree_dead.png", 10.0, -26.0, 9.0)
 
 	# Outer boulders & distant watchfire braziers (outside sanctuary buffer)
 	for bpos in [Vector2(-258, -94), Vector2(262, -90), Vector2(-254, 102), Vector2(258, 108), Vector2(-152, 214), Vector2(152, 214)]:
@@ -354,8 +377,7 @@ func _spawn_destructibles() -> void:
 		[Vector2(104, 46), "crate", 5],
 	]
 	for s in spots:
-		var prop := StaticBody2D.new()
-		prop.set_script(DestructibleScript)
+		var prop = DestructibleScript.new()
 		prop.prop_kind = s[1]
 		prop.gold_drop = s[2]
 		prop.global_position = s[0]
@@ -421,6 +443,14 @@ func _setup_inventory_systems() -> void:
 		csp.name = "CutscenePlayer"
 		csp.set_script(CutscenePlayerScript)
 		add_child(csp)
+	if get_node_or_null("GameOverMenu") == null:
+		var gom = GameOverMenuScript.new()
+		gom.name = "GameOverMenu"
+		add_child(gom)
+	if get_node_or_null("HavenGuide") == null:
+		var hg = HavenGuideScript.new()
+		hg.name = "HavenGuide"
+		add_child(hg)
 	var legacy_rpg := get_node_or_null("RpgMenu")
 	if legacy_rpg != null:
 		legacy_rpg.visible = false
@@ -432,3 +462,27 @@ func _maybe_play_opening_cutscene() -> void:
 	var cs: Node = get_node_or_null("CutscenePlayer")
 	if cs != null and cs.has_method("play_cutscene"):
 		cs.play_cutscene("opening_arrival")
+
+
+func _build_ambient_workers() -> void:
+	var worker_script := load("res://scripts/world/ambient_worker.gd")
+	if worker_script == null:
+		return
+	var defs := [
+		{"role": "cook", "pts": [Vector2(-118, -56), Vector2(-92, -52), Vector2(-106, -34)]},
+		{"role": "smith", "pts": [Vector2(-168, 66), Vector2(-132, 74), Vector2(-156, 86)]},
+		{"role": "carrier", "pts": [Vector2(-96, 118), Vector2(-24, 124), Vector2(54, 118)]},
+		{"role": "carrier", "pts": [Vector2(166, 68), Vector2(168, 108), Vector2(118, 116)]},
+		{"role": "planner", "pts": [Vector2(92, -98), Vector2(114, -108), Vector2(78, -86)]},
+		{"role": "scout", "pts": [Vector2(-164, -112), Vector2(-94, -118), Vector2(-132, -98)]},
+	]
+	for d in defs:
+		var w = worker_script.new()
+		var pts: Array[Vector2] = []
+		for pt in (d["pts"] as Array):
+			pts.append(pt as Vector2)
+		w.set("role_kind", String(d["role"]))
+		w.set("home_pos", pts[0])
+		w.set("patrol_points", pts)
+		w.global_position = pts[0]
+		add_child(w)

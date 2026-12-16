@@ -30,6 +30,7 @@ var _shake_btn: Button = null
 var _map_btn: Button = null
 var _headgear_btn: Button = null
 var _fullscreen_btn: Button = null
+var _exit_run_btn: Button = null
 
 
 func _ready() -> void:
@@ -181,6 +182,13 @@ func _build_ui() -> void:
 	foot.add_child(reset_btn)
 
 	if not is_title_screen:
+		_exit_run_btn = Button.new()
+		_exit_run_btn.text = "EXIT RUN"
+		_exit_run_btn.add_theme_color_override("font_color", Color(1.0, 0.56, 0.46, 1.0))
+		_exit_run_btn.pressed.connect(_on_exit_run_pressed)
+		_exit_run_btn.visible = false
+		foot.add_child(_exit_run_btn)
+
 		var save_btn := Button.new()
 		save_btn.text = "SAVE"
 		save_btn.pressed.connect(_on_manual_save_pressed)
@@ -389,7 +397,7 @@ func _switch_tab(idx: int) -> void:
 
 
 func _on_manual_save_pressed() -> void:
-	var world := get_parent()
+	var world = get_parent()
 	if world != null and world.has_method("auto_save"):
 		world.auto_save("MANUAL")
 	else:
@@ -397,8 +405,24 @@ func _on_manual_save_pressed() -> void:
 	SfxPlayer.play(self, "quest", 0.03)
 
 
+func _on_exit_run_pressed() -> void:
+	var world := get_parent()
+	if world != null and world.get_parent() != null and world.name == "Hud":
+		world = world.get_parent()
+	if world == null:
+		return
+	var drm = world.get_node_or_null("DungeonRunManager")
+	var players := get_tree().get_nodes_in_group("player")
+	var hero: Node = players[0] if not players.is_empty() else null
+	close_menu()
+	if drm != null and bool(drm.is_in_run) and drm.has_method("return_to_haven"):
+		drm.return_to_haven(hero, "FORFEITED RUN — GEAR LOST", false)
+
+
 func _on_save_and_title_pressed() -> void:
 	var world := get_parent()
+	if world != null and world.get_parent() != null and world.name == "Hud":
+		world = world.get_parent()
 	SaveManager.save_world_state(world)
 	SfxPlayer.play(self, "click", 0.03)
 	visible = false
@@ -412,6 +436,12 @@ func open_menu() -> void:
 	visible = true
 	if not is_title_screen:
 		get_tree().paused = true
+		if _exit_run_btn != null:
+			var world := get_parent()
+			if world != null and world.get_parent() != null and world.name == "Hud":
+				world = world.get_parent()
+			var drm = world.get_node_or_null("DungeonRunManager") if world != null else null
+			_exit_run_btn.visible = (drm != null and bool(drm.is_in_run))
 	_refresh()
 	_refresh_controls()
 

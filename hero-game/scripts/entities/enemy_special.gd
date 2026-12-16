@@ -17,7 +17,7 @@ const EnemyProjScene = preload("res://scenes/projectiles/enemy_projectile.tscn")
 
 var archetype: String = "pyromancer" # pyromancer, shieldbearer, miniboss
 var enemy_name: String = "Hollow Pyromancer"
-var max_hp_val: int = 68
+var max_hp_val: int = 148
 var move_spd: float = 46.0
 var aggro_range: float = 215.0
 
@@ -51,17 +51,17 @@ func _ready() -> void:
 	var col_r := 6.0
 	if archetype == "shieldbearer":
 		tex_path = "res://assets/textures/enemy_shieldbearer.png"
-		max_hp_val = 110
+		max_hp_val = 108
 		move_spd = 40.0
 		enemy_name = "Crypt Shieldbearer"
 	elif archetype == "miniboss":
 		tex_path = "res://assets/textures/enemy_miniboss.png"
-		max_hp_val = 260
+		max_hp_val = 420
 		move_spd = 52.0
 		col_r = 9.0
 		enemy_name = "Ironjaw Brute"
 	else:
-		max_hp_val = 68
+		max_hp_val = 76
 		move_spd = 46.0
 
 	var cs := CollisionShape2D.new()

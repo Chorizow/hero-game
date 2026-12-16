@@ -11,12 +11,16 @@ static var _cached_theme: Theme = null
 static var _cached_font: Font = null
 static var _cached_active_btn: StyleBox = null
 static var _cached_slot_box: StyleBox = null
+static var _cached_stat_pill: StyleBox = null
 static var _cached_tome_cover: StyleBox = null
 static var _cached_tome_page: StyleBox = null
 static var _cached_slate_frame: StyleBox = null
 static var _cached_parchment_tag: StyleBox = null
 static var _cached_parchment_box: StyleBox = null
 static var _cached_hud_frame: StyleBox = null
+static var _cached_unshaded_mat: CanvasItemMaterial = null
+static var _cached_world_tag_bg: StyleBox = null
+static var _cached_world_prompt_bg: StyleBox = null
 
 
 static func _make_9slice(tex_path: String, tex_margin: float, pad_x: float, pad_y: float, fallback_bg: Color, fallback_border: Color) -> StyleBox:
@@ -210,10 +214,27 @@ static func get_slate_frame_style() -> StyleBox:
 	if _cached_slate_frame != null:
 		return _cached_slate_frame
 	_cached_slate_frame = _make_9slice(
-		"res://assets/textures/ui/ui_frame_ornate.png", 10.0, 7.0, 6.0,
+		"res://assets/textures/ui/ui_frame_ornate.png", 10.0, 12.0, 10.0,
 		Color(0.14, 0.12, 0.15, 0.97), Color(0.68, 0.56, 0.36, 1.0)
 	)
 	return _cached_slate_frame
+
+
+static func get_stat_pill_style() -> StyleBox:
+	if _cached_stat_pill != null:
+		return _cached_stat_pill
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.08, 0.12, 0.96)
+	sb.border_color = Color(0.56, 0.46, 0.28, 0.95)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(0)
+	sb.anti_aliasing = false
+	sb.content_margin_left = 7.0
+	sb.content_margin_right = 7.0
+	sb.content_margin_top = 4.0
+	sb.content_margin_bottom = 4.0
+	_cached_stat_pill = sb
+	return _cached_stat_pill
 
 
 static func get_parchment_tag_style() -> StyleBox:
@@ -279,3 +300,74 @@ static func apply_to_control(ctrl: Control) -> void:
 	if ctrl != null:
 		ctrl.theme = get_rpg_theme()
 		ctrl.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+
+static func get_unshaded_material() -> CanvasItemMaterial:
+	if _cached_unshaded_mat == null:
+		_cached_unshaded_mat = CanvasItemMaterial.new()
+		_cached_unshaded_mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	return _cached_unshaded_mat
+
+
+static func get_world_tag_style(is_prompt: bool = false) -> StyleBox:
+	if is_prompt:
+		if _cached_world_prompt_bg == null:
+			var psb := StyleBoxFlat.new()
+			psb.bg_color = Color(0.06, 0.05, 0.09, 0.92)
+			psb.border_color = Color(0.94, 0.78, 0.34, 0.96)
+			psb.set_border_width_all(1)
+			psb.set_corner_radius_all(0)
+			psb.anti_aliasing = false
+			psb.content_margin_left = 4.0
+			psb.content_margin_right = 4.0
+			psb.content_margin_top = 1.0
+			psb.content_margin_bottom = 1.0
+			_cached_world_prompt_bg = psb
+		return _cached_world_prompt_bg
+	if _cached_world_tag_bg == null:
+		var nsb := StyleBoxFlat.new()
+		nsb.bg_color = Color(0.05, 0.04, 0.08, 0.86)
+		nsb.border_color = Color(0.28, 0.24, 0.34, 0.92)
+		nsb.set_border_width_all(1)
+		nsb.set_corner_radius_all(0)
+		nsb.anti_aliasing = false
+		nsb.content_margin_left = 3.0
+		nsb.content_margin_right = 3.0
+		nsb.content_margin_top = 1.0
+		nsb.content_margin_bottom = 1.0
+		_cached_world_tag_bg = nsb
+	return _cached_world_tag_bg
+
+
+static func create_world_tag(parent: Node, text: String, y_offset: float, text_color: Color, is_prompt: bool = false, z_ord: int = 45) -> Dictionary:
+	var unshaded := get_unshaded_material()
+	var center := CenterContainer.new()
+	center.position = Vector2(-120.0, y_offset)
+	center.size = Vector2(240.0, 12.0)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.z_index = z_ord
+	center.material = unshaded
+
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	panel.material = unshaded
+	panel.add_theme_stylebox_override("panel", get_world_tag_style(is_prompt))
+	center.add_child(panel)
+
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lbl.material = unshaded
+	apply_to_control(lbl)
+	lbl.add_theme_font_size_override("font_size", 5)
+	lbl.add_theme_color_override("font_color", text_color)
+	lbl.add_theme_color_override("font_shadow_color", Color(0.02, 0.02, 0.04, 1.0))
+	lbl.add_theme_constant_override("shadow_offset_x", 1)
+	lbl.add_theme_constant_override("shadow_offset_y", 1)
+	panel.add_child(lbl)
+
+	if parent != null:
+		parent.add_child(center)
+	return {"root": center, "label": lbl}

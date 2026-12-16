@@ -2,7 +2,7 @@ extends RefCounted
 
 const CFG_PATH: String = "user://hero_settings.cfg"
 
-static var camera_zoom: float = 1.60
+static var camera_zoom: float = 1.65
 static var ui_scale: float = 1.00
 static var scroll_wheel_zoom: bool = true
 static var camera_look_ahead: bool = true
@@ -14,7 +14,7 @@ static var hide_headgear: bool = false
 static var fullscreen: bool = false
 static var _loaded: bool = false
 
-const ZOOM_MIN: float = 1.00
+const ZOOM_MIN: float = 1.40
 const ZOOM_MAX: float = 2.40
 const ZOOM_STEP: float = 0.10
 

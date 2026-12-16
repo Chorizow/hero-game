@@ -20,7 +20,7 @@ const EnemyProjScene = preload("res://scenes/projectiles/enemy_projectile.tscn")
 const WorldDropScript = preload("res://scripts/world/world_drop.gd")
 
 var boss_name: String = "Bram, the Mossbound Giant"
-var boss_max_hp: int = 640
+var boss_max_hp: int = 1350
 var xp_reward: int = 380
 var coin_reward: int = 260
 var aggro_range: float = 280.0
@@ -348,6 +348,13 @@ func _on_hp_changed(cur: int, mx: int) -> void:
 		CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -28), "PHASE 2: MIASMA FRENZY!", Color(0.68, 1.0, 0.72, 1.0))
 	if _engaged:
 		_update_hud_bar(cur > 0)
+
+
+func _exit_tree() -> void:
+	if _engaged and get_tree() != null and get_tree().current_scene != null:
+		var hud: Node = get_tree().current_scene.get_node_or_null("Hud")
+		if hud != null and hud.has_method("update_boss_bar"):
+			hud.update_boss_bar("", 0, 1, false)
 
 
 func _update_hud_bar(show_flag: bool) -> void:

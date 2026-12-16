@@ -6,6 +6,7 @@
 script = ExtResource("1_hud_script")
 
 [node name="PartyPanel" type="PanelContainer" parent="."]
+visible = false
 offset_left = 4.0
 offset_top = 4.0
 offset_right = 80.0
@@ -86,6 +87,7 @@ theme_override_font_sizes/font_size = 5
 text = "AI:GO"
 
 [node name="WavePanel" type="PanelContainer" parent="."]
+visible = false
 anchors_preset = 1
 anchor_left = 1.0
 anchor_right = 1.0
@@ -171,6 +173,7 @@ text = "VERDANT CROSSING"
 horizontal_alignment = 1
 
 [node name="SkillPanel" type="PanelContainer" parent="."]
+visible = false
 anchors_preset = 3
 anchor_left = 1.0
 anchor_top = 1.0
@@ -214,6 +217,7 @@ theme_override_font_sizes/font_size = 5
 text = "4:SMITE"
 
 [node name="HintPanel" type="PanelContainer" parent="."]
+visible = false
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0

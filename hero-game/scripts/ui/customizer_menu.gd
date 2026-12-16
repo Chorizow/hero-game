@@ -24,7 +24,11 @@ var _val_labels: Dictionary = {}
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if size.x < 10.0 or size.y < 10.0:
+		var vp_rect := get_viewport_rect()
+		size = vp_rect.size if vp_rect.size.x >= 100.0 else Vector2(640.0, 360.0)
+	position = Vector2.ZERO
 	_load_from_save()
 	_build_ui()
 	_refresh_all()

@@ -1,0 +1,131 @@
+extends CanvasLayer
+
+# Step-by-Step Haven Guide HUD:
+# Guides new players through preparing before their first run:
+#   1) Buy a starter weapon (Sword & Shield, Bow, or Staff) from Merchant Maren
+#   2) Recruit a companion from Guildmaster Vex (NE Guild Hall)
+#   3) Enter the North Expedition Gate portal
+
+const UiTheme = preload("res://scripts/ui/ui_theme.gd")
+const SaveManager = preload("res://scripts/data/save_manager.gd")
+
+var _panel: PanelContainer = null
+var _title_lbl: Label = null
+var _step_lbl: Label = null
+var _hint_lbl: Label = null
+var _current_step: int = 0
+var _completed: bool = false
+
+
+func _ready() -> void:
+	name = "HavenGuide"
+	layer = 11
+	_build_ui()
+
+
+func get_current_step() -> int:
+	return _current_step
+
+
+func _build_ui() -> void:
+	_panel = PanelContainer.new()
+	_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_panel.offset_left = 8.0
+	_panel.offset_top = 8.0
+	_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiTheme.apply_to_control(_panel)
+	_panel.add_theme_stylebox_override("panel", UiTheme.get_parchment_dialog_style())
+	add_child(_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_panel.add_child(vb)
+
+	_title_lbl = Label.new()
+	_title_lbl.text = "HAVEN GUIDE"
+	_title_lbl.add_theme_font_size_override("font_size", 5)
+	_title_lbl.add_theme_color_override("font_color", Color(0.45, 0.22, 0.08, 1.0))
+	_title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(_title_lbl)
+
+	_step_lbl = Label.new()
+	_step_lbl.add_theme_font_size_override("font_size", 5)
+	_step_lbl.add_theme_color_override("font_color", Color(0.14, 0.10, 0.07, 1.0))
+	_step_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(_step_lbl)
+
+	_hint_lbl = Label.new()
+	_hint_lbl.add_theme_font_size_override("font_size", 4)
+	_hint_lbl.add_theme_color_override("font_color", Color(0.22, 0.42, 0.24, 1.0))
+	_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(_hint_lbl)
+
+
+func _process(_delta: float) -> void:
+	var world := get_parent()
+	if world == null or _panel == null:
+		return
+	var drm := world.get_node_or_null("DungeonRunManager")
+	var in_run: bool = drm != null and "is_in_run" in drm and bool(drm.is_in_run)
+	if in_run:
+		_panel.visible = false
+		if not _completed:
+			_completed = true
+			_current_step = 3
+			_mark_guide_completed()
+		return
+
+	if not _completed and _is_guide_saved_complete():
+		_completed = true
+		_current_step = 3
+
+	var inv := world.get_node_or_null("InventoryManager")
+	var party := world.get_node_or_null("PartyManager")
+	var wid: String = inv.get_equipped_weapon_id(true) if (inv != null and inv.has_method("get_equipped_weapon_id")) else "bare_hands"
+	var has_weapon: bool = (wid != "" and wid != "bare_hands")
+	var has_ally: bool = (party != null and "hired_adventurer_idx" in party and int(party.hired_adventurer_idx) >= 0)
+
+	if _completed:
+		if not has_weapon:
+			_panel.visible = true
+			_title_lbl.text = "PREPARE FOR RUN"
+			_step_lbl.text = "BUY A WEAPON FROM MAREN"
+			_hint_lbl.text = "Sword & Shield, Bow, or Staff at the East Stall"
+		else:
+			_panel.visible = false
+		return
+
+	_panel.visible = true
+	if not has_weapon:
+		_current_step = 0
+		_title_lbl.text = "GUIDE · STEP 1/3"
+		_step_lbl.text = "BUY A STARTER WEAPON"
+		_hint_lbl.text = "Visit Merchant Maren (East Stall) for Sword, Bow, or Staff"
+	elif not has_ally:
+		_current_step = 1
+		_title_lbl.text = "GUIDE · STEP 2/3"
+		_step_lbl.text = "RECRUIT A COMPANION"
+		_hint_lbl.text = "Talk to Guildmaster Vex (NE Guild Hall)"
+	else:
+		_current_step = 2
+		_title_lbl.text = "GUIDE · STEP 3/3"
+		_step_lbl.text = "ENTER THE DUNGEON PORTAL"
+		_hint_lbl.text = "Walk to the North Gate & press [E]"
+
+
+func _is_guide_saved_complete() -> bool:
+	if SaveManager.current_data.is_empty():
+		return false
+	var flags_v: Variant = SaveManager.current_data.get("story_flags", {})
+	if typeof(flags_v) == TYPE_DICTIONARY:
+		return bool((flags_v as Dictionary).get("guide_completed", false))
+	return false
+
+
+func _mark_guide_completed() -> void:
+	if SaveManager.current_data.is_empty():
+		return
+	var flags_v: Variant = SaveManager.current_data.get("story_flags", {})
+	if typeof(flags_v) == TYPE_DICTIONARY:
+		(flags_v as Dictionary)["guide_completed"] = true

@@ -12,7 +12,7 @@ var custom_slots: Array[Dictionary] = []
 var interact_range: float = 36.0
 
 var _sprite: Sprite2D = null
-var _prompt: Label = null
+var _prompt: Control = null
 
 
 func _ready() -> void:
@@ -25,17 +25,9 @@ func _ready() -> void:
 	_sprite.position = Vector2(0, -4)
 	add_child(_sprite)
 
-	_prompt = Label.new()
-	_prompt.text = "[E] " + chest_title
-	_prompt.position = Vector2(-56, -24)
-	_prompt.size = Vector2(112, 10)
-	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var prompt_tag: Dictionary = UiTheme.create_world_tag(self, "[E] " + chest_title, -26.0, Color(1.0, 0.92, 0.48, 1.0), true, 48)
+	_prompt = prompt_tag["root"] as Control
 	_prompt.visible = false
-	_prompt.add_theme_font_size_override("font_size", 5)
-	_prompt.add_theme_color_override("font_color", Color(1.0, 0.92, 0.48, 1.0))
-	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UiTheme.apply_to_control(_prompt)
-	add_child(_prompt)
 
 	if not use_hub_chest and custom_slots.is_empty():
 		for _i in range(20):

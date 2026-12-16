@@ -49,9 +49,11 @@ enum State {
 @export var attack_duration: float = 0.13
 @export var recover_duration: float = 0.45
 @export var revive_range: float = 36.0
-@export var revive_hold_duration: float = 5.0
+@export var revive_hold_duration: float = 3.0
 @export var heal_amount: int = 28
 @export var heal_cooldown: float = 6.5
+var _room_clear_regen_active: bool = false
+var _room_clear_regen_acc: float = 0.0
 
 @export_group("Telegraph Dodge")
 @export var dodge_speed: float = 215.0
@@ -138,26 +140,24 @@ func _setup_overhead_ui() -> void:
 		_hp_fill.size = Vector2(18.0, 1.0)
 		_hp_fill.color = Color(0.32, 0.88, 0.96, 1.0) if is_permanent else Color(0.46, 0.92, 0.56, 1.0)
 		_hp_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_name_label = Label.new()
-	_name_label.text = member_name
-	_name_label.position = Vector2(-40.0, -33.0)
-	_name_label.size = Vector2(80.0, 10.0)
-	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_name_label.add_theme_font_size_override("font_size", 5)
-	_name_label.add_theme_color_override("font_color", Color(0.92, 0.96, 1.0, 0.96))
-	_name_label.add_theme_color_override("font_shadow_color", Color(0.04, 0.05, 0.08, 0.95))
-	_name_label.add_theme_constant_override("shadow_offset_x", 1)
-	_name_label.add_theme_constant_override("shadow_offset_y", 1)
-	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_name_label.z_index = 20
-	UiTheme.apply_to_control(_name_label)
-	add_child(_name_label)
+	var unshaded := UiTheme.get_unshaded_material()
+	if _revive_prompt != null:
+		_revive_prompt.material = unshaded
+		_revive_prompt.z_index = 48
+		_revive_prompt.add_theme_color_override("font_shadow_color", Color(0.02, 0.02, 0.04, 1.0))
+		_revive_prompt.add_theme_constant_override("shadow_offset_x", 1)
+		_revive_prompt.add_theme_constant_override("shadow_offset_y", 1)
+		UiTheme.apply_to_control(_revive_prompt)
+
+	var name_tag: Dictionary = UiTheme.create_world_tag(self, member_name, -36.0, Color(0.92, 0.96, 1.0, 1.0), false, 44)
+	_name_label = name_tag["label"] as Label
 
 	_chatter_panel = PanelContainer.new()
-	_chatter_panel.position = Vector2(-58.0, -52.0)
+	_chatter_panel.position = Vector2(-58.0, -54.0)
 	_chatter_panel.custom_minimum_size = Vector2(116.0, 14.0)
 	_chatter_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_chatter_panel.z_index = 28
+	_chatter_panel.z_index = 46
+	_chatter_panel.material = unshaded
 	_chatter_panel.visible = false
 	_chatter_panel.add_theme_stylebox_override("panel", UiTheme.get_parchment_dialog_style())
 	_chatter_lbl = Label.new()
@@ -165,6 +165,7 @@ func _setup_overhead_ui() -> void:
 	_chatter_lbl.add_theme_font_size_override("font_size", 5)
 	_chatter_lbl.add_theme_color_override("font_color", Color(0.18, 0.11, 0.08, 1.0))
 	_chatter_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chatter_lbl.material = unshaded
 	UiTheme.apply_to_control(_chatter_lbl)
 	_chatter_panel.add_child(_chatter_lbl)
 	add_child(_chatter_panel)
@@ -289,7 +290,7 @@ func get_interact_radius() -> float:
 
 func interact() -> void:
 	if state == State.DOWN:
-		CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -10), "HOLD [E] 5s", Color(1.0, 0.90, 0.45, 1.0))
+		CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -10), "HOLD [E] 3s", Color(1.0, 0.90, 0.45, 1.0))
 
 
 func _physics_process(delta: float) -> void:
@@ -327,7 +328,7 @@ func _physics_process(delta: float) -> void:
 			_revive_hold_time = 0.0
 			if _revive_bar_bg != null:
 				_revive_bar_bg.visible = false
-			_revive_prompt.text = "HOLD [E] 5s"
+			_revive_prompt.text = "HOLD [E] 3s"
 			_revive_prompt.visible = InteractFocus.is_focused_target(self)
 		move_and_slide()
 		_update_visuals()
@@ -566,7 +567,7 @@ func _find_hero() -> Node2D:
 
 
 func modify_incoming_damage(amount: int) -> int:
-	return maxi(1, int(roundf(float(amount) * 1.75)))
+	return maxi(1, int(roundf(float(amount) * 0.85)))
 
 
 func _on_hurt(amount: int, knockback: Vector2, _source: Node2D) -> void:
@@ -665,7 +666,8 @@ func apply_custom_equipment(inv: Node) -> void:
 			_weapon_hitbox.knockback_force = _attack_knockback
 	var arm: Dictionary = inv.get_armor_totals(false)
 	if _health != null:
-		var new_max := 95 + int(arm.get("armor", 0)) * 2
+		var base_voc_hp: int = int(VocationData.get_vocation(vocation_id).get("max_hp", 165))
+		var new_max: int = base_voc_hp + int(arm.get("armor", 0)) * 3
 		var cur_max := int(_health.max_hp)
 		if cur_max != new_max:
 			var diff := new_max - cur_max
@@ -745,14 +747,23 @@ func _pick_explore_target(hero: Node2D) -> void:
 
 
 func say_chatter(text: String, force: bool = false) -> void:
-	if _chatter_panel == null or _chatter_lbl == null or state == State.DOWN:
+	if state == State.DOWN:
 		return
 	if not force and _chatter_cooldown > 0.0:
 		return
-	_chatter_lbl.text = text
-	_chatter_panel.visible = true
-	_chatter_timer = 2.8
 	_chatter_cooldown = randf_range(9.5, 17.0)
+	if _chatter_panel != null:
+		_chatter_panel.visible = false
+	var world := get_parent()
+	var hud := world.get_node_or_null("Hud") if world != null else null
+	if hud != null and hud.has_method("show_companion_dialogue"):
+		var p_tex: Texture2D = null
+		if _visual != null and _visual.texture != null:
+			var at := AtlasTexture.new()
+			at.atlas = _visual.texture
+			at.region = Rect2(0, 0, 28, 28)
+			p_tex = at
+		hud.show_companion_dialogue(member_name, p_tex, text, Color(0.68, 0.94, 1.0, 1.0))
 
 
 func on_hero_parry() -> void:
@@ -806,3 +817,34 @@ func _pick_idle_line(hero: Node2D) -> String:
 		_:
 			var f_lines: Array[String] = ["Lead the way!", "Shield's polished.", "Nice day to roam!"]
 			return f_lines[randi() % f_lines.size()]
+
+
+func start_room_clear_regen() -> void:
+	if _health == null:
+		return
+	if state == State.DOWN:
+		# Revive cleanly on room clear and regenerate to full
+		state = State.FOLLOW
+		downed_state_changed.emit(false)
+		_health.current_hp = maxi(1, int(roundf(float(_health.max_hp) * 0.25)))
+		_health.health_changed.emit(_health.current_hp, _health.max_hp)
+	if _health.current_hp < _health.max_hp:
+		_room_clear_regen_active = true
+		_room_clear_regen_acc = 0.0
+
+
+func _process_room_clear_regen(delta: float) -> void:
+	if not _room_clear_regen_active or _health == null:
+		return
+	if state == State.DOWN or _health.current_hp >= _health.max_hp:
+		_room_clear_regen_active = false
+		return
+	# Regenerate smoothly to 100% HP over ~2.2 seconds
+	var rate: float = maxf(18.0, float(_health.max_hp) * 0.48)
+	_room_clear_regen_acc += rate * delta
+	var heal_now: int = int(_room_clear_regen_acc)
+	if heal_now >= 1:
+		_room_clear_regen_acc -= float(heal_now)
+		_health.heal(heal_now)
+		if _health.current_hp >= _health.max_hp:
+			_room_clear_regen_active = false
