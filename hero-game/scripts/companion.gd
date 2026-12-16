@@ -531,6 +531,8 @@ func _select_target_enemy(hero: Node2D) -> Node2D:
 		var body := node as Node2D
 		if body == null or not is_instance_valid(body):
 			continue
+		if body.is_in_group("training_dummy"):
+			continue
 		var hc := body.get_node_or_null("HealthComponent")
 		if hc != null and hc.has_method("is_dead") and hc.is_dead():
 			continue

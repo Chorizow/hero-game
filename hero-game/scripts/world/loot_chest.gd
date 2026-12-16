@@ -13,12 +13,18 @@ const RARE_GEAR_POOL: Array[String] = [
 	"shadow_daggers",
 	"astral_staff",
 	"yew_longbow",
-	"vanguard_helm",
-	"vanguard_cuirass",
+	"runed_longsword",
+	"runed_greatsword",
+	"runed_dual_swords",
+	"runed_daggers",
+	"runed_staff",
+	"runed_longbow",
+	"ironclad_helm",
+	"ironclad_cuirass",
 	"shadowstep_hood",
-	"shadowstep_coat",
+	"shadowstep_jerkin",
 	"emberweave_crown",
-	"emberweave_robe",
+	"emberweave_mantle",
 ]
 
 @export var gold_reward: int = 55
@@ -68,14 +74,16 @@ func _open_chest() -> void:
 	TextureLoader.ensure_texture(_visual, "res://assets/textures/chest_open.png")
 	SfxPlayer.play(self, "chest", 0.04)
 
-	var world := get_parent()
+	var spawn_parent := get_parent()
+	var player := get_tree().get_first_node_in_group("player")
+	var world: Node = player.get_parent() if (player != null and is_instance_valid(player)) else spawn_parent
 	var pm: Node = world.get_node_or_null("ProgressionManager") if world != null else null
 	var inv: Node = world.get_node_or_null("InventoryManager") if world != null else null
 	if pm != null:
 		pm.grant_rewards(25, 0 if inv != null else gold_reward, ore_reward, ember_reward, global_position)
 
 	var drop_script := load("res://scripts/world/world_drop.gd")
-	if world != null and drop_script != null:
+	if spawn_parent != null and drop_script != null:
 		if gold_reward > 0:
 			var c := Node2D.new()
 			c.set_script(drop_script)
@@ -83,7 +91,7 @@ func _open_chest() -> void:
 			c.item_id = "coin_silver"
 			c.amount = gold_reward
 			c.global_position = global_position + Vector2(0.0, 6.0)
-			world.add_child(c)
+			spawn_parent.add_child(c)
 
 		# Rare Ground-Swap gear drop (far less common; pops physically onto the floor!)
 		var gear_to_drop: String = weapon_reward_id
@@ -96,7 +104,7 @@ func _open_chest() -> void:
 			g.item_id = gear_to_drop
 			g.qty = 1
 			g.global_position = global_position + Vector2(0.0, 12.0)
-			world.add_child(g)
+			spawn_parent.add_child(g)
 
-	CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.88, 0.38, 0.85), 6.0, 30.0, 0.28)
-	CombatVfx.spawn_sparks(world, global_position, Vector2.UP, Color(1.0, 0.9, 0.42, 1.0), 10, 2.2, 22.0, 56.0)
+	CombatVfx.spawn_ring(spawn_parent, global_position, Color(1.0, 0.88, 0.38, 0.85), 6.0, 30.0, 0.28)
+	CombatVfx.spawn_sparks(spawn_parent, global_position, Vector2.UP, Color(1.0, 0.9, 0.42, 1.0), 10, 2.2, 22.0, 56.0)

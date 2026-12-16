@@ -644,7 +644,9 @@ func _refresh_skill_bar() -> void:
 	if _weapon_strip_lbl != null and "equipped_weapon_id" in _hero:
 		var wcfg: Dictionary = ItemData.get_item(_hero.equipped_weapon_id)
 		var wname: String = String(wcfg.get("name", "WEAPON")).to_upper()
-		_weapon_strip_lbl.text = wname
+		var wtier: int = int(wcfg.get("tier", 1))
+		_weapon_strip_lbl.text = "[T%d] %s" % [wtier, wname]
+		_weapon_strip_lbl.add_theme_color_override("font_color", ItemData.get_tier_color(wtier))
 
 	for i in range(mini(_skill_medallions.size(), _hero.equipped_skills.size())):
 		var skill_id: String = _hero.equipped_skills[i]

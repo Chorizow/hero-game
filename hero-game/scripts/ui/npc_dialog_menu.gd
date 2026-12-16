@@ -215,12 +215,18 @@ func _build_merchant(world: Node, prog: Node, inv: Node) -> void:
 	if inv == null:
 		return
 	var stock := [
-		["iron_arrow", 40, 20],
+		["iron_longsword", 1, 55],
 		["claymore_greatsword", 1, 95],
 		["twin_fang_blades", 1, 80],
 		["shadow_daggers", 1, 75],
 		["astral_staff", 1, 90],
 		["yew_longbow", 1, 80],
+		["runed_longsword", 1, 165],
+		["runed_greatsword", 1, 195],
+		["runed_dual_swords", 1, 180],
+		["runed_daggers", 1, 175],
+		["runed_staff", 1, 190],
+		["runed_longbow", 1, 180],
 		["shadowstep_hood", 1, 55],
 		["emberweave_crown", 1, 60],
 	]
@@ -229,7 +235,10 @@ func _build_merchant(world: Node, prog: Node, inv: Node) -> void:
 		var qty: int = entry[1]
 		var cost: int = entry[2]
 		var cfg: Dictionary = ItemData.get_item(iid)
+		var tier: int = int(cfg.get("tier", 1))
 		var nm: String = String(cfg.get("name", iid)).to_upper()
+		if String(cfg.get("type", "")) == "weapon":
+			nm = "[T%d] %s" % [tier, nm]
 		var icon_p: String = String(cfg.get("icon", ""))
 		var badge: String = ""
 		if int(cfg.get("damage", 0)) > 0:
@@ -322,6 +331,7 @@ func _build_blacksmith(prog: Node, inv: Node) -> void:
 
 	var wid: String = inv.get_equipped_weapon_id(true)
 	var wcfg: Dictionary = ItemData.get_item(wid)
+	var wtier: int = int(wcfg.get("tier", 1))
 	var wname: String = String(wcfg.get("name", wid)).to_upper()
 	var upg_lvl: int = int(prog.owned_weapons.get(wid, 0))
 	var is_max: bool = upg_lvl >= 5
@@ -332,8 +342,8 @@ func _build_blacksmith(prog: Node, inv: Node) -> void:
 
 	var row := _make_icon_row(
 		String(wcfg.get("icon", "")),
-		"%s +%d" % [wname, upg_lvl],
-		"" if is_max else "-> +%d" % (upg_lvl + 1),
+		"[T%d] %s +%d" % [wtier, wname, upg_lvl],
+		"" if is_max else "FORGE +%d" % (upg_lvl + 1),
 		cost_txt,
 		is_max,
 		func() -> void:
@@ -353,6 +363,46 @@ func _build_blacksmith(prog: Node, inv: Node) -> void:
 			_rebuild()
 	)
 	_content_box.add_child(row)
+
+	# Weapon Tier Ascension (T1 IRON -> T2 RUNED -> T3 MYTHIC)
+	var next_id: String = ItemData.get_next_tier_id(wid)
+	if next_id != "":
+		var ncfg: Dictionary = ItemData.get_item(next_id)
+		var ntier: int = int(ncfg.get("tier", wtier + 1))
+		var nname: String = String(ncfg.get("name", next_id)).to_upper()
+		var asc_coins: int = 120 if ntier == 2 else 240
+		var asc_ore: int = 3 if ntier == 2 else 5
+		var asc_emb: int = 2 if ntier == 2 else 4
+		var asc_row := _make_icon_row(
+			String(ncfg.get("icon", "")),
+			"ASCEND -> [T%d] %s" % [ntier, nname],
+			"%d ATK" % int(ncfg.get("damage", 0)),
+			"%dC %dO %dA" % [asc_coins, asc_ore, asc_emb],
+			false,
+			func() -> void:
+				var cur_c: int = inv.get_total_coins()
+				if cur_c < asc_coins or int(prog.resources.get("iron_ore", 0)) < asc_ore or int(prog.resources.get("ember_shard", 0)) < asc_emb:
+					_status_msg = "NEED %dC %dO %dA" % [asc_coins, asc_ore, asc_emb]
+					SfxPlayer.play(self, "block", 0.04, -4.0)
+				else:
+					inv.set_total_coins(cur_c - asc_coins)
+					prog.resources["iron_ore"] = int(prog.resources.get("iron_ore", 0)) - asc_ore
+					prog.resources["ember_shard"] = int(prog.resources.get("ember_shard", 0)) - asc_emb
+					inv.hero_equip["weapon"] = {"id": next_id, "qty": 1}
+					prog.owned_weapons[next_id] = maxi(int(prog.owned_weapons.get(next_id, 0)), 0)
+					inv.inventory_changed.emit()
+					prog.progression_changed.emit()
+					SfxPlayer.play(self, "quest", 0.04)
+					_status_msg = "ASCENDED TO %s!" % nname
+				_rebuild()
+		)
+		_content_box.add_child(asc_row)
+	else:
+		var max_lbl := Label.new()
+		max_lbl.text = "MYTHIC TIER III — MAX ASCENSION REACHED"
+		max_lbl.add_theme_font_size_override("font_size", 5)
+		max_lbl.add_theme_color_override("font_color", Color(1.0, 0.80, 0.30, 1.0))
+		_content_box.add_child(max_lbl)
 
 
 func _build_guildmaster(party: Node, inv: Node) -> void:

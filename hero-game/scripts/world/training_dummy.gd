@@ -19,6 +19,7 @@ var _flash_t: float = 0.0
 
 func _ready() -> void:
 	add_to_group("enemy")
+	add_to_group("training_dummy")
 	collision_layer = 4
 	collision_mask = 0
 

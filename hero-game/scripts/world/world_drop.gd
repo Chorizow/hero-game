@@ -101,8 +101,11 @@ func _draw() -> void:
 	# Tight grounded pixel shadow
 	PixelDraw.draw_pixel_ellipse(self, Vector2(0.0, 2.0), 5.0 if _is_gear else 3.5, 2.0, Color(0.03, 0.02, 0.04, 0.55), 1.0)
 	if _is_gear:
+		var tier: int = ItemData.get_item_tier(item_id)
+		var tcol: Color = ItemData.get_tier_color(tier)
 		var pulse: float = 0.55 + sin(_age * 5.0) * 0.25
-		PixelDraw.draw_pixel_diamond(self, Vector2(0.0, 1.0), 7.0, Color(0.95, 0.78, 0.30, 0.22 * pulse), 1.0, Color(1.0, 0.88, 0.42, 0.75 * pulse))
+		var rad: float = 6.5 + float(tier - 1) * 1.5
+		PixelDraw.draw_pixel_diamond(self, Vector2(0.0, 1.0), rad, Color(tcol.r, tcol.g, tcol.b, 0.24 * pulse), 1.0, Color(tcol.r, tcol.g, tcol.b, 0.85 * pulse))
 
 
 func _process(delta: float) -> void:
@@ -171,12 +174,17 @@ func _refresh_tooltip_text() -> void:
 		_tooltip_lbl.text = "%s x%d" % [nm, qty]
 		return
 
+	var tier_prefix: String = ""
+	if _gear_slot == "weapon":
+		var tier: int = int(cfg.get("tier", 1))
+		tier_prefix = "[%s] " % ItemData.get_tier_tag(tier)
 	var delta_txt: String = _compute_stat_delta_text(cfg)
-	_tooltip_lbl.text = "%s\n%s  [E] SWAP" % [nm, delta_txt]
+	_tooltip_lbl.text = "%s%s\n%s  [E] SWAP" % [tier_prefix, nm, delta_txt]
 
 
 func _compute_stat_delta_text(cfg: Dictionary) -> String:
-	var world := get_parent()
+	var player := get_tree().get_first_node_in_group("player")
+	var world: Node = player.get_parent() if (player != null and is_instance_valid(player)) else get_parent()
 	var inv: Node = world.get_node_or_null("InventoryManager") if world != null else null
 	var cur_id: String = ""
 	if inv != null and "hero_equip" in inv:

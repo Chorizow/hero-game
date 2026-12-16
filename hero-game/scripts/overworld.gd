@@ -21,6 +21,7 @@ const ExpeditionGateScript = preload("res://scripts/world/expedition_gate.gd")
 const TrainingDummyScript = preload("res://scripts/world/training_dummy.gd")
 const PortraitDialogBoxScript = preload("res://scripts/ui/portrait_dialog_box.gd")
 const CutscenePlayerScript = preload("res://scripts/ui/cutscene_player.gd")
+const HavenWallVisualScript = preload("res://scripts/world/haven_wall_visual.gd")
 
 const HUB_HALF_W: float = 200.0
 const HUB_HALF_H: float = 152.0
@@ -107,6 +108,13 @@ func _build_haven_sanctuary_walls() -> void:
 		cs.shape = sh
 		cs.position = wr.position + wr.size * 0.5
 		body.add_child(cs)
+
+	var wall_vis := Node2D.new()
+	wall_vis.name = "HavenWallVisual"
+	wall_vis.set_script(HavenWallVisualScript)
+	wall_vis.half_w = HUB_HALF_W
+	wall_vis.half_h = HUB_HALF_H
+	add_child(wall_vis)
 
 
 func _process(_delta: float) -> void:
@@ -245,70 +253,65 @@ func _populate_scenery() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2026
 
-	# Profession stalls & town buildings tightly framing the Haven Plaza (all Y-sorted at ground base)
-	_ambient.spawn_static_prop(self, Vector2(-146, -84), "res://assets/textures/house_cottage.png", 26.0, -28.0, 22.0)
-	_ambient.spawn_static_prop(self, Vector2(120, -86), "res://assets/textures/guild_hall.png", 30.0, -30.0, 26.0)
-	_ambient.spawn_static_prop(self, Vector2(-146, 26), "res://assets/textures/forge_smithy.png", 26.0, -24.0, 22.0)
-	_ambient.spawn_static_prop(self, Vector2(142, 18), "res://assets/textures/market_stall.png", 22.0, -20.0, 18.0)
+	# Profession stalls & town buildings cleanly inside Haven's sanctuary walls (no wall clipping!)
+	_ambient.spawn_static_prop(self, Vector2(-132, -74), "res://assets/textures/house_cottage.png", 26.0, -28.0, 22.0)
+	_ambient.spawn_static_prop(self, Vector2(118, -76), "res://assets/textures/guild_hall.png", 30.0, -30.0, 26.0)
+	_ambient.spawn_static_prop(self, Vector2(-136, 28), "res://assets/textures/forge_smithy.png", 26.0, -24.0, 22.0)
+	_ambient.spawn_static_prop(self, Vector2(134, 22), "res://assets/textures/market_stall.png", 22.0, -20.0, 18.0)
 
 	# Warm forge hearth & plaza braziers
-	_ambient.spawn_brazier(self, Vector2(-114, 24), 1.1)
-	_ambient.spawn_brazier(self, Vector2(114, 16), 2.5)
-	_ambient.spawn_brazier(self, Vector2(-42, -124), 0.4)
-	_ambient.spawn_brazier(self, Vector2(42, -124), 2.1)
+	_ambient.spawn_brazier(self, Vector2(-106, 26), 1.1)
+	_ambient.spawn_brazier(self, Vector2(106, 18), 2.5)
+	_ambient.spawn_brazier(self, Vector2(-42, -118), 0.4)
+	_ambient.spawn_brazier(self, Vector2(42, -118), 2.1)
 
-	# Perimeter fences & warm lantern posts
-	for fp in [Vector2(-156, 86), Vector2(-92, 114), Vector2(92, 114), Vector2(156, 86)]:
+	# Interior perimeter fences & warm lantern posts (generous clearance from ±200, ±152 wall)
+	for fp in [Vector2(-148, 92), Vector2(-88, 112), Vector2(88, 112), Vector2(148, 92)]:
 		_ambient.spawn_static_prop(self, fp, "res://assets/textures/wood_fence.png", 8.0, -3.0, 4.0)
-	for lp in [Vector2(-68, -18), Vector2(68, -18), Vector2(-58, -106), Vector2(58, -106)]:
+	for lp in [Vector2(-68, -18), Vector2(68, -18), Vector2(-58, -104), Vector2(58, -104)]:
 		_ambient.spawn_static_prop(self, lp, "res://assets/textures/lantern_post.png", 4.0, -8.0, 3.5)
 
-	_ambient.spawn_static_prop(self, Vector2(88, -68), "res://assets/textures/signpost.png", 4.5, -5.0, 4.0)
+	_ambient.spawn_static_prop(self, Vector2(86, -66), "res://assets/textures/signpost.png", 4.5, -5.0, 4.0)
 
-	# Lush tall border oaks & pines hugging the village perimeter wall
-	var border_oaks: Array[Vector2] = [
-		Vector2(-186, -132), Vector2(-104, -142), Vector2(104, -142), Vector2(186, -132),
-		Vector2(-188, -32), Vector2(188, -32), Vector2(-186, 128), Vector2(0, 136), Vector2(186, 128),
-	]
-	for p in border_oaks:
-		_ambient.spawn_static_prop(self, p, "res://assets/textures/tree_oak.png", 10.0, -28.0, 10.0)
-
-	for p in [Vector2(-118, 92), Vector2(64, 108), Vector2(172, 62)]:
+	for p in [Vector2(-116, 94), Vector2(64, 108), Vector2(160, 66)]:
 		_ambient.spawn_static_prop(self, p, "res://assets/textures/rock_moss.png", 6.0, -4.0, 5.5)
 
-	# Lived-in unplayable outer world backdrop beyond Haven's sanctuary walls
+	# Lived-in outer world backdrop strictly outside Haven's sanctuary walls (+52px canopy buffer!)
 	var outer_buildings: Array[Array] = [
-		[Vector2(-268, -172), "res://assets/textures/watchtower_ruin.png", 18.0, -32.0, 16.0],
-		[Vector2(268, -172), "res://assets/textures/watchtower_ruin.png", 18.0, -32.0, 16.0],
-		[Vector2(-286, -24), "res://assets/textures/house_cottage.png", 26.0, -28.0, 22.0],
-		[Vector2(288, -18), "res://assets/textures/house_cottage.png", 26.0, -28.0, 22.0],
-		[Vector2(-264, 152), "res://assets/textures/crumbling_wall.png", 16.0, -10.0, 12.0],
-		[Vector2(264, 152), "res://assets/textures/crumbling_wall.png", 16.0, -10.0, 12.0],
+		[Vector2(-286, -196), "res://assets/textures/watchtower_ruin.png", 18.0, -32.0, 16.0],
+		[Vector2(286, -196), "res://assets/textures/watchtower_ruin.png", 18.0, -32.0, 16.0],
+		[Vector2(-304, -22), "res://assets/textures/house_cottage.png", 26.0, -28.0, 22.0],
+		[Vector2(304, -18), "res://assets/textures/house_cottage.png", 26.0, -28.0, 22.0],
+		[Vector2(-282, 186), "res://assets/textures/crumbling_wall.png", 16.0, -10.0, 12.0],
+		[Vector2(282, 186), "res://assets/textures/crumbling_wall.png", 16.0, -10.0, 12.0],
 	]
 	for ob in outer_buildings:
 		_ambient.spawn_static_prop(self, ob[0] as Vector2, String(ob[1]), float(ob[2]), float(ob[3]), float(ob[4]))
 
-	# Dense outer pine & oak forest ringing Haven beyond the playable fence
-	for ring_i in range(44):
-		var ang: float = (float(ring_i) / 44.0) * TAU + rng.randf_range(-0.04, 0.04)
-		var rx: float = 236.0 + rng.randf_range(0.0, 120.0)
-		var ry: float = 184.0 + rng.randf_range(0.0, 96.0)
+	# Dense outer pine & oak forest ringing Haven cleanly OUTSIDE the sanctuary perimeter wall
+	var sanctuary_buffer := Rect2(Vector2(-248.0, -206.0), Vector2(496.0, 412.0))
+	for ring_i in range(48):
+		var ang: float = (float(ring_i) / 48.0) * TAU + rng.randf_range(-0.03, 0.03)
+		var rx: float = 264.0 + rng.randf_range(0.0, 110.0)
+		var ry: float = 216.0 + rng.randf_range(0.0, 92.0)
 		var pos := Vector2(cos(ang) * rx, sin(ang) * ry)
-		if absf(pos.x) < 52.0 and pos.y < -140.0:
+		if sanctuary_buffer.has_point(pos):
+			continue
+		if absf(pos.x) < 56.0 and pos.y < -150.0:
 			continue
 		var tree_tex: String = "res://assets/textures/tree_pine.png" if (ring_i % 2 == 0) else "res://assets/textures/tree_oak.png"
 		_ambient.spawn_static_prop(self, pos, tree_tex, 10.0, -28.0, 10.0)
 
-	# Outer boulders & distant watchfire braziers
-	for bpos in [Vector2(-240, -90), Vector2(246, -86), Vector2(-235, 96), Vector2(240, 104), Vector2(-148, 196), Vector2(148, 196)]:
+	# Outer boulders & distant watchfire braziers (outside sanctuary buffer)
+	for bpos in [Vector2(-258, -94), Vector2(262, -90), Vector2(-254, 102), Vector2(258, 108), Vector2(-152, 214), Vector2(152, 214)]:
 		_ambient.spawn_static_prop(self, bpos, "res://assets/textures/boulder.png", 10.0, -8.0, 8.0)
-	_ambient.spawn_brazier(self, Vector2(-238, -142), 0.9)
-	_ambient.spawn_brazier(self, Vector2(238, -142), 1.8)
+	_ambient.spawn_brazier(self, Vector2(-252, -162), 0.9)
+	_ambient.spawn_brazier(self, Vector2(252, -162), 1.8)
 
-	# Swaying grass tufts & wildflowers inside Haven's grassy corners
+	# Swaying grass tufts & wildflowers inside Haven's grassy corners (well inside walls)
 	for i in range(18):
-		var gx := rng.randf_range(-178.0, 178.0)
-		var gy := rng.randf_range(-124.0, 124.0)
+		var gx := rng.randf_range(-168.0, 168.0)
+		var gy := rng.randf_range(-116.0, 118.0)
 		if absf(gx) < 92.0 and absf(gy) < 62.0:
 			continue
 		if absf(gx) < 32.0 and gy < 0.0:
@@ -321,8 +324,8 @@ func _populate_scenery() -> void:
 		"res://assets/textures/decals/pebble_cluster.png",
 	]
 	for _j in range(18):
-		var dx := rng.randf_range(-172.0, 172.0)
-		var dy := rng.randf_range(-120.0, 120.0)
+		var dx := rng.randf_range(-164.0, 164.0)
+		var dy := rng.randf_range(-114.0, 114.0)
 		var path: String = decals[rng.randi() % decals.size()]
 		_spawn_ground_decal(Vector2(dx, dy), path, rng.randf_range(0.76, 0.94), rng.randf() < 0.5)
 

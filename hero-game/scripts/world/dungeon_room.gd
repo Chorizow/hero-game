@@ -340,23 +340,23 @@ func get_random_combat_point(rng: RandomNumberGenerator) -> Vector2:
 
 
 func get_random_prop_point(rng: RandomNumberGenerator, min_center_dist: float = 56.0) -> Vector2:
-	var hw: float = room_size.x * 0.5 - 42.0
-	var hh: float = room_size.y * 0.5 - 42.0
-	for _attempt in range(18):
-		var pt := Vector2(rng.randf_range(-hw, hw), rng.randf_range(-hh, hh - 36.0))
+	var hw: float = room_size.x * 0.5 - 56.0
+	var hh: float = room_size.y * 0.5 - 56.0
+	for _attempt in range(22):
+		var pt := Vector2(rng.randf_range(-hw, hw), rng.randf_range(-hh, hh - 38.0))
 		if pt.length() < min_center_dist:
 			continue
-		if _is_point_blocked(pt, 22.0):
+		if _is_point_blocked(pt, 34.0):
 			continue
-		if pt.distance_to(Vector2(0.0, room_size.y * 0.5 - 52.0)) < 54.0:
+		if pt.distance_to(Vector2(0.0, room_size.y * 0.5 - 52.0)) < 58.0:
 			continue
 		var ok := true
 		for pp in _pillar_positions:
-			if pt.distance_to(pp) < 32.0:
+			if pt.distance_to(pp) < 38.0:
 				ok = false
 				break
 		for d in _doors:
-			if pt.distance_to(d["trigger_pos"] as Vector2) < 52.0:
+			if pt.distance_to(d["trigger_pos"] as Vector2) < 58.0:
 				ok = false
 				break
 		if ok:

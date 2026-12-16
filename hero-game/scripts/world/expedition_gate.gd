@@ -1,26 +1,39 @@
 extends Node2D
 
 # Haven North Expedition Gate — 16-bit pixel stone archway launching Act 1 Roguelite Expeditions.
+# Enterable BOTH by walking directly into the glowing portal archway OR pressing [E] nearby!
 
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
+const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 
-var interact_radius: float = 48.0
+var interact_radius: float = 58.0
 var _prompt: Label = null
 var _hero: Node2D = null
+var _portal_light: PointLight2D = null
 var _anim_t: float = 0.0
+var _walk_cooldown: float = 0.8
 
 
 func _ready() -> void:
 	add_to_group("interactable")
 	z_index = 2
 
+	# Smooth radial emerald portal glow (smooth gradients approved for lights)
+	_portal_light = PointLight2D.new()
+	_portal_light.texture = CombatVfx.get_smooth_light_texture(128)
+	_portal_light.color = Color(0.32, 0.96, 0.72, 1.0)
+	_portal_light.energy = 1.25
+	_portal_light.texture_scale = 1.35
+	_portal_light.position = Vector2(0.0, -14.0)
+	add_child(_portal_light)
+
 	_prompt = Label.new()
-	_prompt.text = "[E] ENTER VERDANT WILDS (EXPEDITION)"
-	_prompt.position = Vector2(-84.0, -52.0)
-	_prompt.size = Vector2(168.0, 12.0)
+	_prompt.text = "[E] OR WALK IN — VERDANT WILDS"
+	_prompt.position = Vector2(-92.0, -54.0)
+	_prompt.size = Vector2(184.0, 12.0)
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_prompt.add_theme_font_override("font", UiTheme.get_pixel_font())
 	_prompt.add_theme_font_size_override("font_size", 5)
@@ -33,19 +46,53 @@ func _ready() -> void:
 	add_child(_prompt)
 
 
+func can_interact() -> bool:
+	var world := get_parent()
+	var run_mgr: Node = world.get_node_or_null("DungeonRunManager") if world != null else null
+	if run_mgr != null and "is_in_run" in run_mgr and bool(run_mgr.is_in_run):
+		return false
+	return true
+
+
+func get_interact_radius() -> float:
+	return interact_radius
+
+
 func _process(delta: float) -> void:
 	_anim_t += delta * 2.8
+	if _walk_cooldown > 0.0:
+		_walk_cooldown = maxf(0.0, _walk_cooldown - delta)
+	if _portal_light != null:
+		_portal_light.energy = 1.12 + 0.22 * sin(_anim_t * 2.2)
 	queue_redraw()
+
 	if _hero == null or not is_instance_valid(_hero):
 		var ps := get_tree().get_nodes_in_group("player")
 		if not ps.is_empty():
 			_hero = ps[0] as Node2D
-	if _hero != null and is_instance_valid(_hero):
-		var best: Node = InteractFocus.get_best_interactable(get_tree(), _hero)
-		_prompt.visible = (best == self)
+	if _hero == null or not is_instance_valid(_hero):
+		return
+
+	if not can_interact():
+		_prompt.visible = false
+		_walk_cooldown = 1.1
+		return
+
+	var d_vec: Vector2 = _hero.global_position - global_position
+	var best: Node = InteractFocus.get_best_interactable(get_tree(), _hero)
+	_prompt.visible = (best == self or d_vec.length() <= interact_radius)
+
+	# Seamless walk-in portal entry when Hero steps into the glowing archway
+	if _walk_cooldown <= 0.0 and absf(d_vec.x) <= 22.0 and d_vec.y <= 14.0 and d_vec.y >= -26.0:
+		_enter_portal()
 
 
 func interact() -> void:
+	if can_interact():
+		_enter_portal()
+
+
+func _enter_portal() -> void:
 	if _hero == null or not is_instance_valid(_hero):
 		return
 	var world := get_parent()
@@ -53,6 +100,7 @@ func interact() -> void:
 		return
 	var run_mgr := world.get_node_or_null("DungeonRunManager")
 	if run_mgr != null and run_mgr.has_method("start_expedition"):
+		_walk_cooldown = 1.5
 		SfxPlayer.play(self, "skill", 0.02)
 		run_mgr.start_expedition(_hero)
 

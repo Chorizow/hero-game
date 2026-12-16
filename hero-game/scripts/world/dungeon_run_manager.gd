@@ -56,7 +56,17 @@ var _obj_status_lbl: Label = null
 var _trans_layer: CanvasLayer = null
 var _trans_bars: Array[ColorRect] = []
 var _is_transitioning: bool = false
-const RARE_DROP_POOL: Array[String] = ["claymore_greatsword", "twin_fang_blades", "shadow_daggers", "astral_staff", "yew_longbow", "vanguard_helm", "vanguard_cuirass", "shadowstep_hood", "emberweave_crown"]
+const RARE_DROP_POOL_T1: Array[String] = [
+	"claymore_greatsword", "twin_fang_blades", "shadow_daggers", "astral_staff", "yew_longbow",
+	"ironclad_helm", "ironclad_cuirass", "shadowstep_hood", "emberweave_crown",
+]
+const RARE_DROP_POOL_T2: Array[String] = [
+	"runed_longsword", "runed_greatsword", "runed_dual_swords", "runed_daggers", "runed_staff", "runed_longbow",
+	"ironclad_greaves", "shadowstep_jerkin", "emberweave_mantle",
+]
+const RARE_DROP_POOL_T3: Array[String] = [
+	"mythic_longsword", "mythic_greatsword", "mythic_dual_swords", "mythic_daggers", "mythic_staff", "mythic_longbow",
+]
 
 
 func _ready() -> void:
@@ -524,7 +534,8 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 		"treasure":
 			for i in range(3):
 				_spawn_run_scene_enemy(MarauderScene if i < 2 else ArcherScene, room.get_random_combat_point(rng), "raider", 42, 26)
-			_spawn_run_chest(room.global_position + Vector2(0.0, -32.0), 95, 3, 2, "claymore_greatsword")
+			var treas_wpns: Array[String] = ["claymore_greatsword", "twin_fang_blades", "shadow_daggers", "astral_staff", "yew_longbow", "runed_longsword"]
+			_spawn_run_chest(room.global_position + Vector2(0.0, -32.0), 95, 3, 2, treas_wpns[rng.randi() % treas_wpns.size()])
 		"hybrid":
 			for i in range(3):
 				var sp2: Vector2 = room.get_random_combat_point(rng)
@@ -548,7 +559,8 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			_spawn_run_special("miniboss", room.global_position + Vector2(0.0, -45.0), "miniboss", 180, 140)
 			_spawn_run_scene_enemy(ArcherScene, room.global_position + Vector2(-96.0, -76.0), "raider", 42, 26)
 			_spawn_run_scene_enemy(ArcherScene, room.global_position + Vector2(96.0, -76.0), "raider", 42, 26)
-			_spawn_run_chest(room.global_position + Vector2(0.0, -135.0), 120, 4, 2, "twin_fang_blades")
+			var mini_wpns: Array[String] = ["runed_longsword", "runed_greatsword", "runed_dual_swords", "runed_daggers", "runed_staff", "runed_longbow"]
+			_spawn_run_chest(room.global_position + Vector2(0.0, -135.0), 120, 4, 2, mini_wpns[rng.randi() % mini_wpns.size()])
 		"respite":
 			var cf := CampfireScene.instantiate()
 			cf.global_position = room.global_position + Vector2(0.0, -18.0)
@@ -634,15 +646,29 @@ func _on_run_enemy_died(enemy: Node2D, tag: String, xp_v: int, gold_v: int, is_b
 			dc.amount = gold_v
 			dc.global_position = (enemy.global_position if is_instance_valid(enemy) else RUN_ORIGIN) + Vector2(6.0, 0.0)
 			_actor_layer.add_child(dc)
-			var gear_chance: float = 0.45 if tag == "miniboss" else 0.06
+			var gear_chance: float = 0.50 if tag == "miniboss" else 0.07
 			if randf() <= gear_chance:
 				var dg := Node2D.new()
 				dg.set_script(WorldDropScript)
 				dg.drop_kind = "item"
-				dg.item_id = RARE_DROP_POOL[randi() % RARE_DROP_POOL.size()]
+				var pool: Array[String] = RARE_DROP_POOL_T1
+				if current_room_idx >= 6:
+					pool = RARE_DROP_POOL_T3 if (randf() < 0.45) else RARE_DROP_POOL_T2
+				elif current_room_idx >= 3 or tag == "miniboss":
+					pool = RARE_DROP_POOL_T2
+				dg.item_id = pool[randi() % pool.size()]
 				dg.qty = 1
 				dg.global_position = (enemy.global_position if is_instance_valid(enemy) else RUN_ORIGIN) + Vector2(-8.0, 6.0)
 				_actor_layer.add_child(dg)
+		elif _actor_layer != null and is_instance_valid(_actor_layer) and is_bram:
+			# Bram guarantees a Tier 3 Mythic weapon drop on defeat!
+			var mythic_drop := Node2D.new()
+			mythic_drop.set_script(WorldDropScript)
+			mythic_drop.drop_kind = "item"
+			mythic_drop.item_id = RARE_DROP_POOL_T3[randi() % RARE_DROP_POOL_T3.size()]
+			mythic_drop.qty = 1
+			mythic_drop.global_position = (enemy.global_position if is_instance_valid(enemy) else RUN_ORIGIN) + Vector2(0.0, 12.0)
+			_actor_layer.add_child(mythic_drop)
 
 	_active_enemies.erase(enemy)
 	if is_bram:

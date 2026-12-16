@@ -1,8 +1,10 @@
 extends RefCounted
 
-# Hero Game v0.8.0 — Focused 6-Weapon Monster Hunter Arsenal + 3-Piece Armor Sets + Rarity Affixes.
-# Hero and Partner can wield any of the 6 core weapons:
-# Sword & Shield, Greatsword, Dual Swords, Daggers, Arcane Staff, and Longbow.
+# Hero Game v0.9.9 — Tiered 18-Weapon Arsenal (3 Tiers x 6 Weapon Archetypes) + 3-Piece Armor Sets.
+# Tiers:
+#   Tier 1 (IRON)   — Starter & Haven forged weapons
+#   Tier 2 (RUNED)  — Runed Mithril-Sapphire weapons (Mid-Run Drops, Maren, Borrak Ascension)
+#   Tier 3 (MYTHIC) — Solar-Forged Mythic masterworks (Deep/Boss Drops, Borrak Ascension)
 
 const CORE_WEAPON_IDS: Array[String] = [
 	"iron_longsword",
@@ -13,13 +15,42 @@ const CORE_WEAPON_IDS: Array[String] = [
 	"yew_longbow",
 ]
 
+const TIER_1_WEAPONS: Array[String] = [
+	"iron_longsword",
+	"claymore_greatsword",
+	"twin_fang_blades",
+	"shadow_daggers",
+	"astral_staff",
+	"yew_longbow",
+]
+
+const TIER_2_WEAPONS: Array[String] = [
+	"runed_longsword",
+	"runed_greatsword",
+	"runed_dual_swords",
+	"runed_daggers",
+	"runed_staff",
+	"runed_longbow",
+]
+
+const TIER_3_WEAPONS: Array[String] = [
+	"mythic_longsword",
+	"mythic_greatsword",
+	"mythic_dual_swords",
+	"mythic_daggers",
+	"mythic_staff",
+	"mythic_longbow",
+]
+
 const ITEMS: Dictionary = {
-	# ======================== 6 CORE WEAPONS ========================
+	# ======================== TIER 1: IRON WEAPONS ========================
 	"iron_longsword": {
 		"name": "Haven Sword & Shield",
 		"type": "weapon",
 		"slot": "weapon",
 		"style": "sword_shield",
+		"tier": 1,
+		"next_tier_id": "runed_longsword",
 		"two_handed": false,
 		"damage": 24,
 		"reach": 30.0,
@@ -30,7 +61,7 @@ const ITEMS: Dictionary = {
 		"tint": Color(0.95, 0.97, 1.0, 1.0),
 		"scale": Vector2(1.06, 1.06),
 		"icon": "res://assets/textures/items/wpn_sword.png",
-		"desc": "Protector's knight blade. Hold LMB for blocking Guard-Thrust; shines with parries & party buffs.",
+		"desc": "Tier I knight blade. Hold LMB for blocking Guard-Thrust; shines with parries & party buffs.",
 		"value": 50,
 	},
 	"claymore_greatsword": {
@@ -38,6 +69,8 @@ const ITEMS: Dictionary = {
 		"type": "weapon",
 		"slot": "weapon",
 		"style": "greatsword",
+		"tier": 1,
+		"next_tier_id": "runed_greatsword",
 		"two_handed": true,
 		"damage": 52,
 		"reach": 48.0,
@@ -48,14 +81,16 @@ const ITEMS: Dictionary = {
 		"tint": Color(0.92, 0.94, 1.0, 1.0),
 		"scale": Vector2(1.52, 1.30),
 		"icon": "res://assets/textures/items/wpn_greatsword.png",
-		"desc": "Colossal 2H greatsword. Slow sweeping arcs; Hold LMB for 3-tier True Overhead Charge slam!",
-		"value": 120,
+		"desc": "Tier I 2H greatsword. Slow sweeping arcs; Hold LMB for 3-tier True Overhead Charge slam!",
+		"value": 100,
 	},
 	"twin_fang_blades": {
 		"name": "Tempest Dual Swords",
 		"type": "weapon",
 		"slot": "weapon",
 		"style": "dual_swords",
+		"tier": 1,
+		"next_tier_id": "runed_dual_swords",
 		"two_handed": true,
 		"damage": 18,
 		"reach": 26.0,
@@ -66,14 +101,16 @@ const ITEMS: Dictionary = {
 		"tint": Color(0.76, 0.98, 1.15, 1.0),
 		"scale": Vector2(0.96, 0.92),
 		"icon": "res://assets/textures/items/wpn_dual_blades.png",
-		"desc": "Matched twin sabers. Blistering combos; Hold LMB for a spinning Whirlwind Dash!",
-		"value": 95,
+		"desc": "Tier I twin sabers. Blistering combos; Hold LMB for a spinning Whirlwind Dash!",
+		"value": 85,
 	},
 	"shadow_daggers": {
 		"name": "Nightfall Daggers",
 		"type": "weapon",
 		"slot": "weapon",
 		"style": "daggers",
+		"tier": 1,
+		"next_tier_id": "runed_daggers",
 		"two_handed": true,
 		"damage": 16,
 		"reach": 22.0,
@@ -83,15 +120,17 @@ const ITEMS: Dictionary = {
 		"skills": ["viper_fang", "smoke_step"],
 		"tint": Color(0.78, 0.72, 1.18, 1.0),
 		"scale": Vector2(0.84, 0.84),
-		"icon": "res://assets/textures/items/wpn_dual_blades.png",
-		"desc": "Razor-fast twin daggers. Huge execution crits; Hold LMB for Shadow Blink-Strike!",
-		"value": 90,
+		"icon": "res://assets/textures/items/wpn_daggers.png",
+		"desc": "Tier I twin daggers. Huge execution crits; Hold LMB for Shadow Blink-Strike!",
+		"value": 80,
 	},
 	"astral_staff": {
 		"name": "Astral Greatstaff",
 		"type": "weapon",
 		"slot": "weapon",
 		"style": "staff",
+		"tier": 1,
+		"next_tier_id": "runed_staff",
 		"two_handed": true,
 		"damage": 30,
 		"reach": 175.0,
@@ -102,26 +141,272 @@ const ITEMS: Dictionary = {
 		"tint": Color(0.84, 0.72, 1.35, 1.0),
 		"scale": Vector2(1.40, 0.94),
 		"icon": "res://assets/textures/items/wpn_staff.png",
-		"desc": "Arcane catalyst. Hold LMB to channel an Arcane Nova at cursor; heals allies with Sanctuary Sigil.",
-		"value": 115,
+		"desc": "Tier I arcane catalyst. 0-mana light bolts; Hold LMB for Arcane Nova!",
+		"value": 95,
 	},
 	"yew_longbow": {
 		"name": "Windrunner Longbow",
 		"type": "weapon",
 		"slot": "weapon",
 		"style": "bow",
+		"tier": 1,
+		"next_tier_id": "runed_longbow",
 		"two_handed": true,
 		"damage": 28,
 		"reach": 205.0,
 		"speed_mult": 0.96,
 		"knockback": 120.0,
-		"ammo_type": "iron_arrow",
+		"ammo_type": "",
 		"skills": ["arrow_rain", "vault_shot"],
 		"tint": Color(0.95, 0.84, 0.60, 1.0),
 		"scale": Vector2(1.04, 1.28),
 		"icon": "res://assets/textures/items/wpn_bow.png",
-		"desc": "Precision longbow. Hold LMB for a piercing Sweet-Spot Power Shot; rains volleys on groups.",
-		"value": 90,
+		"desc": "Tier I precision longbow. Unlimited arrows; Hold LMB for piercing Power Shot!",
+		"value": 85,
+	},
+
+	# ======================== TIER 2: RUNED WEAPONS ========================
+	"runed_longsword": {
+		"name": "Runed Aegis Blade",
+		"type": "weapon",
+		"slot": "weapon",
+		"style": "sword_shield",
+		"tier": 2,
+		"next_tier_id": "mythic_longsword",
+		"two_handed": false,
+		"damage": 35,
+		"reach": 33.0,
+		"speed_mult": 1.12,
+		"knockback": 165.0,
+		"ammo_type": "",
+		"skills": ["aegis_rush", "radiant_bastion"],
+		"tint": Color(0.82, 0.96, 1.15, 1.0),
+		"scale": Vector2(1.10, 1.10),
+		"icon": "res://assets/textures/items/wpn_sword_t2.png",
+		"desc": "Tier II sapphire-runed broadsword. Faster guard recovery & sharper riposte power.",
+		"value": 165,
+	},
+	"runed_greatsword": {
+		"name": "Runed Stormcleaver",
+		"type": "weapon",
+		"slot": "weapon",
+		"style": "greatsword",
+		"tier": 2,
+		"next_tier_id": "mythic_greatsword",
+		"two_handed": true,
+		"damage": 74,
+		"reach": 52.0,
+		"speed_mult": 0.59,
+		"knockback": 285.0,
+		"ammo_type": "",
+		"skills": ["cleaving_arc", "titans_sunder"],
+		"tint": Color(0.80, 0.94, 1.18, 1.0),
+		"scale": Vector2(1.58, 1.34),
+		"icon": "res://assets/textures/items/wpn_greatsword_t2.png",
+		"desc": "Tier II runed greatsword. Massive posture shatter & extended cleave arc.",
+		"value": 195,
+	},
+	"runed_dual_swords": {
+		"name": "Runed Zephyr Sabers",
+		"type": "weapon",
+		"slot": "weapon",
+		"style": "dual_swords",
+		"tier": 2,
+		"next_tier_id": "mythic_dual_swords",
+		"two_handed": true,
+		"damage": 27,
+		"reach": 29.0,
+		"speed_mult": 1.56,
+		"knockback": 110.0,
+		"ammo_type": "",
+		"skills": ["tempest_flurry", "blade_dance"],
+		"tint": Color(0.75, 0.98, 1.22, 1.0),
+		"scale": Vector2(1.00, 0.96),
+		"icon": "res://assets/textures/items/wpn_dual_swords_t2.png",
+		"desc": "Tier II mithril twin sabers. Lightning-fast combo cadence & wider whirlwind.",
+		"value": 180,
+	},
+	"runed_daggers": {
+		"name": "Runed Venom Fangs",
+		"type": "weapon",
+		"slot": "weapon",
+		"style": "daggers",
+		"tier": 2,
+		"next_tier_id": "mythic_daggers",
+		"two_handed": true,
+		"damage": 24,
+		"reach": 25.0,
+		"speed_mult": 1.78,
+		"knockback": 88.0,
+		"ammo_type": "",
+		"skills": ["viper_fang", "smoke_step"],
+		"tint": Color(0.76, 0.96, 1.20, 1.0),
+		"scale": Vector2(0.88, 0.88),
+		"icon": "res://assets/textures/items/wpn_daggers_t2.png",
+		"desc": "Tier II etched assassin blades. Blistering attack speed & lethal critical strikes.",
+		"value": 175,
+	},
+	"runed_staff": {
+		"name": "Runed Starweaver Staff",
+		"type": "weapon",
+		"slot": "weapon",
+		"style": "staff",
+		"tier": 2,
+		"next_tier_id": "mythic_staff",
+		"two_handed": true,
+		"damage": 44,
+		"reach": 195.0,
+		"speed_mult": 0.94,
+		"knockback": 145.0,
+		"ammo_type": "",
+		"skills": ["spellfire_beam", "sanctuary_sigil"],
+		"tint": Color(0.80, 0.94, 1.28, 1.0),
+		"scale": Vector2(1.44, 0.98),
+		"icon": "res://assets/textures/items/wpn_staff_t2.png",
+		"desc": "Tier II runed starlight stave. High-velocity bolts & amplified Arcane Nova.",
+		"value": 190,
+	},
+	"runed_longbow": {
+		"name": "Runed Galehunter Bow",
+		"type": "weapon",
+		"slot": "weapon",
+		"style": "bow",
+		"tier": 2,
+		"next_tier_id": "mythic_longbow",
+		"two_handed": true,
+		"damage": 41,
+		"reach": 225.0,
+		"speed_mult": 1.04,
+		"knockback": 142.0,
+		"ammo_type": "",
+		"skills": ["arrow_rain", "vault_shot"],
+		"tint": Color(0.82, 0.96, 1.18, 1.0),
+		"scale": Vector2(1.08, 1.32),
+		"icon": "res://assets/textures/items/wpn_bow_t2.png",
+		"desc": "Tier II wind-etched warbow. Longer range, snappier draw & heavy piercing arrows.",
+		"value": 180,
+	},
+
+	# ======================== TIER 3: MYTHIC WEAPONS ========================
+	"mythic_longsword": {
+		"name": "Sunforged Sovereign",
+		"type": "weapon",
+		"slot": "weapon",
+		"style": "sword_shield",
+		"tier": 3,
+		"next_tier_id": "",
+		"two_handed": false,
+		"damage": 48,
+		"reach": 36.0,
+		"speed_mult": 1.18,
+		"knockback": 195.0,
+		"ammo_type": "",
+		"skills": ["aegis_rush", "radiant_bastion"],
+		"tint": Color(1.15, 0.96, 0.78, 1.0),
+		"scale": Vector2(1.16, 1.16),
+		"icon": "res://assets/textures/items/wpn_sword_t3.png",
+		"desc": "Tier III Mythic solar blade. Peerless frontline damage, reach & stagger.",
+		"value": 340,
+	},
+	"mythic_greatsword": {
+		"name": "Cataclysm Greatsword",
+		"type": "weapon",
+		"slot": "weapon",
+		"style": "greatsword",
+		"tier": 3,
+		"next_tier_id": "",
+		"two_handed": true,
+		"damage": 98,
+		"reach": 56.0,
+		"speed_mult": 0.64,
+		"knockback": 325.0,
+		"ammo_type": "",
+		"skills": ["cleaving_arc", "titans_sunder"],
+		"tint": Color(1.18, 0.92, 0.74, 1.0),
+		"scale": Vector2(1.66, 1.40),
+		"icon": "res://assets/textures/items/wpn_greatsword_t3.png",
+		"desc": "Tier III Mythic colossus blade. Shatters bosses in a single True Overhead Charge.",
+		"value": 380,
+	},
+	"mythic_dual_swords": {
+		"name": "Valkyrie Twinblades",
+		"type": "weapon",
+		"slot": "weapon",
+		"style": "dual_swords",
+		"tier": 3,
+		"next_tier_id": "",
+		"two_handed": true,
+		"damage": 38,
+		"reach": 32.0,
+		"speed_mult": 1.66,
+		"knockback": 132.0,
+		"ammo_type": "",
+		"skills": ["tempest_flurry", "blade_dance"],
+		"tint": Color(1.16, 0.94, 0.76, 1.0),
+		"scale": Vector2(1.06, 1.02),
+		"icon": "res://assets/textures/items/wpn_dual_swords_t3.png",
+		"desc": "Tier III Mythic war-sabers. Blinding hurricane slashes that shred crowds.",
+		"value": 360,
+	},
+	"mythic_daggers": {
+		"name": "Eclipse Soulfangs",
+		"type": "weapon",
+		"slot": "weapon",
+		"style": "daggers",
+		"tier": 3,
+		"next_tier_id": "",
+		"two_handed": true,
+		"damage": 34,
+		"reach": 28.0,
+		"speed_mult": 1.88,
+		"knockback": 105.0,
+		"ammo_type": "",
+		"skills": ["viper_fang", "smoke_step"],
+		"tint": Color(1.18, 0.90, 0.80, 1.0),
+		"scale": Vector2(0.94, 0.94),
+		"icon": "res://assets/textures/items/wpn_daggers_t3.png",
+		"desc": "Tier III Mythic eclipse daggers. Unmatched execution burst & blink strikes.",
+		"value": 355,
+	},
+	"mythic_staff": {
+		"name": "Solstice Archstaff",
+		"type": "weapon",
+		"slot": "weapon",
+		"style": "staff",
+		"tier": 3,
+		"next_tier_id": "",
+		"two_handed": true,
+		"damage": 62,
+		"reach": 215.0,
+		"speed_mult": 1.02,
+		"knockback": 175.0,
+		"ammo_type": "",
+		"skills": ["spellfire_beam", "sanctuary_sigil"],
+		"tint": Color(1.18, 0.95, 0.76, 1.0),
+		"scale": Vector2(1.50, 1.04),
+		"icon": "res://assets/textures/items/wpn_staff_t3.png",
+		"desc": "Tier III Mythic archmage catalyst. Devastating radiant bolts & supreme spell power.",
+		"value": 370,
+	},
+	"mythic_longbow": {
+		"name": "Dawnbreaker Greatbow",
+		"type": "weapon",
+		"slot": "weapon",
+		"style": "bow",
+		"tier": 3,
+		"next_tier_id": "",
+		"two_handed": true,
+		"damage": 58,
+		"reach": 245.0,
+		"speed_mult": 1.12,
+		"knockback": 170.0,
+		"ammo_type": "",
+		"skills": ["arrow_rain", "vault_shot"],
+		"tint": Color(1.18, 0.94, 0.72, 1.0),
+		"scale": Vector2(1.14, 1.38),
+		"icon": "res://assets/textures/items/wpn_bow_t3.png",
+		"desc": "Tier III Mythic solar greatbow. Extreme range & devastating piercing volleys.",
+		"value": 360,
 	},
 
 	# ======================== OFFHAND SHIELD ========================
@@ -129,6 +414,7 @@ const ITEMS: Dictionary = {
 		"name": "Haven Kite Shield",
 		"type": "offhand",
 		"slot": "offhand",
+		"tier": 1,
 		"armor": 8,
 		"res_phys": 12,
 		"res_fire": 6,
@@ -266,7 +552,7 @@ const ITEMS: Dictionary = {
 		"value": 70,
 	},
 
-	# ======================== AMMO & COINS ========================
+	# ======================== COINS (INFINITE AMMO) ========================
 	"iron_arrow": {
 		"name": "Iron Arrows",
 		"type": "ammo",
@@ -275,7 +561,7 @@ const ITEMS: Dictionary = {
 		"max_stack": 999,
 		"damage_bonus": 5,
 		"icon": "res://assets/textures/items/ammo_arrow.png",
-		"desc": "Fletched iron-tip arrows. Used automatically by Bows.",
+		"desc": "Legacy arrow item (bows now have infinite ammo).",
 		"value": 1,
 	},
 	"copper_coin": {
@@ -376,6 +662,7 @@ const ACTIVE_SKILLS: Dictionary = {
 }
 
 const HELD_TEXTURES: Dictionary = {
+	# Tier 1
 	"iron_longsword": "res://assets/textures/held/held_longsword.png",
 	"claymore_greatsword": "res://assets/textures/held/held_claymore.png",
 	"twin_fang_blades": "res://assets/textures/held/held_dual_blades.png",
@@ -383,6 +670,20 @@ const HELD_TEXTURES: Dictionary = {
 	"astral_staff": "res://assets/textures/held/held_staff.png",
 	"yew_longbow": "res://assets/textures/held/held_bow.png",
 	"iron_kite_shield": "res://assets/textures/held/held_kite_shield.png",
+	# Tier 2
+	"runed_longsword": "res://assets/textures/held/held_longsword_t2.png",
+	"runed_greatsword": "res://assets/textures/held/held_claymore_t2.png",
+	"runed_dual_swords": "res://assets/textures/held/held_dual_blades_t2.png",
+	"runed_daggers": "res://assets/textures/held/held_dual_blades_t2.png",
+	"runed_staff": "res://assets/textures/held/held_staff_t2.png",
+	"runed_longbow": "res://assets/textures/held/held_bow_t2.png",
+	# Tier 3
+	"mythic_longsword": "res://assets/textures/held/held_longsword_t3.png",
+	"mythic_greatsword": "res://assets/textures/held/held_claymore_t3.png",
+	"mythic_dual_swords": "res://assets/textures/held/held_dual_blades_t3.png",
+	"mythic_daggers": "res://assets/textures/held/held_dual_blades_t3.png",
+	"mythic_staff": "res://assets/textures/held/held_staff_t3.png",
+	"mythic_longbow": "res://assets/textures/held/held_bow_t3.png",
 }
 
 
@@ -390,6 +691,40 @@ static func get_item(item_id: String) -> Dictionary:
 	if ITEMS.has(item_id):
 		return ITEMS[item_id]
 	return ITEMS["iron_longsword"] if item_id != "" else {}
+
+
+static func get_item_tier(item_id: String) -> int:
+	var cfg: Dictionary = get_item(item_id)
+	return int(cfg.get("tier", 1))
+
+
+static func get_next_tier_id(item_id: String) -> String:
+	var cfg: Dictionary = get_item(item_id)
+	return String(cfg.get("next_tier_id", ""))
+
+
+static func get_tier_tag(tier: int) -> String:
+	if tier >= 3:
+		return "T3 MYTHIC"
+	if tier == 2:
+		return "T2 RUNED"
+	return "T1 IRON"
+
+
+static func get_tier_color(tier: int) -> Color:
+	if tier >= 3:
+		return Color(1.0, 0.78, 0.28, 1.0)
+	if tier == 2:
+		return Color(0.42, 0.88, 1.0, 1.0)
+	return Color(0.95, 0.90, 0.76, 1.0)
+
+
+static func get_weapons_by_tier(tier: int) -> Array[String]:
+	if tier >= 3:
+		return TIER_3_WEAPONS
+	if tier == 2:
+		return TIER_2_WEAPONS
+	return TIER_1_WEAPONS
 
 
 static func get_held_texture(item_id: String) -> String:
@@ -429,9 +764,10 @@ static func format_tooltip(item_id: String, qty: int = 1) -> String:
 	var title: String = String(cfg.get("name", item_id))
 	if qty > 1:
 		title += " x%d" % qty
-	lines.append(title.to_upper())
 	var t: String = String(cfg.get("type", "item"))
 	if t == "weapon":
+		var tier: int = int(cfg.get("tier", 1))
+		lines.append("[%s] %s" % [get_tier_tag(tier), title.to_upper()])
 		var hand: String = "2H" if bool(cfg.get("two_handed", false)) else "1H"
 		lines.append("%s %s | DMG %d | SPD %.2fx | RNG %d" % [hand, String(cfg.get("style", "")).to_upper(), int(cfg.get("damage", 20)), float(cfg.get("speed_mult", 1.0)), int(cfg.get("reach", 26))])
 		var sks: Array = cfg.get("skills", [])
@@ -439,16 +775,15 @@ static func format_tooltip(item_id: String, qty: int = 1) -> String:
 			var s1: String = String(get_active_skill(String(sks[0])).get("name", String(sks[0])))
 			var s2: String = String(get_active_skill(String(sks[1])).get("name", String(sks[1])))
 			lines.append("SKILLS: [1]%s  [2]%s" % [s1, s2])
-		if String(cfg.get("ammo_type", "")) != "":
-			lines.append("USES AMMO: %s" % String(get_item(String(cfg["ammo_type"])).get("name", "")))
 	elif t == "armor" or t == "offhand":
+		lines.append(title.to_upper())
 		lines.append("ARMOR +%d | PHYS %d%% FIRE %d%% ARC %d%%" % [int(cfg.get("armor", 0)), int(cfg.get("res_phys", 0)), int(cfg.get("res_fire", 0)), int(cfg.get("res_arcane", 0))])
 		var sid: String = String(cfg.get("set_id", ""))
 		if sid != "":
 			var sb: Dictionary = get_set_bonus(sid)
 			lines.append("SET: %s" % String(sb.get("name", sid)))
 			lines.append("3PC: %s" % String(sb.get("desc", "")))
-	elif t == "ammo":
-		lines.append("AMMO BONUS: +%d DMG" % int(cfg.get("damage_bonus", 0)))
+	else:
+		lines.append(title.to_upper())
 	lines.append(String(cfg.get("desc", "")))
 	return "\n".join(lines)
