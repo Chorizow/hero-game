@@ -194,6 +194,7 @@ var _off_hand_arm: Sprite2D = null
 var _shield_hand_arm: Sprite2D = null
 var _hand_skin_col: Color = Color(0.95, 0.78, 0.64, 1.0)
 var _hand_sleeve_col: Color = Color(0.24, 0.42, 0.78, 1.0)
+var _weapon_behind_hero: bool = false
 var _anim_time: float = 0.0
 var _roll_ghost_timer: float = 0.0
 var _step_sfx_timer: float = 0.0
@@ -2258,21 +2259,22 @@ func _setup_weapon_hands() -> void:
 		_main_hand_arm.name = "MainHandArm"
 		_main_hand_arm.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		_main_hand_arm.position = Vector2(-8.0, 0.5)
-		_main_hand_arm.z_index = 1
+		_main_hand_arm.z_index = 0
 		_sword_visual.add_child(_main_hand_arm)
 	if _offhand_sword_visual != null and _off_hand_arm == null:
 		_off_hand_arm = Sprite2D.new()
 		_off_hand_arm.name = "OffHandArm"
 		_off_hand_arm.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		_off_hand_arm.position = Vector2(-7.0, 0.5)
-		_off_hand_arm.z_index = 1
+		_off_hand_arm.z_index = 0
 		_offhand_sword_visual.add_child(_off_hand_arm)
 	if _shield_visual != null and _shield_hand_arm == null:
 		_shield_hand_arm = Sprite2D.new()
 		_shield_hand_arm.name = "ShieldHandArm"
 		_shield_hand_arm.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		_shield_hand_arm.position = Vector2(-3.0, 1.0)
-		_shield_hand_arm.z_index = -1
+		_shield_hand_arm.z_index = 0
+		_shield_hand_arm.show_behind_parent = true
 		_shield_visual.add_child(_shield_hand_arm)
 	_refresh_weapon_hand_textures()
 
@@ -2571,6 +2573,19 @@ func _update_visuals() -> void:
 				_headgear_sprite.frame_coords = _visual.frame_coords
 				_headgear_sprite.flip_h = _visual.flip_h
 
+		# Draw weapon & shield behind the hero when facing forward (up/away from camera),
+		# and in front of the hero when facing towards the camera (down) or sideways.
+		var should_be_behind: bool = (dir_row == 2) or (look_dir.y < -0.45)
+		if should_be_behind != _weapon_behind_hero:
+			_weapon_behind_hero = should_be_behind
+			if _weapon_behind_hero:
+				move_child(_attack_pivot, 0)
+				move_child(_shield_pivot, 0)
+			else:
+				var last_idx: int = get_child_count() - 1
+				move_child(_attack_pivot, last_idx)
+				move_child(_shield_pivot, last_idx)
+
 	if _is_charging_heavy:
 		_attack_pivot.rotation = facing_direction.angle()
 		var jitter := randf_range(-0.8, 0.8) if _heavy_full_notified else 0.0
@@ -2819,7 +2834,13 @@ func apply_skill_tree_passives(mods: Dictionary) -> void:
 		current_mana = clampf(current_mana + maxf(0.0, mdiff), 0.0, max_mana)
 		mana_changed.emit(current_mana, max_mana)
 
-	var new_flasks := 3 + int(mods.get("bonus_flasks", 0))
+	var meta_flasks: int = 0
+	var world_p := get_parent()
+	if world_p != null:
+		var prog_p := world_p.get_node_or_null("ProgressionManager")
+		if prog_p != null and prog_p.has_method("get_perk_rank"):
+			meta_flasks = int(prog_p.get_perk_rank("extra_flask"))
+	var new_flasks := 3 + int(mods.get("bonus_flasks", 0)) + meta_flasks
 	if new_flasks != max_flasks:
 		var fdiff := new_flasks - max_flasks
 		max_flasks = new_flasks

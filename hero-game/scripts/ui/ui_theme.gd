@@ -176,6 +176,46 @@ static func get_rpg_theme() -> Theme:
 	theme.set_font("font", "Button", font)
 	theme.set_font("font", "LineEdit", font)
 
+	# Pixelized VScrollBar & HScrollBar (0px corner radius, crisp brass grabber, dark slate track)
+	var sb_track := StyleBoxFlat.new()
+	sb_track.bg_color = Color(0.08, 0.07, 0.11, 0.96)
+	sb_track.border_color = Color(0.32, 0.27, 0.20, 0.95)
+	sb_track.set_border_width_all(1)
+	sb_track.set_corner_radius_all(0)
+	sb_track.anti_aliasing = false
+	sb_track.content_margin_left = 2.0
+	sb_track.content_margin_right = 2.0
+	sb_track.content_margin_top = 2.0
+	sb_track.content_margin_bottom = 2.0
+
+	var sb_grab := StyleBoxFlat.new()
+	sb_grab.bg_color = Color(0.58, 0.46, 0.26, 1.0)
+	sb_grab.border_color = Color(0.14, 0.10, 0.08, 1.0)
+	sb_grab.set_border_width_all(1)
+	sb_grab.set_corner_radius_all(0)
+	sb_grab.anti_aliasing = false
+
+	var sb_grab_hl := StyleBoxFlat.new()
+	sb_grab_hl.bg_color = Color(0.86, 0.72, 0.36, 1.0)
+	sb_grab_hl.border_color = Color(1.0, 0.94, 0.58, 1.0)
+	sb_grab_hl.set_border_width_all(1)
+	sb_grab_hl.set_corner_radius_all(0)
+	sb_grab_hl.anti_aliasing = false
+
+	var sb_grab_pr := StyleBoxFlat.new()
+	sb_grab_pr.bg_color = Color(0.96, 0.82, 0.42, 1.0)
+	sb_grab_pr.border_color = Color(1.0, 0.96, 0.70, 1.0)
+	sb_grab_pr.set_border_width_all(1)
+	sb_grab_pr.set_corner_radius_all(0)
+	sb_grab_pr.anti_aliasing = false
+
+	for sb_type in ["VScrollBar", "HScrollBar"]:
+		theme.set_stylebox("scroll", sb_type, sb_track)
+		theme.set_stylebox("scroll_focus", sb_type, sb_track)
+		theme.set_stylebox("grabber", sb_type, sb_grab)
+		theme.set_stylebox("grabber_highlight", sb_type, sb_grab_hl)
+		theme.set_stylebox("grabber_pressed", sb_type, sb_grab_pr)
+
 	_cached_theme = theme
 	return _cached_theme
 

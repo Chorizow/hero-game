@@ -175,10 +175,10 @@ func _build_ui() -> void:
 
 	var book_wrap := HBoxContainer.new()
 	book_wrap.set_anchors_preset(Control.PRESET_CENTER)
-	book_wrap.offset_left = -244.0
-	book_wrap.offset_top = -142.0
-	book_wrap.offset_right = 244.0
-	book_wrap.offset_bottom = 142.0
+	book_wrap.offset_left = -248.0
+	book_wrap.offset_top = -120.0
+	book_wrap.offset_right = 248.0
+	book_wrap.offset_bottom = 120.0
 	book_wrap.add_theme_constant_override("separation", 0)
 	add_child(book_wrap)
 
@@ -332,10 +332,13 @@ func _build_skills_page(parent: Control) -> Control:
 	parent.add_child(page)
 
 	_tree_header_lbl = Label.new()
-	_tree_header_lbl.text = "SKILL PTS: 0   |   SCROLL FOR TIERS I-V"
+	_tree_header_lbl.text = "PERMANENT XP: 0   |   INVESTED: 0   |   SCROLL FOR TIERS I-V"
 	_tree_header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tree_header_lbl.add_theme_font_size_override("font_size", 5)
-	_tree_header_lbl.add_theme_color_override("font_color", Color(0.18, 0.14, 0.10, 1.0))
+	_tree_header_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.52, 1.0))
+	_tree_header_lbl.add_theme_color_override("font_shadow_color", Color(0.03, 0.02, 0.05, 1.0))
+	_tree_header_lbl.add_theme_constant_override("shadow_offset_x", 1)
+	_tree_header_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	page.add_child(_tree_header_lbl)
 
 	var canvas_frame := PanelContainer.new()
@@ -347,12 +350,12 @@ func _build_skills_page(parent: Control) -> Control:
 	_tree_scroll = ScrollContainer.new()
 	_tree_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_tree_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tree_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_tree_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	canvas_frame.add_child(_tree_scroll)
 
 	_tree_canvas = Control.new()
-	_tree_canvas.custom_minimum_size = SkillTreeData.CANVAS_SIZE
-	_tree_canvas.size = SkillTreeData.CANVAS_SIZE
+	_tree_canvas.custom_minimum_size = Vector2(376.0, SkillTreeData.CANVAS_SIZE.y)
+	_tree_canvas.size = Vector2(376.0, SkillTreeData.CANVAS_SIZE.y)
 	_tree_canvas.mouse_filter = Control.MOUSE_FILTER_STOP
 	_tree_canvas.draw.connect(_on_tree_canvas_draw)
 	_tree_canvas.gui_input.connect(_on_tree_canvas_gui_input)
@@ -405,7 +408,10 @@ func _build_map_page(parent: Control) -> Control:
 	legend.text = "WHITE:HERO   CYAN:ALLY   ORANGE:WAYSTONE   RED:BOSS"
 	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	legend.add_theme_font_size_override("font_size", 5)
-	legend.add_theme_color_override("font_color", Color(0.18, 0.14, 0.10, 1.0))
+	legend.add_theme_color_override("font_color", Color(0.92, 0.90, 0.82, 1.0))
+	legend.add_theme_color_override("font_shadow_color", Color(0.03, 0.02, 0.05, 1.0))
+	legend.add_theme_constant_override("shadow_offset_x", 1)
+	legend.add_theme_constant_override("shadow_offset_y", 1)
 	page.add_child(legend)
 
 	return page
@@ -421,7 +427,8 @@ func _refresh_active_tab() -> void:
 	_header_title.text = titles[_active_tab]
 	var coins_str: String = String(_inv.format_coins()) if (_inv != null and _inv.has_method("format_coins")) else "0G"
 	var lv: int = int(_prog.level) if (_prog != null and "level" in _prog) else 1
-	_header_sub.text = "LV %d   |   %s" % [lv, coins_str]
+	var xp_v: int = int(_prog.xp) if (_prog != null and "xp" in _prog) else 0
+	_header_sub.text = "LV %d   |   %s   |   %d XP" % [lv, coins_str, xp_v]
 
 	for i in range(_tab_buttons.size()):
 		var is_act: bool = (i == _active_tab)
@@ -527,7 +534,7 @@ func _refresh_gear_tab() -> void:
 		_add_stat_chip("INT", str(int(_prog.stats["int"])))
 		_add_stat_chip("VIT", str(int(_prog.stats["vit"])))
 		_add_stat_chip("END", str(int(_prog.stats["end"])))
-		_add_stat_chip("PTS", "%dS / %dK" % [int(_prog.stat_points), int(_prog.skill_points)])
+		_add_stat_chip("XP", str(int(_prog.xp)))
 		_add_stat_chip("ORE", str(int(_prog.resources.get("iron_ore", 0))))
 		_add_stat_chip("AETH", str(int(_prog.resources.get("ember_shard", 0))))
 
@@ -566,10 +573,22 @@ func _get_ranks() -> Dictionary:
 	return _prog.tree_ranks
 
 
-func _get_skill_points() -> int:
-	if _prog == null or not ("skill_points" in _prog):
+func _get_available_xp() -> int:
+	if _prog == null or not ("xp" in _prog):
 		return 0
-	return int(_prog.skill_points)
+	return int(_prog.xp)
+
+
+func _get_node_xp_cost(cfg: Dictionary) -> int:
+	var tier_num: int = int(cfg.get("tier", 1))
+	if _prog != null and _prog.has_method("get_skill_node_xp_cost"):
+		return int(_prog.get_skill_node_xp_cost(tier_num))
+	return 100 * tier_num
+
+
+func _scale_tree_pos(raw_pos: Vector2) -> Vector2:
+	var sx: float = 376.0 / maxf(1.0, SkillTreeData.CANVAS_SIZE.x)
+	return Vector2(roundf(raw_pos.x * sx), raw_pos.y)
 
 
 func _is_node_available(nid: String) -> bool:
@@ -591,8 +610,8 @@ func _is_node_available(nid: String) -> bool:
 func _hit_test_tree_node(local_pos: Vector2) -> String:
 	for nid in SkillTreeData.NODES.keys():
 		var cfg: Dictionary = SkillTreeData.NODES[nid]
-		var pos: Vector2 = cfg["pos"]
-		var hit_r: float = 20.0 if bool(cfg.get("keystone", false)) else (16.0 if bool(cfg.get("major", false)) else 14.0)
+		var pos: Vector2 = _scale_tree_pos(cfg["pos"])
+		var hit_r: float = 19.0 if bool(cfg.get("keystone", false)) else (15.0 if bool(cfg.get("major", false)) else 13.0)
 		if local_pos.distance_to(pos) <= hit_r:
 			return String(nid)
 	return ""
@@ -624,8 +643,9 @@ func _on_tree_node_hover(nid: String) -> void:
 	var cur := int(ranks.get(nid, 0))
 	var mx := int(cfg["max_rank"])
 	var tier_num: int = int(cfg.get("tier", 1))
+	var xp_cost: int = _get_node_xp_cost(cfg)
 	var tag: String = "KEYSTONE" if bool(cfg.get("keystone", false)) else ("MAJOR" if bool(cfg.get("major", false)) else "TIER %d" % tier_num)
-	var status: String = "MAXED" if cur >= mx else ("READY TO UNLOCK" if _is_node_available(nid) else "LOCKED — UNLOCK PARENT")
+	var status: String = "MAXED" if cur >= mx else (("COST: %d XP" % xp_cost) if _is_node_available(nid) else "LOCKED — UNLOCK PARENT")
 	_tree_tooltip_title.text = "[%s] %s  (%d/%d)  —  %s" % [tag, String(cfg["name"]).to_upper(), cur, mx, status]
 	_tree_tooltip_desc.text = String(cfg["desc"])
 
@@ -633,23 +653,27 @@ func _on_tree_node_hover(nid: String) -> void:
 func _on_tree_node_clicked(nid: String) -> void:
 	if _prog == null:
 		return
-	_on_tree_node_hover(nid)
-	if _get_skill_points() <= 0:
-		SfxPlayer.play(self, "block", 0.04, -4.0)
-		_tree_tooltip_title.text = "NO SKILL POINTS AVAILABLE"
-		_tree_tooltip_desc.text = "Level up via combat or at the Haven Waystone to earn Skill Points."
+	var cfg: Dictionary = SkillTreeData.NODES.get(nid, {})
+	if cfg.is_empty():
 		return
+	_on_tree_node_hover(nid)
 	if not _is_node_available(nid):
 		SfxPlayer.play(self, "block", 0.04, -4.0)
 		return
+	var xp_cost: int = _get_node_xp_cost(cfg)
+	if _get_available_xp() < xp_cost:
+		SfxPlayer.play(self, "block", 0.04, -4.0)
+		_tree_tooltip_title.text = "NEED %d XP (HAVE %d XP)" % [xp_cost, _get_available_xp()]
+		_tree_tooltip_desc.text = "Slay monsters in dungeon runs to earn permanent XP (never lost on death)."
+		return
 	var ranks := _get_ranks()
 	ranks[nid] = int(ranks.get(nid, 0)) + 1
-	_prog.skill_points = int(_prog.skill_points) - 1
+	_prog.xp = int(_prog.xp) - xp_cost
 	if _prog.has_signal("progression_changed"):
 		_prog.progression_changed.emit()
 	_apply_passives_to_hero()
 	SfxPlayer.play(self, "skill", 0.04)
-	_refresh_skills_tab()
+	_refresh_active_tab()
 	_on_tree_node_hover(nid)
 
 
@@ -663,12 +687,12 @@ func _apply_passives_to_hero() -> void:
 
 
 func _refresh_skills_tab() -> void:
-	var pts := _get_skill_points()
+	var xp_now := _get_available_xp()
 	var total_ranks: int = 0
 	var ranks := _get_ranks()
 	for k in ranks.keys():
 		total_ranks += int(ranks[k])
-	_tree_header_lbl.text = "SKILL PTS: %d   |   INVESTED: %d   |   SCROLL FOR TIERS I-V" % [pts, total_ranks]
+	_tree_header_lbl.text = "PERMANENT XP: %d   |   INVESTED: %d   |   SCROLL FOR TIERS I-V" % [xp_now, total_ranks]
 	if _tree_canvas != null:
 		_tree_canvas.queue_redraw()
 
@@ -679,16 +703,17 @@ func _on_tree_canvas_draw() -> void:
 	var font := UiTheme.get_pixel_font()
 	var ink := Color(0.05, 0.04, 0.07, 1.0)
 	var ranks := _get_ranks()
-	var pts := _get_skill_points()
+	var xp_now := _get_available_xp()
 	var pulse: float = 0.74 + 0.26 * sin(_tree_anim_t)
+	var sx: float = 376.0 / maxf(1.0, SkillTreeData.CANVAS_SIZE.x)
 
 	# 1) Deep starry obsidian backdrop with 3 vertical branch lanes
 	c.draw_rect(Rect2(Vector2.ZERO, sz), Color(0.07, 0.07, 0.11, 1.0))
 
 	for b in SkillTreeData.BRANCHES:
-		var bx: float = float(b["x"])
+		var bx: float = roundf(float(b["x"]) * sx)
 		var bcol: Color = b["color"]
-		var lane := Rect2(Vector2(bx - 78.0, 4.0), Vector2(156.0, sz.y - 8.0))
+		var lane := Rect2(Vector2(bx - 56.0, 4.0), Vector2(112.0, sz.y - 8.0))
 		c.draw_rect(lane, Color(bcol.r * 0.14, bcol.g * 0.14, bcol.b * 0.14, 0.36))
 		PixelDraw.draw_pixel_box_outline(c, lane, Color(bcol.r, bcol.g, bcol.b, 0.24), 1.0)
 		var bname: String = String(b["name"])
@@ -709,14 +734,14 @@ func _on_tree_canvas_draw() -> void:
 	# 2) Glowing Rune Connector Lines
 	for nid in SkillTreeData.NODES.keys():
 		var cfg: Dictionary = SkillTreeData.NODES[nid]
-		var to_pos: Vector2 = cfg["pos"]
+		var to_pos: Vector2 = _scale_tree_pos(cfg["pos"])
 		var bcol: Color = SkillTreeData.get_branch_color(cfg["branch"])
 		var cur_rank: int = int(ranks.get(nid, 0))
 		for req_id in cfg["reqs"]:
 			var req_cfg: Dictionary = SkillTreeData.NODES.get(req_id, {})
 			if req_cfg.is_empty():
 				continue
-			var from_pos: Vector2 = req_cfg["pos"]
+			var from_pos: Vector2 = _scale_tree_pos(req_cfg["pos"])
 			var parent_rank: int = int(ranks.get(req_id, 0))
 			var both_unlocked: bool = (cur_rank > 0 and parent_rank > 0)
 			var can_flow: bool = (parent_rank > 0)
@@ -732,16 +757,17 @@ func _on_tree_canvas_draw() -> void:
 	# 3) Ornate Pixel-Art Node Sockets
 	for nid in SkillTreeData.NODES.keys():
 		var cfg: Dictionary = SkillTreeData.NODES[nid]
-		var pos: Vector2 = cfg["pos"]
+		var pos: Vector2 = _scale_tree_pos(cfg["pos"])
 		var bcol: Color = SkillTreeData.get_branch_color(cfg["branch"])
 		var cur: int = int(ranks.get(nid, 0))
 		var mx: int = int(cfg["max_rank"])
 		var is_keystone: bool = bool(cfg.get("keystone", false))
 		var is_major: bool = bool(cfg.get("major", false))
 		var is_avail: bool = _is_node_available(nid)
+		var can_afford: bool = xp_now >= _get_node_xp_cost(cfg)
 		var is_hover: bool = (nid == _tree_hovered_nid)
 
-		var rad: float = 17.0 if is_keystone else (14.0 if is_major else 11.5)
+		var rad: float = 16.0 if is_keystone else (13.0 if is_major else 11.0)
 		var fill_col := Color(0.10, 0.10, 0.14, 0.98)
 		var rim_col := Color(0.32, 0.32, 0.38, 0.92)
 		if cur >= mx:
@@ -752,12 +778,12 @@ func _on_tree_canvas_draw() -> void:
 			rim_col = bcol
 		elif is_avail:
 			fill_col = Color(0.15, 0.16, 0.23, 0.98)
-			rim_col = bcol.lightened(0.18) if pts > 0 else Color(0.60, 0.56, 0.46, 0.92)
+			rim_col = bcol.lightened(0.18) if can_afford else Color(0.60, 0.56, 0.46, 0.92)
 
 		if is_hover:
 			rim_col = Color(1.0, 0.98, 0.72, 1.0)
 			PixelDraw.draw_pixel_diamond(c, pos, rad + 4.5, Color(bcol.r, bcol.g, bcol.b, 0.28), 1.0, Color(1.0, 0.94, 0.56, 0.85))
-		elif is_avail and pts > 0 and cur == 0:
+		elif is_avail and can_afford and cur == 0:
 			PixelDraw.draw_pixel_diamond(c, pos, rad + 3.0, Color(bcol.r, bcol.g, bcol.b, 0.16 * pulse), 1.0)
 
 		if is_keystone:

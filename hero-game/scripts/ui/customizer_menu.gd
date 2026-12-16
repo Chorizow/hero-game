@@ -75,10 +75,10 @@ func _build_ui() -> void:
 
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.offset_left = -256.0
-	panel.offset_top = -150.0
-	panel.offset_right = 256.0
-	panel.offset_bottom = 150.0
+	panel.offset_left = -188.0
+	panel.offset_top = -104.0
+	panel.offset_right = 188.0
+	panel.offset_bottom = 104.0
 	UiTheme.apply_to_control(panel)
 	panel.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
 	add_child(panel)
@@ -88,7 +88,7 @@ func _build_ui() -> void:
 	panel.add_child(page)
 
 	var root_v := VBoxContainer.new()
-	root_v.add_theme_constant_override("separation", 6)
+	root_v.add_theme_constant_override("separation", 4)
 	page.add_child(root_v)
 
 	# Header
@@ -110,18 +110,18 @@ func _build_ui() -> void:
 	# Main Split: Left Preview | Right Controls
 	var split := HBoxContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	split.add_theme_constant_override("separation", 10)
+	split.add_theme_constant_override("separation", 8)
 	root_v.add_child(split)
 
 	# Preview Card
 	var prev_box := VBoxContainer.new()
-	prev_box.custom_minimum_size = Vector2(140, 0)
+	prev_box.custom_minimum_size = Vector2(114, 0)
 	prev_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	prev_box.add_theme_constant_override("separation", 5)
+	prev_box.add_theme_constant_override("separation", 4)
 	split.add_child(prev_box)
 
 	var frame_panel := PanelContainer.new()
-	frame_panel.custom_minimum_size = Vector2(120, 120)
+	frame_panel.custom_minimum_size = Vector2(102, 102)
 	frame_panel.add_theme_stylebox_override("panel", UiTheme.get_parchment_dialog_style())
 	prev_box.add_child(frame_panel)
 
@@ -131,7 +131,7 @@ func _build_ui() -> void:
 	_atlas_tex = AtlasTexture.new()
 	_preview_sprite = TextureRect.new()
 	_preview_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_preview_sprite.custom_minimum_size = Vector2(96, 96)
+	_preview_sprite.custom_minimum_size = Vector2(84, 84)
 	_preview_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_preview_sprite.texture = _atlas_tex
 	center_c.add_child(_preview_sprite)
@@ -154,15 +154,15 @@ func _build_ui() -> void:
 	# Right Options Column
 	var opts := VBoxContainer.new()
 	opts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	opts.add_theme_constant_override("separation", 4)
+	opts.add_theme_constant_override("separation", 3)
 	split.add_child(opts)
 
 	var name_row := HBoxContainer.new()
-	name_row.add_theme_constant_override("separation", 6)
+	name_row.add_theme_constant_override("separation", 4)
 	opts.add_child(name_row)
 	var name_lbl := Label.new()
 	name_lbl.text = "NAME"
-	name_lbl.custom_minimum_size = Vector2(78, 0)
+	name_lbl.custom_minimum_size = Vector2(56, 0)
 	name_row.add_child(name_lbl)
 	_name_input = LineEdit.new()
 	_name_input.max_length = 14
@@ -214,7 +214,7 @@ func _add_cycle_row(parent: VBoxContainer, key: String, title_txt: String) -> vo
 
 	var lbl := Label.new()
 	lbl.text = title_txt
-	lbl.custom_minimum_size = Vector2(78, 0)
+	lbl.custom_minimum_size = Vector2(56, 0)
 	row.add_child(lbl)
 
 	var prev_b := Button.new()

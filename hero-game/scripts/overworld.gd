@@ -43,6 +43,13 @@ var _ambient_light: CanvasModulate = null
 
 func _ready() -> void:
 	y_sort_enabled = true
+	get_tree().set_auto_accept_quit(false)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		SaveManager.save_world_state(self)
+		get_tree().quit()
 
 	# Keep only Haven's verdant ground; hide old sprawling overworld biomes & distant campfires
 	var vg := get_node_or_null("VerdantGround") as CanvasItem
@@ -166,8 +173,10 @@ func _populate_world() -> void:
 
 	if SaveManager.has_loaded_state:
 		SaveManager.apply_to_world(self)
-		# Keep loaded players cleanly inside the compact safe hub if old coordinates were outside
-		if _hero != null and (absf(_hero.global_position.x) > HUB_HALF_W - 18.0 or absf(_hero.global_position.y) > HUB_HALF_H - 18.0):
+		var ar_v: Variant = SaveManager.current_data.get("active_run", {})
+		if typeof(ar_v) == TYPE_DICTIONARY and bool((ar_v as Dictionary).get("is_in_run", false)):
+			run_mgr.call_deferred("resume_saved_run", _hero, (ar_v as Dictionary).duplicate(true))
+		elif _hero != null and (absf(_hero.global_position.x) > HUB_HALF_W - 18.0 or absf(_hero.global_position.y) > HUB_HALF_H - 18.0):
 			_hero.global_position = Vector2(0.0, 20.0)
 	elif SaveManager.pending_new_game:
 		SaveManager.apply_to_world(self)

@@ -22,8 +22,24 @@ var tree_ranks: Dictionary = {}
 
 var equipped_weapon_id: String = "iron_longsword"
 var owned_weapons: Dictionary = {"iron_longsword": 0}
-# Weapon blueprints unlocked via Borrak (Blacksmith) so they can spawn in dungeon runs
+# Weapon blueprints unlocked via Borrak (Blacksmith) with XP so they spawn in dungeon runs
 var unlocked_blueprints: Array[String] = ["iron_longsword", "yew_longbow", "astral_staff"]
+# Permanent Haven XP Soul Blessings (Dead Cells-style roguelite meta-perks)
+var meta_perks: Dictionary = {
+	"gold_vault": 0,
+	"merchant_tier": 0,
+	"drop_fortune": 0,
+	"extra_flask": 0,
+	"xp_scholar": 0,
+}
+
+const META_PERK_DEFS: Array[Dictionary] = [
+	{"id": "gold_vault", "name": "GOLD VAULT", "desc": "KEEP +100G BETWEEN RUNS", "max": 5, "base_xp": 120, "step_xp": 100},
+	{"id": "merchant_tier", "name": "MERCHANT GUILD", "desc": "UNLOCK T2/T3 MAREN STOCK", "max": 2, "base_xp": 220, "step_xp": 280},
+	{"id": "drop_fortune", "name": "FORTUNE FAVOR", "desc": "+15% GOLD & DROP RATE", "max": 4, "base_xp": 140, "step_xp": 110},
+	{"id": "extra_flask", "name": "MENDING FLASK", "desc": "+1 MAX HEALING FLASK", "max": 3, "base_xp": 180, "step_xp": 160},
+	{"id": "xp_scholar", "name": "SCHOLAR SOUL", "desc": "+15% XP GAINED PER RANK", "max": 4, "base_xp": 130, "step_xp": 105},
+]
 
 var gold: int = 25
 var resources: Dictionary = {"iron_ore": 1, "ember_shard": 0}
@@ -47,45 +63,89 @@ func select_starting_class(class_id: String) -> void:
 	progression_changed.emit()
 
 
+func get_perk_rank(perk_id: String) -> int:
+	return maxi(0, int(meta_perks.get(perk_id, 0)))
+
+
+func get_gold_retention_cap() -> int:
+	return get_perk_rank("gold_vault") * 100
+
+
+func get_merchant_stock_tier() -> int:
+	return get_perk_rank("merchant_tier")
+
+
+func get_gold_bonus_mult() -> float:
+	return 1.0 + float(get_perk_rank("drop_fortune")) * 0.15
+
+
+func get_xp_bonus_mult() -> float:
+	return 1.0 + float(get_perk_rank("xp_scholar")) * 0.15
+
+
+func get_meta_perk_cost(perk_id: String) -> int:
+	for d in META_PERK_DEFS:
+		if String(d["id"]) == perk_id:
+			var r: int = get_perk_rank(perk_id)
+			return int(d["base_xp"]) + r * int(d["step_xp"])
+	return 9999
+
+
+func buy_meta_perk(perk_id: String) -> bool:
+	for d in META_PERK_DEFS:
+		if String(d["id"]) == perk_id:
+			var r: int = get_perk_rank(perk_id)
+			if r >= int(d["max"]):
+				return false
+			var cost: int = get_meta_perk_cost(perk_id)
+			if xp < cost:
+				return false
+			xp -= cost
+			meta_perks[perk_id] = r + 1
+			apply_to_hero()
+			progression_changed.emit()
+			return true
+	return false
+
+
+func get_skill_node_xp_cost(tier_num: int) -> int:
+	match clampi(tier_num, 1, 5):
+		1: return 100
+		2: return 180
+		3: return 300
+		4: return 460
+		_: return 650
+
+
 func grant_rewards(xp_amount: int, gold_amount: int, ore_drop: int = 0, ember_drop: int = 0, world_pos: Vector2 = Vector2.ZERO) -> void:
-	xp += xp_amount
-	gold += gold_amount
+	var scaled_xp: int = int(roundf(float(xp_amount) * get_xp_bonus_mult())) if xp_amount > 0 else 0
+	var scaled_gold: int = int(roundf(float(gold_amount) * get_gold_bonus_mult())) if gold_amount > 0 else 0
+	xp += scaled_xp
+	gold += scaled_gold
 	var _w_inv: Node = get_parent().get_node_or_null("InventoryManager") if get_parent() != null else null
-	if _w_inv != null and _w_inv.has_method("add_coins") and gold_amount > 0:
-		_w_inv.add_coins(gold_amount)
+	if _w_inv != null and _w_inv.has_method("add_coins") and scaled_gold > 0:
+		_w_inv.add_coins(scaled_gold)
 		gold = int(_w_inv.get_total_coins())
 	resources["iron_ore"] = int(resources.get("iron_ore", 0)) + ore_drop
 	resources["ember_shard"] = int(resources.get("ember_shard", 0)) + ember_drop
 
 	var arena := get_parent()
 	var hud: Node = arena.get_node_or_null("Hud") if arena != null else null
-	var msg := "+%dXP +%dG" % [xp_amount, gold_amount]
+	var parts: Array[String] = []
+	if scaled_xp > 0:
+		parts.append("+%d XP" % scaled_xp)
+	if scaled_gold > 0:
+		parts.append("+%dG" % scaled_gold)
 	if ore_drop > 0:
-		msg += " +%d ORE" % ore_drop
+		parts.append("+%d ORE" % ore_drop)
 	if ember_drop > 0:
-		msg += " +%d AETH" % ember_drop
-
-	if arena != null and world_pos != Vector2.ZERO:
-		CombatVfx.spawn_popup(arena, world_pos + Vector2(0, -8), msg, Color(1.0, 0.88, 0.42, 1.0))
-	if hud != null and hud.has_method("show_toast"):
-		hud.show_toast(msg, Color(1.0, 0.9, 0.48, 1.0))
-
-	while xp >= xp_to_next:
-		xp -= xp_to_next
-		level += 1
-		xp_to_next = int(roundf(260.0 * pow(1.48, float(level - 1))))
-		stat_points += 2
-		skill_points += 1
-		SfxPlayer.play(self, "quest", 0.02)
-		var drm_lvl: Node = arena.get_node_or_null("DungeonRunManager") if arena != null else null
-		if drm_lvl != null and drm_lvl.has_method("record_level_up"):
-			drm_lvl.record_level_up()
-		var hero := _find_hero()
-		if hero != null and arena != null:
-			CombatVfx.spawn_ring(arena, hero.global_position, Color(1.0, 0.92, 0.35, 0.9), 8.0, 46.0, 0.35)
-			CombatVfx.spawn_popup(arena, hero.global_position, "LEVEL UP! LV %d" % level, Color(1.0, 0.94, 0.4, 1.0))
+		parts.append("+%d AETH" % ember_drop)
+	if not parts.is_empty():
+		var msg: String = " ".join(parts)
+		if arena != null and world_pos != Vector2.ZERO:
+			CombatVfx.spawn_popup(arena, world_pos + Vector2(0, -8), msg, Color(0.58, 0.98, 0.80, 1.0) if scaled_xp > 0 else Color(1.0, 0.88, 0.42, 1.0))
 		if hud != null and hud.has_method("show_toast"):
-			hud.show_toast("LEVEL UP! REACHED LV %d" % level, Color(0.55, 1.0, 0.65, 1.0))
+			hud.show_toast(msg, Color(0.58, 0.98, 0.80, 1.0) if scaled_xp > 0 else Color(1.0, 0.9, 0.48, 1.0))
 
 	apply_to_hero()
 	progression_changed.emit()
@@ -103,6 +163,109 @@ func spend_stat_point(stat_key: String) -> bool:
 	apply_to_hero()
 	progression_changed.emit()
 	return true
+
+
+func get_gold_cost_for_level(from_level: int) -> int:
+	return int(roundf(45.0 * pow(1.22, float(maxi(0, from_level - 1)))))
+
+
+func get_pending_gold_cost(total_pts: int) -> int:
+	var paid_pts: int = maxi(0, total_pts - stat_points)
+	var cost: int = 0
+	for i in range(paid_pts):
+		cost += get_gold_cost_for_level(level + i)
+	return cost
+
+
+func commit_level_up_allocations(pending: Dictionary, inv: Node) -> bool:
+	var total_pts: int = 0
+	for k in pending.keys():
+		total_pts += maxi(0, int(pending[k]))
+	if total_pts <= 0:
+		return false
+	var gold_cost: int = get_pending_gold_cost(total_pts)
+	var cur_gold: int = int(inv.get_total_coins()) if (inv != null and inv.has_method("get_total_coins")) else gold
+	if cur_gold < gold_cost:
+		return false
+	if gold_cost > 0:
+		if inv != null and inv.has_method("set_total_coins"):
+			inv.set_total_coins(cur_gold - gold_cost)
+		gold = cur_gold - gold_cost
+	var paid_pts: int = maxi(0, total_pts - stat_points)
+	stat_points = maxi(0, stat_points - total_pts)
+	level += paid_pts
+	var arena := get_parent()
+	var drm_st: Node = arena.get_node_or_null("DungeonRunManager") if arena != null else null
+	for _i in range(paid_pts):
+		if drm_st != null and drm_st.has_method("record_level_up"):
+			drm_st.record_level_up()
+	for k in pending.keys():
+		var add_v: int = maxi(0, int(pending[k]))
+		if add_v > 0 and stats.has(k):
+			stats[k] = int(stats[k]) + add_v
+			for _j in range(add_v):
+				if drm_st != null and drm_st.has_method("record_stat_chosen"):
+					drm_st.record_stat_chosen(String(k))
+	apply_to_hero()
+	progression_changed.emit()
+	return true
+
+
+func compute_derived_preview(test_stats: Dictionary) -> Dictionary:
+	var hero := _find_hero()
+	var wid: String = equipped_weapon_id
+	var arm_bonus: int = 0
+	var world_p := get_parent()
+	if world_p != null:
+		var inv_p := world_p.get_node_or_null("InventoryManager")
+		if inv_p != null and inv_p.has_method("get_equipped_weapon_id"):
+			wid = String(inv_p.get_equipped_weapon_id(true))
+		if inv_p != null and inv_p.has_method("get_armor_totals"):
+			var arm_d: Dictionary = inv_p.get_armor_totals(true)
+			arm_bonus += int(arm_d.get("armor", 0))
+			var aset: String = String(arm_d.get("active_set", ""))
+			if aset != "":
+				arm_bonus += int(ItemData.get_set_bonus(aset).get("bonus_hp", 0))
+	var icfg: Dictionary = ItemData.get_item(wid)
+	var style: String = String(icfg.get("style", "unarmed"))
+	var base: float = float(icfg.get("damage", 3))
+	var upg: int = int(owned_weapons.get(wid, 0))
+	var s_str: int = int(test_stats.get("str", stats["str"]))
+	var s_dex: int = int(test_stats.get("dex", stats["dex"]))
+	var s_int: int = int(test_stats.get("int", stats["int"]))
+	var s_vit: int = int(test_stats.get("vit", stats["vit"]))
+	var s_end: int = int(test_stats.get("end", stats["end"]))
+	var stat_bonus: float = 0.0
+	if style == "unarmed":
+		stat_bonus = maxf(0.0, float(s_str - 10)) * 0.25
+	elif style in ["bow", "daggers", "dual_swords"]:
+		stat_bonus = maxf(0.0, float(s_dex - 9)) * 0.65 + maxf(0.0, float(s_str - 12)) * 0.20
+	elif style in ["staff", "book"]:
+		stat_bonus = maxf(0.0, float(s_int - 6)) * 0.70
+	else:
+		stat_bonus = maxf(0.0, float(s_str - 12)) * 0.75 + maxf(0.0, float(s_dex - 9)) * 0.20
+	var total_atk: float = base + float(upg) * 2.5 + stat_bonus
+	if unlocked_nodes.has("blade_mastery") and style != "unarmed":
+		total_atk *= 1.14
+	var atk_val: int = maxi(2, int(roundf(total_atk)))
+	var w_style: String = String(hero.weapon_style) if (hero != null and "weapon_style" in hero) else style
+	var class_base: int = ItemData.get_class_base_hp(w_style)
+	var tree_hp: int = int(hero._tree_bonus_hp) if (hero != null and "_tree_bonus_hp" in hero) else 0
+	var max_hp: int = maxi(50, class_base + (s_vit - 10) * 3 + (25 if unlocked_nodes.has("iron_vitality") else 0) + arm_bonus + tree_hp)
+	var max_stam: int = int(roundf(70.0 + float(s_end) * 3.0 + (25.0 if unlocked_nodes.has("relentless_endurance") else 0.0)))
+	var max_mp: int = int(roundf(60.0 + float(s_int) * 5.0 + (30.0 if unlocked_nodes.has("arcane_flow") else 0.0)))
+	var sk_mult: float = 1.0 + float(s_str + s_int - 16) * 0.015
+	if unlocked_nodes.has("divine_conduit"):
+		sk_mult *= 1.25
+	var sk_pct: int = int(roundf(maxf(0.85, sk_mult) * 100.0))
+	return {
+		"max_hp": max_hp,
+		"max_mp": max_mp,
+		"max_stam": max_stam,
+		"atk": atk_val,
+		"def": arm_bonus,
+		"skill_pct": sk_pct,
+	}
 
 
 func can_unlock_node(node_id: String) -> bool:

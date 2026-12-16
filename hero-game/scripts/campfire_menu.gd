@@ -25,6 +25,13 @@ func _ready() -> void:
 	_pawn_btn.visible = false
 	_npc1_btn.visible = false
 	_npc2_btn.visible = false
+	# Lock a consistent fixed panel size so changing status text on Rest & Save never shrinks the box
+	_status_label.custom_minimum_size = Vector2(228.0, 12.0)
+	_panel.custom_minimum_size = Vector2(248.0, 86.0)
+	_panel.offset_left = -124.0
+	_panel.offset_right = 124.0
+	_panel.offset_top = -43.0
+	_panel.offset_bottom = 43.0
 	visible = false
 	_rest_btn.pressed.connect(_on_rest_pressed)
 	_close_btn.pressed.connect(close_menu)

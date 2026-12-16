@@ -252,10 +252,10 @@ func _build_ui() -> void:
 
 	_slot_panel = PanelContainer.new()
 	_slot_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_slot_panel.offset_left = -185.0
-	_slot_panel.offset_top = -118.0
-	_slot_panel.offset_right = 185.0
-	_slot_panel.offset_bottom = 118.0
+	_slot_panel.offset_left = -158.0
+	_slot_panel.offset_top = -82.0
+	_slot_panel.offset_right = 158.0
+	_slot_panel.offset_bottom = 82.0
 	UiTheme.apply_to_control(_slot_panel)
 	_slot_panel.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
 	_slot_panel.visible = false
@@ -303,11 +303,12 @@ func _refresh_continue_button() -> void:
 		var s := SaveManager.get_slot_summary(recent)
 		_continue_btn.visible = true
 		_continue_sub_lbl.visible = true
-		_continue_sub_lbl.text = "  Slot %d: %s & %s (Lv.%d) — %s" % [
+		var run_tag: String = " · IN RUN RM %d/15" % int(s.get("run_room", 1)) if bool(s.get("in_run", false)) else ""
+		_continue_sub_lbl.text = "  Slot %d: %s (Lv.%d%s) — %s" % [
 			recent,
 			String(s.get("hero_name", "Hero")),
-			String(s.get("partner_name", "Aegis")),
 			int(s.get("level", 1)),
+			run_tag,
 			String(s.get("updated_at", "")),
 		]
 	else:
@@ -366,12 +367,11 @@ func _rebuild_slot_list() -> void:
 		main_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		main_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		if exists:
-			var status_txt := "ACT I CLEARED" if bool(s.get("bram_defeated", false)) else ("RUNS: %d" % int(s.get("runs_attempted", 0)))
+			var status_txt := ("IN RUN RM %d/15" % int(s.get("run_room", 1))) if bool(s.get("in_run", false)) else ("ACT I CLEARED" if bool(s.get("bram_defeated", false)) else ("RUNS: %d" % int(s.get("runs_attempted", 0))))
 			var prefix := "OVERWRITE SLOT %d" % slot_idx if _slot_mode == "new" else "SLOT %d" % slot_idx
-			main_btn.text = "%s — %s & %s (Lv.%d | %s)\n  Saved: %s" % [
+			main_btn.text = "%s — %s (Lv.%d | %s)\n  Saved: %s" % [
 				prefix,
 				String(s.get("hero_name", "Hero")),
-				String(s.get("partner_name", "Aegis")),
 				int(s.get("level", 1)),
 				status_txt,
 				String(s.get("updated_at", "")),

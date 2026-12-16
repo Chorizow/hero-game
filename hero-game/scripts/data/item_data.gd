@@ -60,7 +60,7 @@ const ITEMS: Dictionary = {
 		"skills": ["aegis_rush", "radiant_bastion"],
 		"tint": Color(1.0, 1.0, 1.0, 1.0),
 		"scale": Vector2(1.0, 1.0),
-		"icon": "res://assets/textures/items/wpn_sword.png",
+		"icon": "res://assets/textures/items/wpn_fists.png",
 		"desc": "Unarmed fists. Buy a Sword & Shield, Bow, or Staff from Merchant Maren before entering the Wilds!",
 		"value": 0,
 	},

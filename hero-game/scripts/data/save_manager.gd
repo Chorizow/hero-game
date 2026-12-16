@@ -64,6 +64,7 @@ static func create_default_data(slot_idx: int) -> Dictionary:
 			"owned_weapons": {"iron_longsword": 0},
 			"resources": {"iron_ore": 1, "ember_shard": 0},
 			"blueprints": ["iron_longsword", "yew_longbow", "astral_staff"],
+			"meta_perks": {"gold_vault": 0, "merchant_tier": 0, "drop_fortune": 0, "extra_flask": 0, "xp_scholar": 0},
 		},
 		"inventory": {},
 		"party": {
@@ -105,6 +106,7 @@ static func get_slot_summary(slot_idx: int) -> Dictionary:
 	var d: Dictionary = parsed
 	var prog: Dictionary = d.get("progression", {}) if typeof(d.get("progression", {})) == TYPE_DICTIONARY else {}
 	var flags: Dictionary = d.get("story_flags", {}) if typeof(d.get("story_flags", {})) == TYPE_DICTIONARY else {}
+	var ar: Dictionary = d.get("active_run", {}) if typeof(d.get("active_run", {})) == TYPE_DICTIONARY else {}
 	return {
 		"exists": true,
 		"slot": slot_idx,
@@ -114,6 +116,8 @@ static func get_slot_summary(slot_idx: int) -> Dictionary:
 		"renown": int(prog.get("renown", 0)),
 		"runs_attempted": int(flags.get("runs_attempted", 0)),
 		"bram_defeated": bool(flags.get("bram_defeated", false)),
+		"in_run": bool(ar.get("is_in_run", false)),
+		"run_room": int(ar.get("current_room_idx", 0)) + 1,
 		"updated_at": String(d.get("updated_at", "")),
 		"updated_unix": int(d.get("updated_unix", 0)),
 	}
@@ -212,6 +216,7 @@ static func save_world_state(world: Node, slot_idx: int = -1) -> bool:
 				"owned_weapons": prog.owned_weapons.duplicate(true),
 				"resources": prog.resources.duplicate(true),
 				"blueprints": prog.unlocked_blueprints.duplicate() if "unlocked_blueprints" in prog else ["iron_longsword", "yew_longbow", "astral_staff"],
+				"meta_perks": prog.meta_perks.duplicate(true) if "meta_perks" in prog else {},
 			}
 
 		var inv = world.get_node_or_null("InventoryManager")
@@ -245,6 +250,13 @@ static func save_world_state(world: Node, slot_idx: int = -1) -> bool:
 						"progress": int(q.get("progress", 0)),
 					}
 			current_data["quests"] = q_state
+
+		var drm = world.get_node_or_null("DungeonRunManager")
+		var hero_n = world.get_node_or_null("Hero")
+		if drm != null and drm.has_method("export_run_state"):
+			current_data["active_run"] = drm.export_run_state(hero_n)
+		else:
+			current_data["active_run"] = {"is_in_run": false}
 
 	return write_current_data()
 
@@ -293,6 +305,11 @@ static func apply_to_world(world: Node) -> void:
 				prog.unlocked_blueprints.clear()
 				for b_item in (bp_v as Array):
 					prog.unlocked_blueprints.append(String(b_item))
+		if "meta_perks" in prog:
+			var mp_v: Variant = pd.get("meta_perks", {})
+			if typeof(mp_v) == TYPE_DICTIONARY:
+				for pk in (mp_v as Dictionary).keys():
+					prog.meta_perks[String(pk)] = int((mp_v as Dictionary)[pk])
 		prog.apply_to_hero()
 		prog.progression_changed.emit()
 

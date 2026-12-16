@@ -31,6 +31,7 @@ var _map_btn: Button = null
 var _headgear_btn: Button = null
 var _fullscreen_btn: Button = null
 var _exit_run_btn: Button = null
+var _quit_keep_run_btn: Button = null
 
 
 func _ready() -> void:
@@ -94,10 +95,10 @@ func _build_ui() -> void:
 
 	_panel = PanelContainer.new()
 	_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_panel.offset_left = -168.0
-	_panel.offset_top = -132.0
-	_panel.offset_right = 168.0
-	_panel.offset_bottom = 132.0
+	_panel.offset_left = -156.0
+	_panel.offset_top = -104.0
+	_panel.offset_right = 156.0
+	_panel.offset_bottom = 104.0
 	UiTheme.apply_to_control(_panel)
 	_panel.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
 	add_child(_panel)
@@ -183,21 +184,22 @@ func _build_ui() -> void:
 
 	if not is_title_screen:
 		_exit_run_btn = Button.new()
-		_exit_run_btn.text = "EXIT RUN"
-		_exit_run_btn.add_theme_color_override("font_color", Color(1.0, 0.56, 0.46, 1.0))
+		_exit_run_btn.text = "FORFEIT"
+		_exit_run_btn.add_theme_color_override("font_color", Color(1.0, 0.52, 0.44, 1.0))
 		_exit_run_btn.pressed.connect(_on_exit_run_pressed)
 		_exit_run_btn.visible = false
 		foot.add_child(_exit_run_btn)
-
-		var save_btn := Button.new()
-		save_btn.text = "SAVE"
-		save_btn.pressed.connect(_on_manual_save_pressed)
-		foot.add_child(save_btn)
 
 		var title_btn := Button.new()
 		title_btn.text = "TITLE"
 		title_btn.pressed.connect(_on_save_and_title_pressed)
 		foot.add_child(title_btn)
+
+		_quit_keep_run_btn = Button.new()
+		_quit_keep_run_btn.text = "SAVE & QUIT"
+		_quit_keep_run_btn.add_theme_color_override("font_color", Color(0.62, 0.96, 0.78, 1.0))
+		_quit_keep_run_btn.pressed.connect(_on_save_and_quit_pressed)
+		foot.add_child(_quit_keep_run_btn)
 
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -428,6 +430,15 @@ func _on_save_and_title_pressed() -> void:
 	visible = false
 	get_tree().paused = false
 	get_tree().change_scene_to_file("res://scenes/ui/title_screen.tscn")
+
+
+func _on_save_and_quit_pressed() -> void:
+	var world := get_parent()
+	if world != null and world.get_parent() != null and world.name == "Hud":
+		world = world.get_parent()
+	SaveManager.save_world_state(world)
+	SfxPlayer.play(self, "click", 0.03)
+	get_tree().quit()
 
 
 func open_menu() -> void:

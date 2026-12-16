@@ -23,6 +23,10 @@ const ROOM_SIZES: Dictionary = {
 
 const PREVIEW_COLORS: Dictionary = {
 	"combat": Color(0.95, 0.36, 0.28, 1.0),
+	"defense": Color(0.32, 0.86, 1.0, 1.0),
+	"ambush": Color(1.0, 0.48, 0.22, 1.0),
+	"survival": Color(0.76, 0.42, 1.0, 1.0),
+	"shrine": Color(0.96, 0.20, 0.36, 1.0),
 	"treasure": Color(0.98, 0.82, 0.28, 1.0),
 	"npc": Color(0.42, 0.84, 0.98, 1.0),
 	"hybrid": Color(0.82, 0.56, 0.96, 1.0),
@@ -34,6 +38,10 @@ const PREVIEW_COLORS: Dictionary = {
 
 const DOOR_ICON_PATHS: Dictionary = {
 	"combat": "res://assets/textures/icons/door_combat.png",
+	"defense": "res://assets/textures/icons/door_npc.png",
+	"ambush": "res://assets/textures/icons/door_miniboss.png",
+	"survival": "res://assets/textures/icons/door_combat.png",
+	"shrine": "res://assets/textures/icons/door_treasure.png",
 	"treasure": "res://assets/textures/icons/door_treasure.png",
 	"npc": "res://assets/textures/icons/door_npc.png",
 	"hybrid": "res://assets/textures/icons/door_hybrid.png",

@@ -20,13 +20,17 @@ const CampfireScene = preload("res://scenes/world/campfire.tscn")
 const EnemySpecialScript = preload("res://scripts/entities/enemy_special.gd")
 const GiantBossScript = preload("res://scripts/entities/giant_boss.gd")
 const HubNpcScript = preload("res://scripts/world/hub_npc.gd")
+const DefenseWardNpcScript = preload("res://scripts/world/defense_ward_npc.gd")
+const BloodShrineScript = preload("res://scripts/world/blood_shrine.gd")
 const WorldDropScript = preload("res://scripts/world/world_drop.gd")
 const DestructibleScript = preload("res://scripts/world/destructible_prop.gd")
 const FloorTrapScript = preload("res://scripts/world/floor_trap.gd")
 const AmbientPropsScript = preload("res://scripts/vfx/ambient_props.gd")
+const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const ItemData = preload("res://scripts/data/item_data.gd")
+const SaveManager = preload("res://scripts/data/save_manager.gd")
 
 const RUN_ORIGIN := Vector2(0.0, -3200.0)
 const HAVEN_RETURN_POS := Vector2(0.0, -94.0)
@@ -51,6 +55,20 @@ var _room_title: String = ""
 var _room_cleared_flag: bool = false
 var _pending_cutscene_id: String = ""
 var _entry_side: String = "S"
+
+# Special multi-wave / Defense / Survival / Shrine room runtime state
+var _wave_current: int = 0
+var _wave_total: int = 0
+var _wave_next_delay: float = 0.0
+var _defense_npc: Node2D = null
+var _defense_ward_alive: bool = false
+var _survival_active: bool = false
+var _survival_timer: float = 0.0
+var _survival_spawn_timer: float = 0.0
+var _survival_hud_sec: int = -1
+var _shrine_node: Node2D = null
+var _shrine_trial_active: bool = false
+var _shrine_trial_done: bool = false
 
 # Run Summary Statistics (shown on Game Over / Victory)
 var run_start_unix: float = 0.0
@@ -88,6 +106,28 @@ func _ready() -> void:
 	z_index = 0
 	_build_objective_banner()
 	_build_room_transition_overlay()
+
+
+func _process(delta: float) -> void:
+	if not is_in_run or _room_cleared_flag:
+		return
+	if _wave_next_delay > 0.0:
+		_wave_next_delay = maxf(0.0, _wave_next_delay - delta)
+		if _wave_next_delay <= 0.0:
+			_spawn_next_wave()
+	if _survival_active:
+		_survival_timer = maxf(0.0, _survival_timer - delta)
+		_survival_spawn_timer -= delta
+		if _survival_spawn_timer <= 0.0 and _survival_timer > 3.0:
+			_survival_spawn_timer = 6.2
+			if _count_alive_enemies() < 7:
+				_spawn_survival_reinforcements()
+		var cur_sec: int = int(ceilf(_survival_timer))
+		if cur_sec != _survival_hud_sec:
+			_survival_hud_sec = cur_sec
+			_refresh_objective_banner()
+		if _survival_timer <= 0.0:
+			_complete_survival_room()
 
 
 func get_traversed_map_data() -> Dictionary:
@@ -268,15 +308,31 @@ func _refresh_objective_banner() -> void:
 			hud.set_room_status("HAVEN HAMLET", "", true)
 		return
 	var alive: int = _count_alive_enemies()
-	var cleared: bool = _room_cleared_flag or alive <= 0
+	var has_more_waves: bool = (_wave_total > 0 and _wave_current < _wave_total) or _wave_next_delay > 0.0
+	var cleared: bool = _room_cleared_flag or (not _survival_active and not has_more_waves and not _shrine_trial_active and alive <= 0)
 	var status_txt := ""
-	if cleared:
+	if _room_kind == "shrine" and not _shrine_trial_active and not _shrine_trial_done:
+		status_txt = "BLOOD SHRINE — [E] TRIAL OR EXIT"
+		cleared = true
+	elif cleared:
 		if _room_kind == "respite":
 			status_txt = "SAFE — PRESS [E] AT EXIT"
 		elif _room_kind == "boss":
 			status_txt = "VICTORY! PRESS [E] AT EXIT"
+		elif _room_kind == "defense":
+			status_txt = "WARD SAVED — PRESS [E] AT EXIT" if _defense_ward_alive else "CLEARED — PRESS [E] AT EXIT"
 		else:
 			status_txt = "CLEARED — PRESS [E] AT EXIT"
+	elif _room_kind == "defense":
+		var ward_pct: int = int(roundf(_defense_npc.get_hp_ratio() * 100.0)) if (_defense_npc != null and is_instance_valid(_defense_npc) and _defense_npc.has_method("get_hp_ratio")) else 0
+		var ward_str: String = ("WARD %d%%" % ward_pct) if _defense_ward_alive else "WARD FALLEN"
+		status_txt = "WAVE %d/%d · FOES: %d · %s" % [maxi(1, _wave_current), maxi(1, _wave_total), alive, ward_str]
+	elif _room_kind == "ambush":
+		status_txt = "WAVE %d/%d · FOES: %d" % [maxi(1, _wave_current), maxi(1, _wave_total), alive]
+	elif _room_kind == "survival" and _survival_active:
+		status_txt = "SURVIVE: %ds · FOES: %d" % [maxi(0, int(ceilf(_survival_timer))), alive]
+	elif _room_kind == "shrine" and _shrine_trial_active:
+		status_txt = "BLOOD TRIAL · FOES: %d" % alive
 	else:
 		status_txt = "FOES: %d/%d" % [alive, _room_total_enemies]
 	if hud != null and hud.has_method("set_room_status"):
@@ -360,11 +416,15 @@ func _build_act1_run_plan(seed_val: int) -> void:
 	rng.seed = seed_val
 	const TOTAL_ROOMS: int = 15
 
-	# Shuffled 12 middle rooms between Room 1 (entry combat) and Rooms 14-15 (gauntlet + Bram)
+	# Shuffled 12 middle rooms mixing Defense sieges, multi-wave Ambushes, Survival, Blood Shrines, and classics
 	var mid_kinds: Array[String] = [
-		"combat", "combat", "combat", "combat", "combat",
-		"treasure", "treasure",
-		"hybrid", "hybrid",
+		"combat", "combat",
+		"defense", "defense",
+		"ambush",
+		"survival",
+		"shrine",
+		"treasure",
+		"hybrid",
 		"respite", "respite",
 		"miniboss",
 	]
@@ -376,14 +436,18 @@ func _build_act1_run_plan(seed_val: int) -> void:
 
 	var all_kinds: Array[String] = ["combat"]
 	all_kinds.append_array(mid_kinds)
-	all_kinds.append("combat")
+	all_kinds.append("ambush")
 	all_kinds.append("boss")
 
 	var shapes: Array[String] = ["rect", "square", "cavern", "l_shape", "u_shape", "cross"]
 	var sizes: Array[String] = ["small", "medium", "large"]
 	var offsets: Array[float] = [-0.42, -0.22, 0.0, 0.22, 0.42]
 	var titles_by_kind: Dictionary = {
-		"combat": ["VERDANT GATE", "BRAMBLE HOLLOW", "HOLLOW CROSSROADS", "SUNKEN CAUSEWAY", "ASHEN THICKET", "MIASMA GAUNTLET", "SHATTERED CLOISTER"],
+		"combat": ["VERDANT GATE", "BRAMBLE HOLLOW", "HOLLOW CROSSROADS", "SUNKEN CAUSEWAY", "ASHEN THICKET", "SHATTERED CLOISTER"],
+		"defense": ["PILGRIM'S STAND", "WARDEN'S VIGIL", "SANCTUM SIEGE"],
+		"ambush": ["BLOOD CRUCIBLE", "AMBUSH HOLLOW", "MIASMA GAUNTLET"],
+		"survival": ["ENDLESS BREACH", "MIASMA SURGE", "DESPERATE STAND"],
+		"shrine": ["ALTAR OF THORNS", "BLOOD SHRINE", "SHATTERED OBELISK"],
 		"treasure": ["OVERGROWN SHRINE", "FORGOTTEN VAULT", "MOSS-SEALED RELIQUARY"],
 		"hybrid": ["TRAVELER'S CLEARING", "WAYFARER'S CAMP", "RUINED OUTPOST"],
 		"respite": ["WAYSTONE SANCTUARY", "QUIET HEARTH", "EMBER GLADE"],
@@ -416,8 +480,8 @@ func _build_act1_run_plan(seed_val: int) -> void:
 	_room_plan.clear()
 	for idx in range(TOTAL_ROOMS):
 		var kind: String = all_kinds[idx]
-		var shape_pick: String = "square" if kind == "respite" else ("cavern" if kind == "boss" else shapes[rng.randi() % shapes.size()])
-		var size_pick: String = "square" if shape_pick == "square" else ("large" if kind == "boss" else sizes[rng.randi() % sizes.size()])
+		var shape_pick: String = "square" if kind in ["respite", "shrine"] else ("cavern" if kind in ["boss", "defense", "survival"] else shapes[rng.randi() % shapes.size()])
+		var size_pick: String = "large" if kind in ["boss", "defense", "survival", "ambush"] else ("square" if shape_pick == "square" else sizes[rng.randi() % sizes.size()])
 		var theme_pick: String = "sanctum" if (kind == "respite" or kind == "boss") else ("verdant" if idx < 5 else ("ruin" if idx < 11 else "sanctum"))
 		var pillars_pick: int = 0 if kind == "respite" else (4 if size_pick == "large" else 2)
 		var name_pool: Array = titles_by_kind.get(kind, ["VERDANT WILDS"])
@@ -457,6 +521,18 @@ func _clear_active_room() -> void:
 	_hide_boss_bar()
 	_active_enemies.clear()
 	_room_total_enemies = 0
+	_wave_current = 0
+	_wave_total = 0
+	_wave_next_delay = 0.0
+	_defense_npc = null
+	_defense_ward_alive = false
+	_survival_active = false
+	_survival_timer = 0.0
+	_survival_spawn_timer = 0.0
+	_survival_hud_sec = -1
+	_shrine_node = null
+	_shrine_trial_active = false
+	_shrine_trial_done = false
 	# Purge any stray ground drops so items NEVER persist into the next room!
 	for drop in get_tree().get_nodes_in_group("world_drop"):
 		if drop != null and is_instance_valid(drop):
@@ -550,7 +626,7 @@ func _load_room(idx: int, hero: Node2D) -> void:
 	_populate_room_contents(room, cfg, _room_kind, rng)
 	_room_total_enemies = _active_enemies.size()
 
-	if _room_total_enemies > 0:
+	if _room_total_enemies > 0 or _survival_active or _wave_total > 0:
 		room.set_doors_locked(true)
 	else:
 		_room_cleared_flag = true
@@ -580,6 +656,8 @@ func _load_room(idx: int, hero: Node2D) -> void:
 			hud.show_biome_banner(_room_title)
 
 	room_entered.emit(idx, _room_title)
+	if world != null:
+		SaveManager.save_world_state(world)
 	if idx == 13:
 		_pending_cutscene_id = "mid_act_miasma"
 	elif idx == 14:
@@ -610,10 +688,10 @@ func _spawn_room_fixtures(room: Node2D, kind: String, rng: RandomNumberGenerator
 		_actor_layer.add_child(prop)
 
 	# 3) Indestructible cover: boulders & crumbling low stone walls
-	if kind != "respite":
+	if not (kind in ["respite", "shrine"]):
 		var cover_count: int = rng.randi_range(2, 4)
 		for c_i in range(cover_count):
-			var cpt: Vector2 = room.get_random_prop_point(rng, 76.0)
+			var cpt: Vector2 = room.get_random_prop_point(rng, 88.0 if kind == "defense" else 76.0)
 			if cpt == Vector2.INF:
 				continue
 			if c_i % 2 == 0:
@@ -621,8 +699,8 @@ func _spawn_room_fixtures(room: Node2D, kind: String, rng: RandomNumberGenerator
 			else:
 				ambient.spawn_static_prop(_actor_layer, cpt, "res://assets/textures/crumbling_wall.png", 16.0, -10.0, 12.0)
 
-	# 4) Roll-through timed spike floor traps in combat / miniboss / boss rooms
-	if kind in ["combat", "miniboss", "boss"]:
+	# 4) Roll-through timed spike floor traps in combat / ambush / survival / miniboss / boss rooms
+	if kind in ["combat", "ambush", "survival", "miniboss", "boss"]:
 		var trap_count: int = 2 if kind == "combat" else 3
 		for t_i in range(trap_count):
 			var tpt: Vector2 = room.get_random_prop_point(rng, 44.0)
@@ -681,6 +759,43 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			_spawn_run_scene_enemy(ArcherScene, room.global_position + Vector2(-96.0, -76.0), "raider", 18, 9)
 			_spawn_run_scene_enemy(ArcherScene, room.global_position + Vector2(96.0, -76.0), "raider", 18, 9)
 			_spawn_run_chest(room.global_position + Vector2(0.0, -135.0), 50, 2, 1, _pick_unlocked_drop(RARE_DROP_POOL_T2, rng))
+		"defense":
+			var ward_names: Array[String] = ["PILGRIM ELDEN", "SCHOLAR MIRA", "SCOUT BREN"]
+			var ward_texs: Array[String] = ["res://assets/textures/npc_merchant.png", "res://assets/textures/npc_firekeeper.png", "res://assets/textures/npc_guildmaster.png"]
+			var widx: int = rng.randi() % ward_names.size()
+			var ward := CharacterBody2D.new()
+			ward.name = "DefenseWardNpc"
+			ward.set_script(DefenseWardNpcScript)
+			ward.ward_name = ward_names[widx]
+			ward.texture_path = ward_texs[widx]
+			ward.max_ward_hp = 180 + current_room_idx * 10
+			ward.global_position = room.global_position + Vector2(0.0, -12.0)
+			_actor_layer.add_child(ward)
+			_defense_npc = ward
+			_defense_ward_alive = true
+			ward.ward_hp_changed.connect(func(_c: int, _m: int) -> void: _refresh_objective_banner())
+			ward.ward_died.connect(_on_defense_ward_died)
+			_wave_current = 0
+			_wave_total = 3
+			_spawn_next_wave()
+		"ambush":
+			_wave_current = 0
+			_wave_total = 3
+			_spawn_next_wave()
+		"survival":
+			_survival_active = true
+			_survival_timer = 28.0
+			_survival_spawn_timer = 5.5
+			_survival_hud_sec = 28
+			_spawn_survival_reinforcements()
+		"shrine":
+			var shrine := Node2D.new()
+			shrine.name = "BloodShrine"
+			shrine.set_script(BloodShrineScript)
+			shrine.global_position = room.global_position + Vector2(0.0, -18.0)
+			_actor_layer.add_child(shrine)
+			_shrine_node = shrine
+			shrine.trial_activated.connect(_on_blood_shrine_activated)
 		"respite":
 			var cf := CampfireScene.instantiate()
 			cf.global_position = room.global_position + Vector2(0.0, -18.0)
@@ -815,28 +930,193 @@ func _on_run_enemy_died(enemy: Node2D, tag: String, xp_v: int, gold_v: int, is_b
 	_check_room_clear()
 
 
+func _get_perimeter_spawn_point(room: Node2D, rng: RandomNumberGenerator, angle_idx: int, total_pts: int) -> Vector2:
+	if room == null:
+		return RUN_ORIGIN
+	var rs: Vector2 = room.room_size if "room_size" in room else Vector2(680.0, 440.0)
+	var rx: float = rs.x * 0.38
+	var ry: float = rs.y * 0.34
+	var ang: float = (TAU * float(angle_idx) / float(maxi(1, total_pts))) + rng.randf_range(-0.28, 0.28)
+	var candidate: Vector2 = room.global_position + Vector2(cos(ang) * rx, sin(ang) * ry)
+	if room.has_method("_is_point_blocked") and room._is_point_blocked(candidate - room.global_position, 24.0):
+		return room.get_random_combat_point(rng)
+	return candidate
+
+
+func _spawn_wave_enemy_with_vfx(pos: Vector2, kind_idx: int, wave_num: int) -> void:
+	if _actor_layer == null or not is_instance_valid(_actor_layer):
+		return
+	CombatVfx.spawn_ring(_actor_layer, pos, Color(0.98, 0.36, 0.42, 0.88), 6.0, 28.0, 0.28)
+	CombatVfx.spawn_sparks(_actor_layer, pos, Vector2.UP, Color(1.0, 0.54, 0.42, 0.95), 6, PI, 16.0, 40.0)
+	if wave_num >= 3 and kind_idx == 0:
+		_spawn_run_scene_enemy(ChargerScene, pos, "charger", 34, 16)
+	elif kind_idx % 4 == 0:
+		_spawn_run_special("pyromancer", pos, "raider", 24, 12)
+	elif kind_idx % 4 == 1:
+		_spawn_run_special("shieldbearer", pos, "raider", 28, 14)
+	elif kind_idx % 2 == 0:
+		_spawn_run_scene_enemy(ArcherScene, pos, "raider", 18, 9)
+	else:
+		_spawn_run_scene_enemy(MarauderScene, pos, "raider", 18, 9)
+
+
+func _spawn_next_wave() -> void:
+	if _active_room_node == null or not is_instance_valid(_active_room_node):
+		return
+	_wave_current += 1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = run_seed + current_room_idx * 131 + _wave_current * 37
+	var wave_count: int = 3 + _wave_current
+	for i in range(wave_count):
+		var sp: Vector2 = _get_perimeter_spawn_point(_active_room_node, rng, i, wave_count)
+		_spawn_wave_enemy_with_vfx(sp, i, _wave_current)
+	_room_total_enemies = _count_alive_enemies()
+	SfxPlayer.play(self, "boss_slam" if _wave_current == _wave_total else "click", 0.06)
+	var world := get_parent()
+	if world != null:
+		var hud := world.get_node_or_null("Hud")
+		if hud != null and hud.has_method("show_toast"):
+			var lbl: String = "FINAL WAVE %d/%d — HOLD THE LINE!" % [_wave_current, _wave_total] if _wave_current == _wave_total else "WAVE %d/%d INCOMING!" % [_wave_current, _wave_total]
+			hud.show_toast(lbl, Color(1.0, 0.72, 0.34, 1.0))
+	_refresh_objective_banner()
+
+
+func _on_defense_ward_died() -> void:
+	_defense_ward_alive = false
+	var world := get_parent()
+	if world != null:
+		var hud := world.get_node_or_null("Hud")
+		if hud != null and hud.has_method("show_toast"):
+			hud.show_toast("WARD FALLEN — BONUS CHEST LOST! CLEAR REMAINING FOES", Color(1.0, 0.36, 0.34, 1.0))
+	_refresh_objective_banner()
+
+
+func _spawn_survival_reinforcements() -> void:
+	if _active_room_node == null or not is_instance_valid(_active_room_node):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(Time.get_ticks_msec()) % 99999
+	var batch: int = 3
+	for i in range(batch):
+		var sp: Vector2 = _get_perimeter_spawn_point(_active_room_node, rng, i, batch)
+		_spawn_wave_enemy_with_vfx(sp, i + int(_survival_timer), 2)
+	_room_total_enemies = _count_alive_enemies()
+	_refresh_objective_banner()
+
+
+func _complete_survival_room() -> void:
+	if not _survival_active:
+		return
+	_survival_active = false
+	# Banish remaining surge foes with a shockwave when the countdown finishes
+	var to_banish: Array[Node2D] = _active_enemies.duplicate()
+	_active_enemies.clear()
+	for e in to_banish:
+		if e != null and is_instance_valid(e):
+			if _actor_layer != null and is_instance_valid(_actor_layer):
+				CombatVfx.spawn_ring(_actor_layer, e.global_position, Color(0.76, 0.56, 1.0, 0.92), 6.0, 26.0, 0.24)
+			e.queue_free()
+	if _active_room_node != null and is_instance_valid(_active_room_node):
+		var pool: Array[String] = RARE_DROP_POOL_T2 if current_room_idx >= 5 else RARE_DROP_POOL_T1
+		_spawn_run_chest(_active_room_node.global_position + Vector2(0.0, -24.0), 48, 2, 2, _pick_unlocked_drop(pool))
+	_finalize_room_clear("SURVIVAL COMPLETE — REWARD CHEST SPAWNED!")
+
+
+func _on_blood_shrine_activated() -> void:
+	if _shrine_trial_active or _shrine_trial_done or _active_room_node == null:
+		return
+	_shrine_trial_active = true
+	_room_cleared_flag = false
+	_active_room_node.set_doors_locked(true)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = run_seed + current_room_idx * 211
+	var elite_pts: Array[Vector2] = [
+		_get_perimeter_spawn_point(_active_room_node, rng, 0, 3),
+		_get_perimeter_spawn_point(_active_room_node, rng, 1, 3),
+		_get_perimeter_spawn_point(_active_room_node, rng, 2, 3),
+	]
+	_spawn_run_scene_enemy(ChargerScene, elite_pts[0], "charger", 40, 22)
+	_spawn_run_special("pyromancer", elite_pts[1], "raider", 34, 18)
+	_spawn_run_special("shieldbearer", elite_pts[2], "raider", 34, 18)
+	_room_total_enemies = _count_alive_enemies()
+	var world := get_parent()
+	if world != null:
+		var hud := world.get_node_or_null("Hud")
+		if hud != null and hud.has_method("show_toast"):
+			hud.show_toast("BLOOD TRIAL: DEFEAT THE ELITE PACK!", Color(1.0, 0.38, 0.42, 1.0))
+	_refresh_objective_banner()
+
+
 func _check_room_clear() -> void:
 	var alive: int = _count_alive_enemies()
+	if _survival_active:
+		_refresh_objective_banner()
+		return
 	if not _room_cleared_flag and alive <= 0:
-		_room_cleared_flag = true
-		rooms_cleared += 1
-		var vr: Dictionary = visited_rooms.get(current_grid_pos, {})
-		vr["cleared"] = true
-		visited_rooms[current_grid_pos] = vr
-		if _active_room_node != null and is_instance_valid(_active_room_node):
-			_active_room_node.set_doors_locked(false)
-		# Regenerate hired companion back to full HP on room clear
-		for comp in get_tree().get_nodes_in_group("companion"):
-			if comp != null and is_instance_valid(comp) and comp.has_method("start_room_clear_regen"):
-				comp.start_room_clear_regen()
-		var world := get_parent()
-		if world != null:
-			var quests := world.get_node_or_null("QuestManager")
-			if quests != null and quests.has_method("record_room_clear"):
-				quests.record_room_clear()
-			var hud := world.get_node_or_null("Hud")
-			if hud != null and hud.has_method("show_toast"):
-				hud.show_toast("ROOM CLEARED — PRESS [E] AT AN EXIT!", Color(0.55, 1.0, 0.72, 1.0))
+		if _wave_total > 0 and _wave_current < _wave_total:
+			if _wave_next_delay <= 0.0:
+				_wave_next_delay = 1.6
+				var world_w := get_parent()
+				if world_w != null:
+					var hud_w := world_w.get_node_or_null("Hud")
+					if hud_w != null and hud_w.has_method("show_toast"):
+						hud_w.show_toast("WAVE %d CLEARED — NEXT WAVE INBOUND!" % _wave_current, Color(0.98, 0.86, 0.42, 1.0))
+			_refresh_objective_banner()
+			return
+		var toast_msg: String = "ROOM CLEARED — PRESS [E] AT AN EXIT!"
+		if _room_kind == "defense":
+			if _defense_npc != null and is_instance_valid(_defense_npc) and _defense_npc.has_method("set_victory_safe"):
+				_defense_npc.set_victory_safe()
+			if _defense_ward_alive and _active_room_node != null and is_instance_valid(_active_room_node):
+				var dpool: Array[String] = RARE_DROP_POOL_T3 if current_room_idx >= 9 else RARE_DROP_POOL_T2
+				_spawn_run_chest(_active_room_node.global_position + Vector2(0.0, -44.0), 58, 2, 2, _pick_unlocked_drop(dpool))
+				toast_msg = "WARD SAVED! BONUS TREASURE CHEST SPAWNED!"
+			else:
+				toast_msg = "SIEGE ENDED — PRESS [E] AT AN EXIT"
+		elif _room_kind == "ambush" and _active_room_node != null and is_instance_valid(_active_room_node):
+			var apool: Array[String] = RARE_DROP_POOL_T2 if current_room_idx >= 5 else RARE_DROP_POOL_T1
+			_spawn_run_chest(_active_room_node.global_position + Vector2(0.0, -28.0), 46, 2, 1, _pick_unlocked_drop(apool))
+			toast_msg = "CRUCIBLE CLEARED — REWARD CHEST SPAWNED!"
+		elif _room_kind == "shrine" and _shrine_trial_active:
+			_shrine_trial_active = false
+			_shrine_trial_done = true
+			if _shrine_node != null and is_instance_valid(_shrine_node) and _shrine_node.has_method("mark_completed"):
+				_shrine_node.mark_completed()
+			if _active_room_node != null and is_instance_valid(_active_room_node):
+				var spool: Array[String] = RARE_DROP_POOL_T3 if current_room_idx >= 8 else RARE_DROP_POOL_T2
+				_spawn_run_chest(_active_room_node.global_position + Vector2(0.0, -52.0), 65, 3, 2, _pick_unlocked_drop(spool))
+			var world_s := get_parent()
+			if world_s != null:
+				var hero_s := world_s.get_node_or_null("Hero")
+				if hero_s != null:
+					var hc_s := hero_s.get_node_or_null("HealthComponent")
+					if hc_s != null and hc_s.has_method("reset_health"):
+						hc_s.reset_health()
+			toast_msg = "BLOOD TRIAL WON — FULL HEAL & RARE CHEST!"
+		_finalize_room_clear(toast_msg)
+	_refresh_objective_banner()
+
+
+func _finalize_room_clear(toast_msg: String) -> void:
+	_room_cleared_flag = true
+	rooms_cleared += 1
+	var vr: Dictionary = visited_rooms.get(current_grid_pos, {})
+	vr["cleared"] = true
+	visited_rooms[current_grid_pos] = vr
+	if _active_room_node != null and is_instance_valid(_active_room_node):
+		_active_room_node.set_doors_locked(false)
+	for comp in get_tree().get_nodes_in_group("companion"):
+		if comp != null and is_instance_valid(comp) and comp.has_method("start_room_clear_regen"):
+			comp.start_room_clear_regen()
+	var world := get_parent()
+	if world != null:
+		var quests := world.get_node_or_null("QuestManager")
+		if quests != null and quests.has_method("record_room_clear"):
+			quests.record_room_clear()
+		var hud := world.get_node_or_null("Hud")
+		if hud != null and hud.has_method("show_toast"):
+			hud.show_toast(toast_msg, Color(0.55, 1.0, 0.72, 1.0))
+		SaveManager.save_world_state(world)
 	_refresh_objective_banner()
 
 
@@ -870,12 +1150,25 @@ func return_to_haven(hero: Node2D, banner_text: String, victory: bool) -> void:
 	_clear_active_room()
 	_refresh_objective_banner()
 
-	if not victory:
-		var w_forfeit := get_parent()
-		if w_forfeit != null:
-			var inv_f := w_forfeit.get_node_or_null("InventoryManager")
-			if inv_f != null and inv_f.has_method("reset_gear_to_bare_handed"):
-				inv_f.reset_gear_to_bare_handed(hero)
+	var w_end := get_parent()
+	if w_end != null:
+		var inv_f := w_end.get_node_or_null("InventoryManager")
+		var prog_f := w_end.get_node_or_null("ProgressionManager")
+		if not victory and inv_f != null and inv_f.has_method("reset_gear_to_bare_handed"):
+			inv_f.reset_gear_to_bare_handed(hero)
+		# Run-bound Gold rule: unspent Gold above Gold Vault retention cap is lost between runs!
+		var keep_cap: int = int(prog_f.get_gold_retention_cap()) if (prog_f != null and prog_f.has_method("get_gold_retention_cap")) else 0
+		if inv_f != null and inv_f.has_method("get_total_coins") and inv_f.has_method("set_total_coins"):
+			var cur_coins: int = int(inv_f.get_total_coins())
+			var kept_coins: int = mini(cur_coins, keep_cap)
+			inv_f.set_total_coins(kept_coins)
+			if prog_f != null and "gold" in prog_f:
+				prog_f.gold = kept_coins
+				prog_f.progression_changed.emit()
+			if cur_coins > kept_coins:
+				var hud_g := w_end.get_node_or_null("Hud")
+				if hud_g != null and hud_g.has_method("show_toast"):
+					hud_g.show_toast("RUN GOLD RESET — VAULT KEPT %dG (XP KEPT!)" % kept_coins, Color(1.0, 0.80, 0.42, 1.0))
 
 	if hero != null and is_instance_valid(hero):
 		_teleport_party_cleanly(hero, HAVEN_RETURN_POS)
@@ -916,6 +1209,111 @@ func return_to_haven(hero: Node2D, banner_text: String, victory: bool) -> void:
 			world.auto_save("RUN END")
 
 	run_ended.emit(victory)
+
+
+func export_run_state(hero: Node) -> Dictionary:
+	if not is_in_run or current_room_idx < 0:
+		return {"is_in_run": false}
+	var hp_val: int = -1
+	var mp_val: float = -1.0
+	var flasks_val: int = -1
+	if hero != null and is_instance_valid(hero):
+		var hc := hero.get_node_or_null("HealthComponent")
+		if hc != null and "current_hp" in hc:
+			hp_val = int(hc.current_hp)
+		if "mana" in hero:
+			mp_val = float(hero.mana)
+		if "flasks" in hero:
+			flasks_val = int(hero.flasks)
+	return {
+		"is_in_run": true,
+		"run_seed": run_seed,
+		"current_room_idx": current_room_idx,
+		"rooms_cleared": rooms_cleared,
+		"entry_side": _entry_side,
+		"run_total_kills": run_total_kills,
+		"run_gold_earned": run_gold_earned,
+		"run_levels_gained": run_levels_gained,
+		"run_kills_by_weapon": run_kills_by_weapon.duplicate(),
+		"run_weapons_used": run_weapons_used.duplicate(),
+		"run_items_gained": run_items_gained.duplicate(),
+		"run_stats_chosen": run_stats_chosen.duplicate(),
+		"hero_hp": hp_val,
+		"hero_mp": mp_val,
+		"hero_flasks": flasks_val,
+	}
+
+
+func resume_saved_run(hero: Node2D, data: Dictionary) -> void:
+	if hero == null or not is_instance_valid(hero) or not bool(data.get("is_in_run", false)):
+		return
+	is_in_run = true
+	run_seed = int(data.get("run_seed", 12345))
+	rooms_cleared = int(data.get("rooms_cleared", 0))
+	_entry_side = String(data.get("entry_side", "S"))
+	run_start_unix = Time.get_unix_time_from_system()
+	run_total_kills = int(data.get("run_total_kills", 0))
+	run_gold_earned = int(data.get("run_gold_earned", 0))
+	run_levels_gained = int(data.get("run_levels_gained", 0))
+	run_kills_by_weapon.clear()
+	var kbw_v: Variant = data.get("run_kills_by_weapon", {})
+	if typeof(kbw_v) == TYPE_DICTIONARY:
+		for k in (kbw_v as Dictionary).keys():
+			run_kills_by_weapon[String(k)] = int((kbw_v as Dictionary)[k])
+	run_weapons_used.clear()
+	var wu_v: Variant = data.get("run_weapons_used", [])
+	if typeof(wu_v) == TYPE_ARRAY:
+		for w_i in (wu_v as Array):
+			run_weapons_used.append(String(w_i))
+	run_items_gained.clear()
+	var ig_v: Variant = data.get("run_items_gained", [])
+	if typeof(ig_v) == TYPE_ARRAY:
+		for it_i in (ig_v as Array):
+			run_items_gained.append(String(it_i))
+	run_stats_chosen.clear()
+	var sc_v: Variant = data.get("run_stats_chosen", {})
+	if typeof(sc_v) == TYPE_DICTIONARY:
+		for k in (sc_v as Dictionary).keys():
+			run_stats_chosen[String(k)] = int((sc_v as Dictionary)[k])
+
+	_build_act1_run_plan(run_seed)
+	var target_idx: int = clampi(int(data.get("current_room_idx", 0)), 0, maxi(0, _room_plan.size() - 1))
+	visited_rooms.clear()
+	room_edges.clear()
+	var prev_g: Vector2i = Vector2i.ZERO
+	for i in range(target_idx):
+		var rcfg: Dictionary = _room_plan[i]
+		var gp: Vector2i = rcfg.get("grid", Vector2i(0, -i)) as Vector2i
+		visited_rooms[gp] = {"kind": String(rcfg["kind"]), "cleared": true, "shape": String(rcfg.get("shape", "rect"))}
+		if i > 0 and prev_g != gp:
+			room_edges.append([prev_g, gp])
+		prev_g = gp
+	current_grid_pos = prev_g
+	current_room_idx = target_idx - 1
+	run_started.emit()
+
+	var world := get_parent()
+	if world != null and world.has_method("set_lighting_mode"):
+		world.set_lighting_mode(true)
+	_load_room(target_idx, hero)
+
+	var saved_hp: int = int(data.get("hero_hp", -1))
+	if saved_hp > 0:
+		var hc := hero.get_node_or_null("HealthComponent")
+		if hc != null and "current_hp" in hc:
+			hc.current_hp = mini(int(hc.max_hp), saved_hp)
+			if hc.has_signal("health_changed"):
+				hc.health_changed.emit(hc.current_hp, hc.max_hp)
+	var saved_mp: float = float(data.get("hero_mp", -1.0))
+	if saved_mp >= 0.0 and "mana" in hero:
+		hero.mana = minf(float(hero.max_mana), saved_mp)
+	var saved_fl: int = int(data.get("hero_flasks", -1))
+	if saved_fl >= 0 and "flasks" in hero:
+		hero.flasks = saved_fl
+	if world != null:
+		var hud := world.get_node_or_null("Hud")
+		if hud != null and hud.has_method("show_toast"):
+			hud.show_toast("RESUMED RUN — ROOM %d/15" % (target_idx + 1), Color(0.55, 0.96, 0.82, 1.0))
 
 
 func is_room_cleared() -> bool:
