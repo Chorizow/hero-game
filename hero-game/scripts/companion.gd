@@ -11,6 +11,8 @@ const ItemData = preload("res://scripts/data/item_data.gd")
 const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const PartyProjectileScene = preload("res://scenes/projectiles/party_projectile.tscn")
+const AppearanceData = preload("res://scripts/data/appearance_data.gd")
+const SaveManager = preload("res://scripts/data/save_manager.gd")
 
 enum CommandMode {
 	GO,
@@ -208,18 +210,30 @@ func apply_vocation(p_vocation: String) -> void:
 	if _slash_visual != null:
 		_slash_visual.color = _slash_color
 	if _visual != null:
-		_visual.texture = null
-		var sheet_path := String(cfg["texture"]).replace(".png", "_sheet.png")
-		var sheet_tex := TextureLoader.load_tex(sheet_path)
-		if sheet_tex != null:
-			_visual.texture = sheet_tex
-			_visual.hframes = 4
-			_visual.vframes = 3 if sheet_tex.get_height() >= 84 else 1
-			_visual.frame_coords = Vector2i(0, 0)
-		else:
-			_visual.hframes = 1
-			_visual.vframes = 1
-			TextureLoader.ensure_texture(_visual, cfg["texture"])
+		var applied_custom := false
+		if is_permanent and not SaveManager.current_data.is_empty():
+			var pa_v: Variant = SaveManager.current_data.get("partner_appearance", {})
+			if typeof(pa_v) == TYPE_DICTIONARY and not (pa_v as Dictionary).is_empty():
+				var ctex := AppearanceData.build_character_sheet(pa_v as Dictionary)
+				if ctex != null:
+					_visual.texture = ctex
+					_visual.hframes = 4
+					_visual.vframes = 3
+					_visual.frame_coords = Vector2i(0, 0)
+					applied_custom = true
+		if not applied_custom:
+			_visual.texture = null
+			var sheet_path := String(cfg["texture"]).replace(".png", "_sheet.png")
+			var sheet_tex := TextureLoader.load_tex(sheet_path)
+			if sheet_tex != null:
+				_visual.texture = sheet_tex
+				_visual.hframes = 4
+				_visual.vframes = 3 if sheet_tex.get_height() >= 84 else 1
+				_visual.frame_coords = Vector2i(0, 0)
+			else:
+				_visual.hframes = 1
+				_visual.vframes = 1
+				TextureLoader.ensure_texture(_visual, cfg["texture"])
 		_visual.position = Vector2(0, -4)
 	if _health != null:
 		_health.max_hp = cfg["max_hp"]
@@ -581,6 +595,16 @@ func _update_visuals() -> void:
 	if _facing_indicator != null:
 		var offset := dir * 6.0
 		_facing_indicator.position = offset - (_facing_indicator.size * 0.5)
+
+
+func apply_custom_appearance(app: Dictionary) -> void:
+	if not is_permanent or _visual == null or app.is_empty():
+		return
+	var ctex := AppearanceData.build_character_sheet(app)
+	if ctex != null:
+		_visual.texture = ctex
+		_visual.hframes = 4
+		_visual.vframes = 3
 
 
 func apply_custom_equipment(inv: Node) -> void:

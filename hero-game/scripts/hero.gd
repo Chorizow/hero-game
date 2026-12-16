@@ -17,6 +17,7 @@ const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 const DeathPileScript = preload("res://scripts/world/death_pile.gd")
 const ParryIndicatorScript = preload("res://scripts/vfx/parry_indicator.gd")
 const PartyProjectileScene = preload("res://scenes/projectiles/party_projectile.tscn")
+const AppearanceData = preload("res://scripts/data/appearance_data.gd")
 
 @export_group("Movement & Sprint")
 @export var move_speed: float = 74.0
@@ -1559,6 +1560,16 @@ func apply_rpg_stats(p_max_stam: float, p_stam_regen: float, p_max_mana: float, 
 	skill_damage_mult = p_skill_mult
 	if _reach_cursor != null:
 		_reach_cursor.reach_radius = weapon_reach
+
+
+func apply_custom_appearance(app: Dictionary) -> void:
+	if _visual == null or app.is_empty():
+		return
+	var custom_tex := AppearanceData.build_character_sheet(app)
+	if custom_tex != null:
+		_visual.texture = custom_tex
+		_visual.hframes = 4
+		_visual.vframes = 3
 
 
 func set_weapon_appearance(weapon_id: String) -> void:

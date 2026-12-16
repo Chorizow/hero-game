@@ -6,8 +6,10 @@ const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const SettingsMenuScript = preload("res://scripts/ui/settings_menu.gd")
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
+const MusicPlayerScript = preload("res://scripts/audio/music_player.gd")
 
 const GAME_SCENE_PATH: String = "res://scenes/world/overworld.tscn"
+const CUSTOMIZER_SCENE_PATH: String = "res://scenes/ui/customizer_screen.tscn"
 
 var _anim_t: float = 0.0
 var _fireflies: Array[Dictionary] = []
@@ -40,6 +42,12 @@ func _ready() -> void:
 			"speed": rng.randf_range(0.8, 2.2),
 			"size": rng.randf_range(1.2, 2.4),
 		})
+
+	var music := Node.new()
+	music.name = "MusicPlayer"
+	music.set_script(MusicPlayerScript)
+	add_child(music)
+	music.play_track("title")
 
 	_build_ui()
 	_refresh_continue_button()
@@ -193,7 +201,7 @@ func _build_ui() -> void:
 
 	# Version footer
 	var ver_lbl := Label.new()
-	ver_lbl.text = "BETA v0.7.0  •  THE CONTINENT"
+	ver_lbl.text = "BETA v0.7.5  •  THE CONTINENT"
 	ver_lbl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	ver_lbl.offset_left = 14.0
 	ver_lbl.offset_top = -18.0
@@ -354,7 +362,7 @@ func _on_slot_selected(slot_idx: int) -> void:
 	SfxPlayer.play(self, "quest", 0.03)
 	if _slot_mode == "new":
 		SaveManager.start_new_game(slot_idx)
-		get_tree().change_scene_to_file(GAME_SCENE_PATH)
+		get_tree().change_scene_to_file(CUSTOMIZER_SCENE_PATH)
 	else:
 		if SaveManager.load_slot(slot_idx):
 			get_tree().change_scene_to_file(GAME_SCENE_PATH)

@@ -20,9 +20,14 @@ const StorageChestScript = preload("res://scripts/world/storage_chest.gd")
 const WorldDropScript = preload("res://scripts/world/world_drop.gd")
 const OrganicPathsScript = preload("res://scripts/world/organic_paths.gd")
 const SaveManager = preload("res://scripts/data/save_manager.gd")
+const MusicPlayerScript = preload("res://scripts/audio/music_player.gd")
+const WardrobeMirrorScript = preload("res://scripts/world/wardrobe_mirror.gd")
+const CustomizerMenuScript = preload("res://scripts/ui/customizer_menu.gd")
 
 var _current_biome: String = ""
 var _ambient: Node2D = null
+var _music: Node = null
+var _wardrobe_layer: CanvasLayer = null
 var _tagged_markers: Array[Dictionary] = [] # {marker, tag}
 
 @onready var _hero: Node2D = $Hero
@@ -47,6 +52,12 @@ func _ready() -> void:
 	_upgrade_roads_to_textured()
 	_setup_gungeon_bloom()
 	_setup_inventory_systems()
+
+	_music = Node.new()
+	_music.name = "MusicPlayer"
+	_music.set_script(MusicPlayerScript)
+	add_child(_music)
+	_music.play_track("haven")
 
 	_ambient = Node2D.new()
 	_ambient.name = "AmbientProps"
@@ -78,6 +89,7 @@ func _process(_delta: float) -> void:
 		_current_biome = biome
 		if _hud != null and _hud.has_method("show_biome_banner"):
 			_hud.show_biome_banner(biome)
+	_update_location_music()
 
 
 func _get_biome_at(pos: Vector2) -> String:
@@ -120,6 +132,13 @@ func _populate_world() -> void:
 	# 3) Sunken Crypt Dungeon Boss: Dread Warden
 	_spawn_boss(Vector2(-520, -470), "Dread Warden", "boss_warden", "res://assets/textures/boss_warden.png", Color(0.35, 0.88, 1.0, 1.0), 440, 300, 220)
 
+	# Haven Hamlet Wardrobe Mirror for re-customizing Hero & Partner anytime
+	var mirror := Node2D.new()
+	mirror.name = "WardrobeMirror"
+	mirror.set_script(WardrobeMirrorScript)
+	mirror.global_position = Vector2(-68, -42)
+	add_child(mirror)
+
 	_refresh_enemy_quest_markers()
 	if SaveManager.has_loaded_state:
 		SaveManager.apply_to_world(self)
@@ -127,6 +146,62 @@ func _populate_world() -> void:
 		SaveManager.apply_to_world(self)
 		SaveManager.pending_new_game = false
 		SaveManager.save_world_state(self)
+	call_deferred("apply_saved_appearances")
+
+
+func _update_location_music() -> void:
+	if _music == null or _hero == null or not is_instance_valid(_hero):
+		return
+	var near_boss := false
+	for b in get_tree().get_nodes_in_group("boss"):
+		var b2 := b as Node2D
+		if b2 != null and is_instance_valid(b2) and b2.global_position.distance_to(_hero.global_position) < 220.0:
+			near_boss = true
+			break
+	if near_boss:
+		_music.play_track("boss")
+	elif _hero.global_position.length() < 155.0:
+		_music.play_track("haven")
+	else:
+		_music.play_track("wilds")
+
+
+func apply_saved_appearances() -> void:
+	if SaveManager.current_data.is_empty():
+		return
+	var ha_v: Variant = SaveManager.current_data.get("hero_appearance", {})
+	if _hero != null and typeof(ha_v) == TYPE_DICTIONARY and _hero.has_method("apply_custom_appearance"):
+		_hero.apply_custom_appearance(ha_v as Dictionary)
+	var pa_v: Variant = SaveManager.current_data.get("partner_appearance", {})
+	var pname := String(SaveManager.current_data.get("partner_name", "Aegis"))
+	for comp in get_tree().get_nodes_in_group("companion"):
+		if comp != null and is_instance_valid(comp) and "is_permanent" in comp and bool(comp.is_permanent):
+			if typeof(pa_v) == TYPE_DICTIONARY and comp.has_method("apply_custom_appearance"):
+				comp.apply_custom_appearance(pa_v as Dictionary)
+			if "member_name" in comp:
+				comp.member_name = pname
+
+
+func open_wardrobe_customizer() -> void:
+	if _wardrobe_layer != null and is_instance_valid(_wardrobe_layer):
+		_wardrobe_layer.queue_free()
+	_wardrobe_layer = CanvasLayer.new()
+	_wardrobe_layer.layer = 29
+	_wardrobe_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	var cust := Control.new()
+	cust.set_script(CustomizerMenuScript)
+	cust.standalone_mode = false
+	cust.customization_applied.connect(func() -> void:
+		apply_saved_appearances()
+		auto_save("WARDROBE")
+		if _wardrobe_layer != null and is_instance_valid(_wardrobe_layer):
+			_wardrobe_layer.queue_free()
+			_wardrobe_layer = null
+		get_tree().paused = false
+	)
+	_wardrobe_layer.add_child(cust)
+	add_child(_wardrobe_layer)
+	get_tree().paused = true
 
 
 func auto_save(reason: String = "") -> void:
