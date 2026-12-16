@@ -1,9 +1,10 @@
 extends StaticBody2D
 
-# Haven Training Yard Dummy — lets the player test all 6 weapons, Hold-LMB Heavy Charges,
-# Guard/Stagger breaks, and live 3-second DPS right in Haven Hamlet!
+# Haven Training Yard Dummy — 32-bit weathered straw & burlap knight dummy
+# for testing all 50 weapons, Hold-LMB Heavy Charges, Stagger breaks, and 3-second DPS!
 
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
+const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const HealthScript = preload("res://scripts/components/health_component.gd")
@@ -11,6 +12,7 @@ const HurtboxScript = preload("res://scripts/components/hurtbox_component.gd")
 const PostureScript = preload("res://scripts/components/posture_component.gd")
 
 var _health: Node = null
+var _sprite: Sprite2D = null
 var _dps_label: Label = null
 var _hit_log: Array[Dictionary] = [] # {t, dmg}
 var _wobble: float = 0.0
@@ -22,6 +24,14 @@ func _ready() -> void:
 	add_to_group("training_dummy")
 	collision_layer = 4
 	collision_mask = 0
+
+	_sprite = Sprite2D.new()
+	_sprite.name = "DummySprite"
+	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	TextureLoader.ensure_texture(_sprite, "res://assets/textures/training_dummy.png")
+	_sprite.offset = Vector2(0.0, -15.0)
+	_sprite.position = Vector2(0.0, 5.0)
+	add_child(_sprite)
 
 	var cs := CollisionShape2D.new()
 	var sh := CircleShape2D.new()
@@ -43,7 +53,7 @@ func _ready() -> void:
 	hb.health_component = _health
 	var hcs := CollisionShape2D.new()
 	var hsh := RectangleShape2D.new()
-	hsh.size = Vector2(14.0, 18.0)
+	hsh.size = Vector2(16.0, 22.0)
 	hcs.shape = hsh
 	hb.add_child(hcs)
 	add_child(hb)
@@ -54,27 +64,27 @@ func _ready() -> void:
 	posture.set_script(PostureScript)
 	posture.max_posture = 90.0
 	posture.bar_width = 18.0
-	posture.bar_y_offset = -19.0
+	posture.bar_y_offset = -27.0
 	add_child(posture)
 
-	var tag: Dictionary = UiTheme.create_world_tag(self, "TRAINING DUMMY", -33.0, Color(1.0, 0.92, 0.58, 1.0), false, 45)
+	var tag: Dictionary = UiTheme.create_world_tag(self, "TRAINING DUMMY", -41.0, Color(1.0, 0.92, 0.58, 1.0), false, 45)
 	_dps_label = tag["label"] as Label
 
-	WorldShadow.attach(self, 6.5, 2.8, 6.0)
+	WorldShadow.attach(self, 7.5, 3.0, 6.0)
 
 
 func apply_stun(_duration: float, _source: Node2D = null) -> void:
-	_wobble = 0.42
-	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -14), "STAGGERED!", Color(1.0, 0.92, 0.42, 1.0))
+	_wobble = 0.48
+	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -18), "STAGGERED!", Color(1.0, 0.92, 0.42, 1.0))
 
 
 func _on_hurt(amount: int, _kb: Vector2, _src: Node2D) -> void:
 	_health.current_hp = _health.max_hp
-	_wobble = 0.35
+	_wobble = 0.38
 	_flash_t = 0.12
 	var now: float = float(Time.get_ticks_msec()) * 0.001
 	_hit_log.append({"t": now, "dmg": amount})
-	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -12), "-%d" % amount, Color(1.0, 0.90, 0.46, 1.0))
+	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -16), "-%d" % amount, Color(1.0, 0.90, 0.46, 1.0))
 
 
 func _process(delta: float) -> void:
@@ -82,6 +92,10 @@ func _process(delta: float) -> void:
 		_wobble = maxf(0.0, _wobble - delta * 2.4)
 	if _flash_t > 0.0:
 		_flash_t = maxf(0.0, _flash_t - delta)
+
+	if _sprite != null:
+		_sprite.rotation = sin(_wobble * 26.0) * _wobble * 0.45
+		_sprite.modulate = Color(1.9, 1.85, 1.7, 1.0) if _flash_t > 0.0 else Color.WHITE
 
 	var now: float = float(Time.get_ticks_msec()) * 0.001
 	var total: int = 0
@@ -95,19 +109,3 @@ func _process(delta: float) -> void:
 		_dps_label.text = "DPS: %d" % int(roundf(float(total) / 3.0))
 	else:
 		_dps_label.text = "TRAINING DUMMY"
-	queue_redraw()
-
-
-func _draw() -> void:
-	var tilt: float = sin(_wobble * 24.0) * _wobble * 6.0
-	var body_col := Color(1.0, 1.0, 1.0, 1.0) if _flash_t > 0.0 else Color(0.76, 0.58, 0.36, 1.0)
-	var wood_col := Color(0.42, 0.28, 0.16, 1.0)
-	# Wooden stand
-	draw_line(Vector2(0.0, 6.0), Vector2(tilt, -12.0), wood_col, 3.0)
-	draw_line(Vector2(-7.0 + tilt, -7.0), Vector2(7.0 + tilt, -7.0), wood_col, 2.4)
-	# Burlap torso & head
-	draw_rect(Rect2(Vector2(-5.0 + tilt, -11.0), Vector2(10.0, 10.0)), body_col)
-	draw_rect(Rect2(Vector2(floorf(tilt) - 4.0, -18.0), Vector2(8.0, 7.0)), body_col)
-	# Painted red bullseye target
-	draw_rect(Rect2(Vector2(floorf(tilt) - 3.0, -9.0), Vector2(6.0, 6.0)), Color(0.92, 0.24, 0.24, 1.0))
-	draw_rect(Rect2(Vector2(floorf(tilt) - 1.0, -7.0), Vector2(2.0, 2.0)), Color(1.0, 0.94, 0.80, 1.0))

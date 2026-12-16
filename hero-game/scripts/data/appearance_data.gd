@@ -76,15 +76,14 @@ const BOOT_HI: Color = Color(0.42, 0.28, 0.18, 1.0)
 const BOOT_SH: Color = Color(0.22, 0.14, 0.09, 1.0)
 
 
+const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
+
+
 static func build_character_sheet(app: Dictionary) -> ImageTexture:
-	# Use our high-craft 32-bit Dragon's Dogma 2 Hero 4x3 spritesheet (144x108)
-	# with optional subtle weathered cloak/tunic tinting so customization preserves 32-bit detail.
-	var base_tex: Texture2D = load("res://assets/textures/hero_sheet.png")
+	# Always load our fresh 32-bit Dragon's Dogma 2 Hero 4x3 spritesheet (144x108)
+	# directly via TextureLoader so stale .godot/imported caches can never show the old 16-bit sprite.
+	var base_tex: Texture2D = TextureLoader.load_tex("res://assets/textures/hero_sheet.png")
 	if base_tex == null:
-		var abs_p := ProjectSettings.globalize_path("res://assets/textures/hero_sheet.png")
-		var img_fb := Image.new()
-		if img_fb.load(abs_p) == OK:
-			return ImageTexture.create_from_image(img_fb)
 		return ImageTexture.new()
 	var img: Image = base_tex.get_image()
 	if img == null or img.is_empty():

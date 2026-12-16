@@ -66,7 +66,9 @@ var _door_triggered: bool = false
 var _nearby_door: Dictionary = {}
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 
-# Organic cavernous floor details (no uniform tile grid!)
+# 32-bit tiled floor & wall textures + organic weathering overlays
+var _floor_tex: Texture2D = null
+var _wall_tex: Texture2D = null
 var _earth_patches: Array[Dictionary] = []
 var _flagstones: Array[Dictionary] = []
 var _cracks: Array[Dictionary] = []
@@ -76,17 +78,33 @@ var _cavern_outcrops: Array[Rect2] = []
 func _ready() -> void:
 	z_index = -10
 	z_as_relative = false
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+	_load_theme_textures()
+
+
+func _load_theme_textures() -> void:
+	var floor_path: String = "res://assets/textures/dungeon_floor_verdant.png"
+	if room_theme == "ruin":
+		floor_path = "res://assets/textures/dungeon_floor_ruin.png"
+	elif room_theme == "sanctum":
+		floor_path = "res://assets/textures/dungeon_floor_sanctum.png"
+	_floor_tex = TextureLoader.load_tex(floor_path)
+	_wall_tex = TextureLoader.load_tex("res://assets/textures/dungeon_wall_tile.png")
 
 
 func configure(size_key: String, theme_key: String, pillar_count: int, seed_val: int, shape_key: String = "rect") -> void:
 	z_index = -10
 	z_as_relative = false
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	room_shape = shape_key
 	if shape_key == "square":
 		room_size = ROOM_SIZES["square"]
 	else:
 		room_size = ROOM_SIZES.get(size_key, Vector2(680.0, 440.0))
 	room_theme = theme_key
+	_load_theme_textures()
 	_entry_cooldown = 0.65
 	_door_triggered = false
 
@@ -534,66 +552,88 @@ func _draw() -> void:
 		wall_brick_col = Color(0.19, 0.27, 0.23, 1.0)
 		wall_top_col = Color(0.25, 0.34, 0.29, 1.0)
 
-	# Organic earth floor base (ZERO checkerboard grid!)
-	draw_rect(Rect2(Vector2(-hw, -hh), room_size), earth_base)
+	# 32-bit seamless tiled stone/earth floor (with subtle organic weathering overlays)
+	var floor_rect := Rect2(Vector2(-hw, -hh), room_size)
+	if _floor_tex != null:
+		draw_texture_rect(_floor_tex, floor_rect, true, Color(0.92, 0.90, 0.88, 1.0))
+		# Soft translucent damp shadow & moss veins to break up tile seams naturally
+		for ep in _earth_patches:
+			var p: Vector2 = ep["pos"]
+			var w: float = float(ep["w"])
+			var h: float = float(ep["h"])
+			var t: int = int(ep["tone"])
+			var base_c: Color = earth_dark if t != 2 else moss_col
+			var tint_c := Color(base_c.r, base_c.g, base_c.b, 0.24 if t != 2 else 0.20)
+			draw_rect(Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), tint_c)
+		for ck in _cracks:
+			var cp: Vector2 = ck["pos"]
+			var cl: int = int(ck["len"])
+			var cd: float = float(ck["dir"])
+			for s in range(cl):
+				draw_rect(Rect2(cp + Vector2(float(s) * 3.0, float(s) * cd * 1.5), Vector2(3.0, 1.0)), Color(ink.r, ink.g, ink.b, 0.36))
+	else:
+		draw_rect(floor_rect, earth_base)
+		for ep in _earth_patches:
+			var p: Vector2 = ep["pos"]
+			var w: float = float(ep["w"])
+			var h: float = float(ep["h"])
+			var t: int = int(ep["tone"])
+			var col: Color = earth_mid if t == 0 else (earth_dark if t == 1 else moss_col)
+			draw_rect(Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), col)
+		for fs in _flagstones:
+			var fp: Vector2 = fs["pos"]
+			var fw: float = float(fs["w"])
+			var fh: float = float(fs["h"])
+			var fk: int = int(fs["kind"])
+			var fc: Color = stone_a if (fk % 2 == 0) else stone_b
+			var fr := Rect2(fp - Vector2(fw * 0.5, fh * 0.5), Vector2(fw, fh))
+			draw_rect(fr, fc)
+			PixelDraw.draw_pixel_box_outline(self, fr, Color(ink.r, ink.g, ink.b, 0.55), 1.0)
 
-	# Stepped organic earth & moss veins
-	for ep in _earth_patches:
-		var p: Vector2 = ep["pos"]
-		var w: float = float(ep["w"])
-		var h: float = float(ep["h"])
-		var t: int = int(ep["tone"])
-		var col: Color = earth_mid if t == 0 else (earth_dark if t == 1 else moss_col)
-		draw_rect(Rect2(p - Vector2(w * 0.5, h * 0.5), Vector2(w, h)), col)
-		draw_rect(Rect2(p - Vector2(w * 0.36, h * 0.5 + 4.0), Vector2(w * 0.72, 4.0)), col)
-		draw_rect(Rect2(p - Vector2(w * 0.36, -h * 0.5), Vector2(w * 0.72, 4.0)), col)
+	# 3) Elevated 3/4 Perimeter Walls textured with 32-bit dungeon masonry
+	var wall_tint := Color(0.86, 0.88, 0.82, 1.0)
+	if room_theme == "ruin":
+		wall_tint = Color(0.84, 0.80, 0.88, 1.0)
+	elif room_theme == "sanctum":
+		wall_tint = Color(0.76, 0.88, 0.82, 1.0)
+	var cap_tint := Color(minf(1.0, wall_tint.r + 0.10), minf(1.0, wall_tint.g + 0.10), minf(1.0, wall_tint.b + 0.10), 1.0)
+	var side_tint := Color(wall_tint.r * 0.82, wall_tint.g * 0.82, wall_tint.b * 0.82, 1.0)
 
-	# Irregular scattered worn flagstones with consistent 1px dark outlines
-	for fs in _flagstones:
-		var fp: Vector2 = fs["pos"]
-		var fw: float = float(fs["w"])
-		var fh: float = float(fs["h"])
-		var fk: int = int(fs["kind"])
-		var fc: Color = stone_a if (fk % 2 == 0) else stone_b
-		var fr := Rect2(fp - Vector2(fw * 0.5, fh * 0.5), Vector2(fw, fh))
-		draw_rect(fr, fc)
-		draw_rect(Rect2(fr.position + Vector2(1.0, 1.0), Vector2(fw - 2.0, 1.0)), Color(1.0, 1.0, 1.0, 0.07))
-		PixelDraw.draw_pixel_box_outline(self, fr, Color(ink.r, ink.g, ink.b, 0.55), 1.0)
-
-	# Stepped floor cracks & gravel specks
-	for ck in _cracks:
-		var cp: Vector2 = ck["pos"]
-		var cl: int = int(ck["len"])
-		var cd: float = float(ck["dir"])
-		for s in range(cl):
-			draw_rect(Rect2(cp + Vector2(float(s) * 3.0, float(s) * cd * 1.5), Vector2(3.0, 1.0)), Color(ink.r, ink.g, ink.b, 0.72))
-
-	# 3) Elevated 3/4 Perimeter Walls with consistent 2px dark outlines
 	var top_cap := Rect2(Vector2(-hw - 18.0, -hh - wall_h - 14.0), Vector2(room_size.x + 36.0, 14.0))
 	var top_face := Rect2(Vector2(-hw - 18.0, -hh - wall_h), Vector2(room_size.x + 36.0, wall_h))
-	draw_rect(top_cap, wall_top_col)
-	draw_rect(top_face, wall_face_col)
-	_draw_wall_masonry(top_face, wall_brick_col, ink)
+	if _wall_tex != null:
+		draw_texture_rect(_wall_tex, top_cap, true, cap_tint)
+		draw_texture_rect(_wall_tex, top_face, true, wall_tint)
+		draw_rect(Rect2(Vector2(top_face.position.x, top_face.end.y - 6.0), Vector2(top_face.size.x, 6.0)), Color(0.04, 0.04, 0.06, 0.36))
+	else:
+		draw_rect(top_cap, wall_top_col)
+		draw_rect(top_face, wall_face_col)
+		_draw_wall_masonry(top_face, wall_brick_col, ink)
 	PixelDraw.draw_pixel_box_outline(self, top_cap, ink, 2.0)
 	PixelDraw.draw_pixel_box_outline(self, top_face, ink, 2.0)
 	# North wall cast shadow onto floor
-	draw_rect(Rect2(Vector2(-hw, -hh), Vector2(room_size.x, 12.0)), Color(0.03, 0.03, 0.05, 0.42))
+	draw_rect(Rect2(Vector2(-hw, -hh), Vector2(room_size.x, 12.0)), Color(0.03, 0.03, 0.05, 0.44))
 
 	var left_w := Rect2(Vector2(-hw - 18.0, -hh), Vector2(18.0, room_size.y + 18.0))
 	var right_w := Rect2(Vector2(hw, -hh), Vector2(18.0, room_size.y + 18.0))
 	var bot_w := Rect2(Vector2(-hw - 18.0, hh), Vector2(room_size.x + 36.0, 18.0))
-	draw_rect(left_w, wall_top_col)
-	draw_rect(right_w, wall_top_col)
-	draw_rect(bot_w, wall_face_col)
+	if _wall_tex != null:
+		draw_texture_rect(_wall_tex, left_w, true, side_tint)
+		draw_texture_rect(_wall_tex, right_w, true, side_tint)
+		draw_texture_rect(_wall_tex, bot_w, true, side_tint)
+	else:
+		draw_rect(left_w, wall_top_col)
+		draw_rect(right_w, wall_top_col)
+		draw_rect(bot_w, wall_face_col)
 	PixelDraw.draw_pixel_box_outline(self, left_w, ink, 2.0)
 	PixelDraw.draw_pixel_box_outline(self, right_w, ink, 2.0)
 	PixelDraw.draw_pixel_box_outline(self, bot_w, ink, 2.0)
 
 	# 4) Shape Cutout Walls & Cavern Rock Outcrops (elevated 3/4 masonry blocks)
 	for cr in _cutouts:
-		_draw_cutout_block(cr, wall_top_col, wall_face_col, wall_brick_col, ink)
+		_draw_cutout_block(cr, cap_tint, wall_tint, wall_brick_col, ink)
 	for out in _cavern_outcrops:
-		_draw_cutout_block(out, wall_top_col, wall_face_col, wall_brick_col, ink)
+		_draw_cutout_block(out, cap_tint, wall_tint, wall_brick_col, ink)
 
 	# 5) Wall-Aligned Carved Stone Archway Doors (flush into the N/E/W/S walls!)
 	var pulse: float = 0.78 + 0.22 * sin(_anim_t * 2.2)
@@ -635,13 +675,18 @@ func _draw_wall_masonry(face: Rect2, brick_col: Color, ink: Color) -> void:
 
 func _draw_cutout_block(cr: Rect2, top_col: Color, face_col: Color, brick_col: Color, ink: Color) -> void:
 	# Shadow below cutout
-	draw_rect(Rect2(Vector2(cr.position.x, cr.end.y), Vector2(cr.size.x, 8.0)), Color(0.03, 0.03, 0.05, 0.42))
+	draw_rect(Rect2(Vector2(cr.position.x, cr.end.y), Vector2(cr.size.x, 8.0)), Color(0.03, 0.03, 0.05, 0.44))
 	var face_h: float = minf(24.0, cr.size.y * 0.45)
 	var top_r := Rect2(cr.position, Vector2(cr.size.x, cr.size.y - face_h))
 	var face_r := Rect2(Vector2(cr.position.x, cr.end.y - face_h), Vector2(cr.size.x, face_h))
-	draw_rect(top_r, top_col)
-	draw_rect(face_r, face_col)
-	_draw_wall_masonry(face_r, brick_col, ink)
+	if _wall_tex != null:
+		draw_texture_rect(_wall_tex, top_r, true, top_col)
+		draw_texture_rect(_wall_tex, face_r, true, face_col)
+		draw_rect(Rect2(Vector2(face_r.position.x, face_r.end.y - 5.0), Vector2(face_r.size.x, 5.0)), Color(0.04, 0.04, 0.06, 0.36))
+	else:
+		draw_rect(top_r, top_col)
+		draw_rect(face_r, face_col)
+		_draw_wall_masonry(face_r, brick_col, ink)
 	PixelDraw.draw_pixel_box_outline(self, top_r, ink, 2.0)
 	PixelDraw.draw_pixel_box_outline(self, face_r, ink, 2.0)
 

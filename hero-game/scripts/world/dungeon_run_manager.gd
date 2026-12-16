@@ -1065,12 +1065,20 @@ func _check_room_clear() -> void:
 			return
 		var toast_msg: String = "ROOM CLEARED — PRESS [E] AT AN EXIT!"
 		if _room_kind == "defense":
-			if _defense_npc != null and is_instance_valid(_defense_npc) and _defense_npc.has_method("set_victory_safe"):
-				_defense_npc.set_victory_safe()
+			var saved_ward_name: String = "Pilgrim"
+			if _defense_npc != null and is_instance_valid(_defense_npc):
+				if "ward_name" in _defense_npc:
+					saved_ward_name = String(_defense_npc.ward_name)
+				if _defense_npc.has_method("set_victory_safe"):
+					_defense_npc.set_victory_safe()
 			if _defense_ward_alive and _active_room_node != null and is_instance_valid(_active_room_node):
 				var dpool: Array[String] = ItemData.get_drop_pool_for_tier(3 if current_room_idx >= 9 else 2)
 				_spawn_run_chest(_active_room_node.global_position + Vector2(0.0, -44.0), 58, 2, 2, _pick_unlocked_drop(dpool))
 				toast_msg = "WARD SAVED! BONUS TREASURE CHEST SPAWNED!"
+				var world_d := get_parent()
+				var pdb_d: Node = world_d.get_node_or_null("PortraitDialogBox") if world_d != null else null
+				if pdb_d != null and pdb_d.has_method("open_rescue_exchange"):
+					pdb_d.call_deferred("open_rescue_exchange", saved_ward_name)
 			else:
 				toast_msg = "SIEGE ENDED — PRESS [E] AT AN EXIT"
 		elif _room_kind == "ambush" and _active_room_node != null and is_instance_valid(_active_room_node):
