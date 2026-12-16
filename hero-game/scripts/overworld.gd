@@ -11,7 +11,6 @@ const InventoryManagerScript = preload("res://scripts/inventory_manager.gd")
 const TomeMenuScript = preload("res://scripts/ui/tome_menu.gd")
 const NpcDialogMenuScript = preload("res://scripts/ui/npc_dialog_menu.gd")
 const HubNpcScript = preload("res://scripts/world/hub_npc.gd")
-const StorageChestScript = preload("res://scripts/world/storage_chest.gd")
 const OrganicPathsScript = preload("res://scripts/world/organic_paths.gd")
 const SaveManager = preload("res://scripts/data/save_manager.gd")
 const MusicPlayerScript = preload("res://scripts/audio/music_player.gd")
@@ -30,6 +29,7 @@ var _current_biome: String = ""
 var _ambient: Node2D = null
 var _music: Node = null
 var _wardrobe_layer: CanvasLayer = null
+var _ambient_light: CanvasModulate = null
 
 @onready var _hero: Node2D = $Hero
 @onready var _hud: Node = $Hud
@@ -58,6 +58,7 @@ func _ready() -> void:
 	_upgrade_roads_to_textured()
 	_build_haven_sanctuary_walls()
 	_setup_gungeon_bloom()
+	_setup_torch_lighting()
 	_setup_inventory_systems()
 
 	_music = Node.new()
@@ -225,8 +226,7 @@ func _setup_bonfires_and_hub_npcs() -> void:
 	_spawn_hub_npc("Borrak", "blacksmith", "BLACKSMITH", "res://assets/textures/npc_blacksmith.png", Vector2(-112, 18))
 	_spawn_hub_npc("Maren", "merchant", "MERCHANT", "res://assets/textures/npc_merchant.png", Vector2(110, 14))
 	_spawn_hub_npc("Guildmaster Vex", "guildmaster", "GUILDMASTER", "res://assets/textures/npc_guildmaster.png", Vector2(74, -32))
-	var partner_nm: String = String(SaveManager.current_data.get("partner_name", "Aegis"))
-	_spawn_hub_npc(partner_nm, "partner", "PARTNER", "res://assets/textures/hero.png", Vector2(-46, 16))
+
 
 
 func _spawn_hub_npc(p_name: String, p_role: String, p_title: String, p_tex: String, pos: Vector2) -> void:
@@ -325,6 +325,25 @@ func _spawn_destructibles() -> void:
 		add_child(prop)
 
 
+
+func _setup_torch_lighting() -> void:
+	_ambient_light = CanvasModulate.new()
+	_ambient_light.name = "WorldAmbientLight"
+	# Warm twilight Haven tone so Hero's flickering torch & braziers pop with depth
+	_ambient_light.color = Color(0.56, 0.54, 0.64, 1.0)
+	add_child(_ambient_light)
+
+
+func set_lighting_mode(in_dungeon: bool) -> void:
+	if _ambient_light != null:
+		_ambient_light.color = Color(0.28, 0.27, 0.36, 1.0) if in_dungeon else Color(0.56, 0.54, 0.64, 1.0)
+	if _hero != null and _hero.has_method("set_torch_intensity"):
+		if in_dungeon:
+			_hero.set_torch_intensity(1.65, 2.05)
+		else:
+			_hero.set_torch_intensity(1.15, 1.65)
+
+
 func _setup_gungeon_bloom() -> void:
 	var we := WorldEnvironment.new()
 	we.name = "GungeonBloomEnv"
@@ -369,13 +388,7 @@ func _setup_inventory_systems() -> void:
 	if legacy_rpg != null:
 		legacy_rpg.visible = false
 		legacy_rpg.set_process_input(false)
-	var hub_chest := Node2D.new()
-	hub_chest.name = "HavenStorageChest"
-	hub_chest.set_script(StorageChestScript)
-	hub_chest.chest_title = "HAVEN STORAGE CHEST"
-	hub_chest.use_hub_chest = true
-	hub_chest.global_position = Vector2(-24, 30)
-	add_child(hub_chest)
+
 
 
 func _maybe_play_opening_cutscene() -> void:

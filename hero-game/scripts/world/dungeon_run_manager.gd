@@ -44,6 +44,10 @@ var _obj_layer: CanvasLayer = null
 var _obj_panel: PanelContainer = null
 var _obj_title_lbl: Label = null
 var _obj_status_lbl: Label = null
+var _trans_layer: CanvasLayer = null
+var _trans_bars: Array[ColorRect] = []
+var _is_transitioning: bool = false
+const RARE_DROP_POOL: Array[String] = ["claymore_greatsword", "twin_fang_blades", "shadow_daggers", "astral_staff", "yew_longbow", "vanguard_helm", "vanguard_cuirass", "shadowstep_hood", "emberweave_crown"]
 
 
 func _ready() -> void:
@@ -51,6 +55,7 @@ func _ready() -> void:
 	y_sort_enabled = true
 	z_index = 0
 	_build_objective_banner()
+	_build_room_transition_overlay()
 
 
 func _build_objective_banner() -> void:
@@ -59,23 +64,14 @@ func _build_objective_banner() -> void:
 	_obj_layer.layer = 12
 	add_child(_obj_layer)
 
-	var anchor := Control.new()
-	anchor.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	anchor.offset_top = 6
-	anchor.offset_bottom = 44
-	anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_obj_layer.add_child(anchor)
-
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	anchor.add_child(center)
-
 	_obj_panel = PanelContainer.new()
+	_obj_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_obj_panel.offset_left = 8.0
+	_obj_panel.offset_top = 8.0
 	_obj_panel.add_theme_stylebox_override("panel", UiTheme.get_parchment_dialog_style())
 	_obj_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_obj_panel.visible = false
-	center.add_child(_obj_panel)
+	_obj_layer.add_child(_obj_panel)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 2)
@@ -83,7 +79,7 @@ func _build_objective_banner() -> void:
 	_obj_panel.add_child(vb)
 
 	_obj_title_lbl = Label.new()
-	_obj_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_obj_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_obj_title_lbl.add_theme_font_override("font", UiTheme.get_pixel_font())
 	_obj_title_lbl.add_theme_font_size_override("font_size", 6)
 	_obj_title_lbl.add_theme_color_override("font_color", Color(0.22, 0.13, 0.08, 1.0))
@@ -91,12 +87,67 @@ func _build_objective_banner() -> void:
 	vb.add_child(_obj_title_lbl)
 
 	_obj_status_lbl = Label.new()
-	_obj_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_obj_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_obj_status_lbl.add_theme_font_override("font", UiTheme.get_pixel_font())
 	_obj_status_lbl.add_theme_font_size_override("font_size", 5)
 	_obj_status_lbl.add_theme_color_override("font_color", Color(0.64, 0.14, 0.14, 1.0))
 	_obj_status_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_obj_status_lbl)
+
+
+
+
+func _build_room_transition_overlay() -> void:
+	_trans_layer = CanvasLayer.new()
+	_trans_layer.name = "RoomTransitionShutter"
+	_trans_layer.layer = 40
+	add_child(_trans_layer)
+	_trans_bars.clear()
+	var bands: int = 8
+	var band_h: float = 360.0 / float(bands)
+	for i in range(bands):
+		var bar := ColorRect.new()
+		bar.color = Color(0.04, 0.03, 0.05, 1.0)
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar.position = Vector2(0.0, float(i) * band_h)
+		bar.size = Vector2(0.0, band_h + 1.0)
+		bar.visible = false
+		_trans_layer.add_child(bar)
+		_trans_bars.append(bar)
+
+
+func _play_room_transition(on_mid: Callable) -> void:
+	if _is_transitioning:
+		return
+	_is_transitioning = true
+	SfxPlayer.play(self, "click", 0.04)
+	var tw_in := create_tween()
+	tw_in.set_parallel(true)
+	for i in range(_trans_bars.size()):
+		var bar: ColorRect = _trans_bars[i]
+		bar.visible = true
+		bar.position.x = 0.0 if (i % 2 == 0) else 640.0
+		bar.size.x = 0.0
+		if i % 2 == 0:
+			tw_in.tween_property(bar, "size:x", 640.0, 0.16).set_delay(float(i) * 0.012)
+		else:
+			tw_in.tween_property(bar, "position:x", 0.0, 0.16).set_delay(float(i) * 0.012)
+			tw_in.tween_property(bar, "size:x", 640.0, 0.16).set_delay(float(i) * 0.012)
+	await tw_in.finished
+	if on_mid.is_valid():
+		on_mid.call()
+	var tw_out := create_tween()
+	tw_out.set_parallel(true)
+	for i in range(_trans_bars.size()):
+		var bar: ColorRect = _trans_bars[i]
+		if i % 2 == 0:
+			tw_out.tween_property(bar, "position:x", 640.0, 0.20).set_delay(float(i) * 0.012)
+		else:
+			tw_out.tween_property(bar, "size:x", 0.0, 0.20).set_delay(float(i) * 0.012)
+	await tw_out.finished
+	for bar in _trans_bars:
+		bar.visible = false
+	_is_transitioning = false
 
 
 func _refresh_objective_banner() -> void:
@@ -143,14 +194,19 @@ func _count_alive_enemies() -> int:
 
 
 func start_expedition(hero: Node2D) -> void:
-	if hero == null or not is_instance_valid(hero):
+	if hero == null or not is_instance_valid(hero) or _is_transitioning:
 		return
 	is_in_run = true
 	rooms_cleared = 0
 	run_seed = int(Time.get_unix_time_from_system()) % 99999
 	_build_act1_run_plan(run_seed)
 	run_started.emit()
-	_load_room(0, hero)
+	_play_room_transition(func() -> void:
+		var world := get_parent()
+		if world != null and world.has_method("set_lighting_mode"):
+			world.set_lighting_mode(true)
+		_load_room(0, hero)
+	)
 
 
 func _build_act1_run_plan(seed_val: int) -> void:
@@ -293,7 +349,8 @@ func _load_room(idx: int, hero: Node2D) -> void:
 		room.add_exit_door(String(ex["side"]), int(ex["next"]), String(ex["preview"]))
 
 	room.door_entered.connect(func(next_idx: int) -> void:
-		call_deferred("_load_room", next_idx, hero)
+		if not _is_transitioning:
+			_play_room_transition(func() -> void: _load_room(next_idx, hero))
 	)
 
 	# 3) Teleport Hero & Companions cleanly with physics interpolation & camera reset
@@ -316,6 +373,8 @@ func _load_room(idx: int, hero: Node2D) -> void:
 
 	var world := get_parent()
 	if world != null:
+		if world.has_method("set_lighting_mode"):
+			world.set_lighting_mode(false)
 		var music := world.get_node_or_null("MusicPlayer")
 		if music != null and music.has_method("play_track"):
 			if _room_kind == "boss":
@@ -468,6 +527,15 @@ func _on_run_enemy_died(enemy: Node2D, tag: String, xp_v: int, gold_v: int, is_b
 			dc.amount = gold_v
 			dc.global_position = (enemy.global_position if is_instance_valid(enemy) else RUN_ORIGIN) + Vector2(6.0, 0.0)
 			_actor_layer.add_child(dc)
+			var gear_chance: float = 0.45 if tag == "miniboss" else 0.06
+			if randf() <= gear_chance:
+				var dg := Node2D.new()
+				dg.set_script(WorldDropScript)
+				dg.drop_kind = "item"
+				dg.item_id = RARE_DROP_POOL[randi() % RARE_DROP_POOL.size()]
+				dg.qty = 1
+				dg.global_position = (enemy.global_position if is_instance_valid(enemy) else RUN_ORIGIN) + Vector2(-8.0, 6.0)
+				_actor_layer.add_child(dg)
 
 	_active_enemies.erase(enemy)
 	if is_bram:
@@ -526,6 +594,8 @@ func return_to_haven(hero: Node2D, banner_text: String, victory: bool) -> void:
 
 	var world := get_parent()
 	if world != null:
+		if world.has_method("set_lighting_mode"):
+			world.set_lighting_mode(false)
 		var music := world.get_node_or_null("MusicPlayer")
 		if music != null and music.has_method("play_track"):
 			music.play_track("haven")

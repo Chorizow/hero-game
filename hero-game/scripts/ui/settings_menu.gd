@@ -9,8 +9,9 @@ signal settings_changed
 
 var is_title_screen: bool = false
 
-var _active_tab: int = 0 # 0=GENERAL, 1=CONTROLS
+var _active_tab: int = 0 # 0=DISPLAY, 1=KEYS
 var _rebinding_action: String = ""
+var _rebinding_slot: int = 0
 
 var _panel: PanelContainer = null
 var _tab_gen_btn: Button = null
@@ -18,7 +19,7 @@ var _tab_ctrl_btn: Button = null
 var _general_box: VBoxContainer = null
 var _controls_box: VBoxContainer = null
 var _rebind_status: Label = null
-var _rebind_buttons: Dictionary = {}
+var _rebind_buttons: Dictionary = {} # action -> [btn0, btn1]
 
 var _zoom_label: Label = null
 var _ui_scale_label: Label = null
@@ -27,7 +28,6 @@ var _scroll_btn: Button = null
 var _look_btn: Button = null
 var _shake_btn: Button = null
 var _map_btn: Button = null
-var _hints_btn: Button = null
 var _headgear_btn: Button = null
 var _fullscreen_btn: Button = null
 
@@ -53,22 +53,41 @@ func _input(event: InputEvent) -> void:
 			var code: int = int(ke.physical_keycode) if ke.physical_keycode != KEY_NONE else int(ke.keycode)
 			if code == KEY_ESCAPE:
 				_rebinding_action = ""
-				_rebind_status.text = "Rebind cancelled."
+				_rebind_status.text = "CANCELLED"
 				_refresh_controls()
+			elif code == KEY_BACKSPACE:
+				GameSettings.clear_action_slot(_rebinding_action, _rebinding_slot)
+				_rebind_status.text = "CLEARED"
+				_rebinding_action = ""
+				SfxPlayer.play(self, "click", 0.04)
+				_refresh_controls()
+				settings_changed.emit()
 			elif code > 0:
-				GameSettings.rebind_action_key(_rebinding_action, code)
-				_rebind_status.text = "Bound %s to [%s]." % [_rebinding_action.to_upper(), OS.get_keycode_string(code as Key).to_upper()]
+				GameSettings.rebind_action_slot(_rebinding_action, _rebinding_slot, "key", code)
+				_rebind_status.text = "BOUND [%s]" % GameSettings.format_bind("key", code)
 				_rebinding_action = ""
 				SfxPlayer.play(self, "quest", 0.04)
 				_refresh_controls()
 				settings_changed.emit()
 			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton:
+		var me := event as InputEventMouseButton
+		if me.pressed:
+			var mcode: int = int(me.button_index)
+			if mcode in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_XBUTTON1, MOUSE_BUTTON_XBUTTON2]:
+				GameSettings.rebind_action_slot(_rebinding_action, _rebinding_slot, "mb", mcode)
+				_rebind_status.text = "BOUND [%s]" % GameSettings.format_bind("mb", mcode)
+				_rebinding_action = ""
+				SfxPlayer.play(self, "quest", 0.04)
+				_refresh_controls()
+				settings_changed.emit()
+				get_viewport().set_input_as_handled()
 
 
 func _build_ui() -> void:
 	var backdrop := ColorRect.new()
 	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
-	backdrop.color = Color(0.02, 0.02, 0.04, 0.65)
+	backdrop.color = Color(0.02, 0.02, 0.04, 0.68)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(backdrop)
 
@@ -96,14 +115,14 @@ func _build_ui() -> void:
 	vbox.add_child(header)
 
 	var title := Label.new()
-	title.text = "PAUSE & SETTINGS"
+	title.text = "SETTINGS"
 	title.add_theme_font_size_override("font_size", 6)
 	title.add_theme_color_override("font_color", Color(1.0, 0.90, 0.48, 1.0))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 
 	var close_x := Button.new()
-	close_x.text = "RESUME [ESC]"
+	close_x.text = "ESC"
 	close_x.pressed.connect(close_menu)
 	header.add_child(close_x)
 
@@ -112,13 +131,13 @@ func _build_ui() -> void:
 	tab_row.add_theme_constant_override("separation", 4)
 	vbox.add_child(tab_row)
 	_tab_gen_btn = Button.new()
-	_tab_gen_btn.text = "GAMEPLAY & DISPLAY"
+	_tab_gen_btn.text = "DISPLAY"
 	_tab_gen_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tab_gen_btn.pressed.connect(func() -> void: _switch_tab(0))
 	tab_row.add_child(_tab_gen_btn)
 
 	_tab_ctrl_btn = Button.new()
-	_tab_ctrl_btn.text = "HOTKEYS / REBIND"
+	_tab_ctrl_btn.text = "KEYBINDS (x2)"
 	_tab_ctrl_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tab_ctrl_btn.pressed.connect(func() -> void: _switch_tab(1))
 	tab_row.add_child(_tab_ctrl_btn)
@@ -168,7 +187,7 @@ func _build_ui() -> void:
 		foot.add_child(save_btn)
 
 		var title_btn := Button.new()
-		title_btn.text = "SAVE & TITLE"
+		title_btn.text = "TITLE"
 		title_btn.pressed.connect(_on_save_and_title_pressed)
 		foot.add_child(title_btn)
 
@@ -198,84 +217,102 @@ func _step_volume(delta_val: float) -> void:
 
 
 func _build_general_tab() -> void:
-	_zoom_label = _add_stepper_row(_general_box, "CAMERA ZOOM",
+	_zoom_label = _add_stepper_row(_general_box, "ZOOM",
 		_step_zoom.bind(-GameSettings.ZOOM_STEP),
 		_step_zoom.bind(GameSettings.ZOOM_STEP))
 
-	_ui_scale_label = _add_stepper_row(_general_box, "HUD UI SCALE",
+	_ui_scale_label = _add_stepper_row(_general_box, "UI SCALE",
 		_step_ui_scale.bind(-GameSettings.UI_SCALE_STEP),
 		_step_ui_scale.bind(GameSettings.UI_SCALE_STEP))
 
-	_vol_label = _add_stepper_row(_general_box, "MASTER SFX VOLUME",
+	_vol_label = _add_stepper_row(_general_box, "SFX VOL",
 		_step_volume.bind(-0.1),
 		_step_volume.bind(0.1))
 
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	_general_box.add_child(grid)
+
+	_fullscreen_btn = Button.new()
+	_fullscreen_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fullscreen_btn.pressed.connect(func() -> void:
+		GameSettings.toggle_fullscreen()
+		_on_setting_changed()
+	)
+	grid.add_child(_fullscreen_btn)
+
 	_headgear_btn = Button.new()
-	_headgear_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_headgear_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_headgear_btn.pressed.connect(func() -> void:
 		GameSettings.hide_headgear = not GameSettings.hide_headgear
 		GameSettings.save_settings()
 		_on_setting_changed()
 	)
-	_general_box.add_child(_headgear_btn)
+	grid.add_child(_headgear_btn)
 
-	_fullscreen_btn = Button.new()
-	_fullscreen_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_fullscreen_btn.pressed.connect(func() -> void:
-		GameSettings.toggle_fullscreen()
+	_shake_btn = Button.new()
+	_shake_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_shake_btn.pressed.connect(func() -> void:
+		GameSettings.cycle_shake()
 		_on_setting_changed()
 	)
-	_general_box.add_child(_fullscreen_btn)
+	grid.add_child(_shake_btn)
+
+	_map_btn = Button.new()
+	_map_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_map_btn.pressed.connect(func() -> void:
+		GameSettings.cycle_minimap_size()
+		_on_setting_changed()
+	)
+	grid.add_child(_map_btn)
 
 	_scroll_btn = Button.new()
-	_scroll_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_scroll_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll_btn.pressed.connect(func() -> void:
 		GameSettings.scroll_wheel_zoom = not GameSettings.scroll_wheel_zoom
 		GameSettings.save_settings()
 		_on_setting_changed()
 	)
-	_general_box.add_child(_scroll_btn)
+	grid.add_child(_scroll_btn)
 
 	_look_btn = Button.new()
-	_look_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_look_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_look_btn.pressed.connect(func() -> void:
 		GameSettings.camera_look_ahead = not GameSettings.camera_look_ahead
 		GameSettings.save_settings()
 		_on_setting_changed()
 	)
-	_general_box.add_child(_look_btn)
-
-	_shake_btn = Button.new()
-	_shake_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_shake_btn.pressed.connect(func() -> void:
-		GameSettings.cycle_shake()
-		_on_setting_changed()
-	)
-	_general_box.add_child(_shake_btn)
-
-	_map_btn = Button.new()
-	_map_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_map_btn.pressed.connect(func() -> void:
-		GameSettings.cycle_minimap_size()
-		_on_setting_changed()
-	)
-	_general_box.add_child(_map_btn)
-
-	_hints_btn = Button.new()
-	_hints_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_hints_btn.pressed.connect(func() -> void:
-		GameSettings.show_hints = not GameSettings.show_hints
-		GameSettings.save_settings()
-		_on_setting_changed()
-	)
-	_general_box.add_child(_hints_btn)
+	grid.add_child(_look_btn)
 
 
 func _build_controls_tab() -> void:
 	_rebind_status = Label.new()
-	_rebind_status.text = "Click any action to rebind its key (ESC cancels)."
+	_rebind_status.text = "CLICK SLOT • KEY/MB • BKSP CLEAR"
 	_rebind_status.add_theme_color_override("font_color", Color(0.95, 0.88, 0.56, 1.0))
 	_controls_box.add_child(_rebind_status)
+
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 4)
+	_controls_box.add_child(hdr)
+	var h0 := Label.new()
+	h0.text = "ACTION"
+	h0.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h0.add_theme_color_override("font_color", Color(0.75, 0.68, 0.52, 1.0))
+	hdr.add_child(h0)
+	var h1 := Label.new()
+	h1.text = "BIND 1"
+	h1.custom_minimum_size = Vector2(56, 0)
+	h1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	h1.add_theme_color_override("font_color", Color(0.75, 0.68, 0.52, 1.0))
+	hdr.add_child(h1)
+	var h2 := Label.new()
+	h2.text = "BIND 2"
+	h2.custom_minimum_size = Vector2(56, 0)
+	h2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	h2.add_theme_color_override("font_color", Color(0.75, 0.68, 0.52, 1.0))
+	hdr.add_child(h2)
 
 	_rebind_buttons.clear()
 	for entry in GameSettings.REBINDABLE_ACTIONS:
@@ -289,16 +326,23 @@ func _build_controls_tab() -> void:
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(lbl)
 
-		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(72, 0)
-		btn.pressed.connect(_start_rebind.bind(act))
-		row.add_child(btn)
-		_rebind_buttons[act] = btn
+		var b0 := Button.new()
+		b0.custom_minimum_size = Vector2(56, 0)
+		b0.pressed.connect(_start_rebind.bind(act, 0))
+		row.add_child(b0)
+
+		var b1 := Button.new()
+		b1.custom_minimum_size = Vector2(56, 0)
+		b1.pressed.connect(_start_rebind.bind(act, 1))
+		row.add_child(b1)
+
+		_rebind_buttons[act] = [b0, b1]
 
 
-func _start_rebind(action_name: String) -> void:
+func _start_rebind(action_name: String, slot: int) -> void:
 	_rebinding_action = action_name
-	_rebind_status.text = "PRESS A NEW KEY FOR %s... (ESC TO CANCEL)" % action_name.to_upper()
+	_rebinding_slot = slot
+	_rebind_status.text = "PRESS KEY / MOUSE FOR %s #%d (ESC)" % [action_name.to_upper(), slot + 1]
 	SfxPlayer.play(self, "click", 0.03)
 	_refresh_controls()
 
@@ -386,19 +430,20 @@ func _refresh() -> void:
 	_zoom_label.text = "%.2fx" % GameSettings.camera_zoom
 	_ui_scale_label.text = "%d%%" % int(roundf(GameSettings.ui_scale * 100.0))
 	_vol_label.text = "%d%%" % int(roundf(GameSettings.master_volume * 100.0))
-	_headgear_btn.text = "HIDE HEADGEAR: %s" % ("ON" if GameSettings.hide_headgear else "OFF")
-	_fullscreen_btn.text = "DISPLAY MODE: %s" % ("FULLSCREEN" if GameSettings.fullscreen else "WINDOWED")
-	_scroll_btn.text = "SCROLL WHEEL ZOOM: %s" % ("ON" if GameSettings.scroll_wheel_zoom else "OFF")
-	_look_btn.text = "CAMERA LOOK-AHEAD: %s" % ("ON" if GameSettings.camera_look_ahead else "OFF")
-	_shake_btn.text = "SCREEN SHAKE: %s" % GameSettings.get_shake_label()
-	_map_btn.text = "MINIMAP SIZE: %s" % GameSettings.get_minimap_label()
-	_hints_btn.text = "HUD HINTS: %s" % ("ON" if GameSettings.show_hints else "OFF")
+	_headgear_btn.text = "HELM: %s" % ("HIDE" if GameSettings.hide_headgear else "SHOW")
+	_fullscreen_btn.text = "WIN: %s" % ("FULL" if GameSettings.fullscreen else "WIN")
+	_scroll_btn.text = "WHEEL: %s" % ("ON" if GameSettings.scroll_wheel_zoom else "OFF")
+	_look_btn.text = "LOOK: %s" % ("ON" if GameSettings.camera_look_ahead else "OFF")
+	_shake_btn.text = "SHAKE: %s" % GameSettings.get_shake_label()
+	_map_btn.text = "MAP: %s" % GameSettings.get_minimap_label()
 
 
 func _refresh_controls() -> void:
 	for act in _rebind_buttons.keys():
-		var btn: Button = _rebind_buttons[act]
-		if _rebinding_action == act:
-			btn.text = "[PRESS KEY]"
-		else:
-			btn.text = "[%s]" % GameSettings.get_action_key_label(act)
+		var pair: Array = _rebind_buttons[act]
+		for s in range(2):
+			var btn: Button = pair[s]
+			if _rebinding_action == act and _rebinding_slot == s:
+				btn.text = "[...]"
+			else:
+				btn.text = "[%s]" % GameSettings.get_action_bind_label(act, s)

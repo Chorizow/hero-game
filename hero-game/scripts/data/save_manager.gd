@@ -2,7 +2,7 @@ extends RefCounted
 
 const SAVE_DIR: String = "user://saves"
 const MAX_SLOTS: int = 3
-const SAVE_VERSION: String = "0.9.1"
+const SAVE_VERSION: String = "0.9.5"
 
 static var active_slot: int = 1
 static var has_loaded_state: bool = false
@@ -67,10 +67,7 @@ static func create_default_data(slot_idx: int) -> Dictionary:
 		},
 		"inventory": {},
 		"party": {
-			"permanent_name": "Aegis",
-			"permanent_vocation": "fighter",
-			"npc_slot_indices": [0, 1],
-			"unlocked_companions": ["sera", "kael"],
+			"hired_adventurer_idx": -1,
 		},
 		"quests": {},
 		"relationships": {
@@ -231,15 +228,9 @@ static func save_world_state(world: Node, slot_idx: int = -1) -> bool:
 
 		var party: Node = world.get_node_or_null("PartyManager")
 		if party != null:
-			var slot_arr: Array = []
-			for idx_v in party.npc_slot_indices:
-				slot_arr.append(int(idx_v))
 			current_data["party"] = {
-				"permanent_name": String(party.permanent_name),
-				"permanent_vocation": String(party.permanent_vocation),
-				"npc_slot_indices": slot_arr,
+				"hired_adventurer_idx": int(party.hired_adventurer_idx) if "hired_adventurer_idx" in party else -1,
 			}
-			current_data["partner_name"] = String(party.permanent_name)
 
 		var qm: Node = world.get_node_or_null("QuestManager")
 		if qm != null and "quests" in qm:
@@ -323,12 +314,8 @@ static func apply_to_world(world: Node) -> void:
 	var pt_v: Variant = current_data.get("party", {})
 	if party != null and typeof(pt_v) == TYPE_DICTIONARY and not (pt_v as Dictionary).is_empty():
 		var ptd: Dictionary = pt_v
-		party.permanent_name = String(ptd.get("permanent_name", current_data.get("partner_name", "Aegis")))
-		party.permanent_vocation = String(ptd.get("permanent_vocation", "fighter"))
-		var slots_v: Variant = ptd.get("npc_slot_indices", [0, 1])
-		if typeof(slots_v) == TYPE_ARRAY and (slots_v as Array).size() >= 2:
-			party.npc_slot_indices[0] = int((slots_v as Array)[0])
-			party.npc_slot_indices[1] = int((slots_v as Array)[1])
+		if "hired_adventurer_idx" in party:
+			party.hired_adventurer_idx = int(ptd.get("hired_adventurer_idx", -1))
 		party.call_deferred("rebuild_party")
 
 	var qm: Node = world.get_node_or_null("QuestManager")

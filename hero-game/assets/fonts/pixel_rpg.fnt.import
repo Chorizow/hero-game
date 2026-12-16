@@ -1,0 +1,17 @@
+[remap]
+
+importer="font_data_bmfont"
+type="FontFile"
+uid="uid://c8kcjqrblf11r"
+path="res://.godot/imported/pixel_rpg.fnt-b514dec22296e1cbcceb7dd26ffb4594.fontdata"
+
+[deps]
+
+source_file="res://assets/fonts/pixel_rpg.fnt"
+dest_files=["res://.godot/imported/pixel_rpg.fnt-b514dec22296e1cbcceb7dd26ffb4594.fontdata"]
+
+[params]
+
+fallbacks=[]
+compress=true
+scaling_mode=2

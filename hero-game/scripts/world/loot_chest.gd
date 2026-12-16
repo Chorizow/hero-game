@@ -3,15 +3,29 @@ extends Node2D
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
-const RpgData = preload("res://scripts/data/rpg_data.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const InteractFocus = preload("res://scripts/world/interact_focus.gd")
+
+const RARE_GEAR_POOL: Array[String] = [
+	"claymore_greatsword",
+	"twin_fang_blades",
+	"shadow_daggers",
+	"astral_staff",
+	"yew_longbow",
+	"vanguard_helm",
+	"vanguard_cuirass",
+	"shadowstep_hood",
+	"shadowstep_coat",
+	"emberweave_crown",
+	"emberweave_robe",
+]
 
 @export var gold_reward: int = 55
 @export var ore_reward: int = 2
 @export var ember_reward: int = 1
 @export var weapon_reward_id: String = ""
+@export var gear_drop_chance: float = 0.28
 @export var interact_radius: float = 30.0
 
 var is_opened: bool = false
@@ -56,26 +70,32 @@ func _open_chest() -> void:
 	var world := get_parent()
 	var pm: Node = world.get_node_or_null("ProgressionManager") if world != null else null
 	var inv: Node = world.get_node_or_null("InventoryManager") if world != null else null
-	var hud: Node = world.get_node_or_null("Hud") if world != null else null
 	if pm != null:
 		pm.grant_rewards(25, 0 if inv != null else gold_reward, ore_reward, ember_reward, global_position)
-		if weapon_reward_id != "" and not pm.owned_weapons.has(weapon_reward_id):
-			pm.owned_weapons[weapon_reward_id] = 0
-			pm.progression_changed.emit()
-			var w: Dictionary = RpgData.get_weapon(weapon_reward_id)
-			CombatVfx.spawn_popup(world, global_position + Vector2(0, -18), "FOUND: " + w["name"].to_upper() + "!", Color(1.0, 0.92, 0.42, 1.0))
-			if hud != null and hud.has_method("show_toast"):
-				hud.show_toast("FOUND WEAPON: " + w["name"].to_upper(), Color(1.0, 0.92, 0.42, 1.0))
-	if inv != null and gold_reward > 0 and world != null:
-		var drop_script := load("res://scripts/world/world_drop.gd")
-		if drop_script != null:
+
+	var drop_script := load("res://scripts/world/world_drop.gd")
+	if world != null and drop_script != null:
+		if gold_reward > 0:
 			var c := Node2D.new()
 			c.set_script(drop_script)
 			c.drop_kind = "coin"
 			c.item_id = "coin_silver"
 			c.amount = gold_reward
-			c.global_position = global_position + Vector2(0, 6)
+			c.global_position = global_position + Vector2(0.0, 6.0)
 			world.add_child(c)
+
+		# Rare Ground-Swap gear drop (far less common; pops physically onto the floor!)
+		var gear_to_drop: String = weapon_reward_id
+		if gear_to_drop == "" and randf() <= gear_drop_chance:
+			gear_to_drop = RARE_GEAR_POOL[randi() % RARE_GEAR_POOL.size()]
+		if gear_to_drop != "":
+			var g := Node2D.new()
+			g.set_script(drop_script)
+			g.drop_kind = "item"
+			g.item_id = gear_to_drop
+			g.qty = 1
+			g.global_position = global_position + Vector2(0.0, 12.0)
+			world.add_child(g)
 
 	CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.88, 0.38, 0.85), 6.0, 30.0, 0.28)
 	CombatVfx.spawn_sparks(world, global_position, Vector2.UP, Color(1.0, 0.9, 0.42, 1.0), 10, 2.2, 22.0, 56.0)

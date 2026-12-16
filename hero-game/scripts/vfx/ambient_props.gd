@@ -6,9 +6,10 @@ const RadialGlowScript = preload("res://scripts/vfx/radial_glow.gd")
 
 var _time: float = 0.0
 var _sway_items: Array[Dictionary] = [] # {sprite, phase, amp, speed}
-var _braziers: Array[Dictionary] = [] # {sprite, glow, phase}
+var _braziers: Array[Dictionary] = [] # {sprite, glow, light, phase}
 var _particles: Array[Dictionary] = [] # {pos, vel, col, size, life, max_life, biome}
 var _wind_streaks: Array[Dictionary] = [] # {pos, len, speed, alpha}
+var _brazier_light_tex: ImageTexture = null
 
 
 func _ready() -> void:
@@ -16,12 +17,42 @@ func _ready() -> void:
 	_init_particles()
 
 
+func _get_brazier_light_tex() -> ImageTexture:
+	if _brazier_light_tex != null:
+		return _brazier_light_tex
+	var img := Image.create(96, 96, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var cx: float = 47.5
+	var cy: float = 47.5
+	var max_r: float = 46.0
+	for y in range(0, 96, 2):
+		for x in range(0, 96, 2):
+			var dx: float = (float(x) + 0.5) - cx
+			var dy: float = (float(y) + 0.5) - cy
+			var d: float = sqrt(dx * dx + dy * dy) / max_r
+			if d >= 1.0:
+				continue
+			var band: float = floor((1.0 - d) * 6.0) / 6.0
+			var inten: float = clampf(band * band * 0.85 + band * 0.22, 0.0, 1.0)
+			var col := Color(1.0, 0.72, 0.36, inten)
+			img.set_pixel(x, y, col)
+			img.set_pixel(x + 1, y, col)
+			img.set_pixel(x, y + 1, col)
+			img.set_pixel(x + 1, y + 1, col)
+	_brazier_light_tex = ImageTexture.create_from_image(img)
+	return _brazier_light_tex
+
+
 func spawn_sway_foliage(parent_y_sort: Node2D, pos: Vector2, tex_path: String, phase: float, amp: float = 0.14) -> void:
 	var sp := Sprite2D.new()
-	sp.texture = TextureLoader.load_tex(tex_path)
+	var tex := TextureLoader.load_tex(tex_path)
+	sp.texture = tex
 	sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	sp.position = pos
-	sp.offset = Vector2(0, -4)
+	if tex != null:
+		sp.offset = Vector2(0.0, -float(tex.get_height()) * 0.45)
+	else:
+		sp.offset = Vector2(0, -4)
 	sp.z_index = 0
 	parent_y_sort.add_child(sp)
 	_sway_items.append({
@@ -48,12 +79,17 @@ func spawn_static_prop(parent_y_sort: Node2D, pos: Vector2, tex_path: String, sh
 		holder = Node2D.new()
 	holder.position = pos
 	var sp := Sprite2D.new()
-	sp.texture = TextureLoader.load_tex(tex_path)
+	var tex := TextureLoader.load_tex(tex_path)
+	sp.texture = tex
 	sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	sp.position = Vector2(0, y_offset)
+	# Ground sprite base flush onto shadow at y = 0 so untouchable props never float!
+	if tex != null:
+		sp.position = Vector2(0.0, -float(tex.get_height()) * 0.5 + 3.0)
+	else:
+		sp.position = Vector2(0.0, y_offset)
 	holder.add_child(sp)
 	if shadow_rx > 0.0:
-		WorldShadow.attach(holder, shadow_rx, shadow_rx * 0.42, 3.0)
+		WorldShadow.attach(holder, shadow_rx, maxf(2.5, shadow_rx * 0.38), 1.0)
 	parent_y_sort.add_child(holder)
 	return holder
 
@@ -67,17 +103,28 @@ func spawn_brazier(parent_y_sort: Node2D, pos: Vector2, phase: float) -> void:
 	glow.position = Vector2(0.0, -5.0)
 	glow.z_index = -1
 	holder.add_child(glow)
+
+	var pt_light := PointLight2D.new()
+	pt_light.texture = _get_brazier_light_tex()
+	pt_light.color = Color(1.0, 0.68, 0.30, 1.0)
+	pt_light.energy = 0.95
+	pt_light.texture_scale = 1.25
+	pt_light.blend_mode = Light2D.BLEND_MODE_ADD
+	pt_light.position = Vector2(0.0, -7.0)
+	holder.add_child(pt_light)
+
 	var sp := holder.get_child(1) as Sprite2D
 	_braziers.append({
 		"sprite": sp,
 		"glow": glow,
+		"light": pt_light,
 		"phase": phase,
 	})
 
 
 func _init_particles() -> void:
 	for i in range(42):
-		var biome := i % 3 # 0=verdant, 1=ashen, 2=crypt
+		var biome := i % 3
 		_particles.append(_make_particle(biome))
 	for _j in range(10):
 		_wind_streaks.append({
@@ -134,11 +181,14 @@ func _process(delta: float) -> void:
 		var pulse := 0.5 + 0.5 * sin(_time * 8.5 + float(b["phase"]))
 		var sp: Sprite2D = b["sprite"]
 		var glow: Node2D = b["glow"]
+		var lt: PointLight2D = b.get("light", null)
 		if sp != null and is_instance_valid(sp):
 			sp.scale = Vector2(lerpf(0.96, 1.04, pulse), lerpf(0.96, 1.06, pulse))
 			sp.skew = sin(_time * 5.2 + float(b["phase"])) * 0.06
 		if glow != null and is_instance_valid(glow) and glow.has_method("set_pulse"):
 			glow.set_pulse(lerpf(0.14, 0.26, pulse))
+		if lt != null and is_instance_valid(lt):
+			lt.energy = lerpf(0.84, 1.12, pulse)
 
 	for i in range(_particles.size()):
 		var p: Dictionary = _particles[i]

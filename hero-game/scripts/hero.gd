@@ -180,6 +180,10 @@ var _empowered_strike_timer: float = 0.0
 var _slowmo_active: bool = false
 var _active_posture_dmg: float = 16.0
 var _magnet_lunge_speed: float = 0.0
+var _torch_light: PointLight2D = null
+var _torch_time: float = 0.0
+var _torch_base_energy: float = 1.25
+var _torch_base_scale: float = 1.75
 
 @onready var _visual: Sprite2D = $Visual
 @onready var _facing_indicator: ColorRect = $FacingIndicator
@@ -273,6 +277,7 @@ func _ready() -> void:
 	add_child(_parry_indicator)
 
 	WorldShadow.attach(self, 5.5, 2.6, 7.0)
+	_setup_torch_light()
 	apply_camera_settings()
 	_update_visuals()
 
@@ -891,7 +896,7 @@ func _try_cast_skill(slot_idx: int) -> bool:
 	if cfg.is_empty():
 		return false
 
-	var stam_cost: float = float(cfg.get("stamina", 0.0))
+	var stam_cost: float = maxf(16.0, float(cfg.get("stamina", 18.0)))
 	var mp_cost: float = float(cfg.get("mana", 0.0))
 	if current_mana < mp_cost:
 		CombatVfx.spawn_popup(get_parent(), global_position, "LOW MANA", Color(0.45, 0.75, 1.0, 1.0))
@@ -1303,8 +1308,20 @@ func _apply_skill_hit_to_enemy(enemy: Node2D, damage: int, knock_dir: Vector2, k
 	return landed
 
 
+func _get_light_attack_stamina_cost() -> float:
+	if weapon_style == "greatsword" or weapon_style == "melee_2h" or weapon_two_handed:
+		return 16.0
+	if weapon_style in ["daggers", "dual_swords", "wand"]:
+		return 10.0
+	return 12.0
+
+
 func _try_light_attack() -> bool:
 	if _is_attacking or _is_charging_heavy or _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0 or _attack_cooldown_timer > 0.0:
+		return false
+	var light_stam: float = _get_light_attack_stamina_cost()
+	if current_stamina < light_stam:
+		CombatVfx.spawn_popup(get_parent(), global_position, "LOW STAM", Color(1.0, 0.82, 0.35, 1.0))
 		return false
 	_is_sprinting = false
 	if _is_guarding:
@@ -1328,6 +1345,7 @@ func _try_light_attack() -> bool:
 				CombatVfx.spawn_popup(world, global_position, "LOW MANA!", Color(0.45, 0.78, 1.0, 1.0))
 				return false
 
+		_consume_stamina(light_stam)
 		_is_attacking = true
 		var spd := maxf(0.45, weapon_speed_mult)
 		_attack_timer = 0.14 / spd
@@ -1347,6 +1365,7 @@ func _try_light_attack() -> bool:
 		return true
 
 	# Melee weapon styles: Elden Ring 3-phase weighty cadence (Windup -> Active Swing -> Recovery)
+	_consume_stamina(light_stam)
 	var idx := clampi(_combo_step, 0, COMBO_DAMAGES.size() - 1)
 	var spd_m := maxf(0.45, weapon_speed_mult * float(_tree_mods.get("atk_speed_mult", 1.0)))
 	_is_attacking = true
@@ -1670,7 +1689,8 @@ func modify_incoming_damage(amount: int) -> int:
 	var se_node := get_node_or_null("StatusEffectComponent")
 	if se_node != null and se_node.has_method("get_damage_taken_multiplier"):
 		status_mult = float(se_node.get_damage_taken_multiplier())
-	return maxi(1, int(roundf(float(amount) * (1.0 - reduction) * status_mult)))
+	var hardcore_mult: float = 1.95
+	return maxi(1, int(roundf(float(amount) * hardcore_mult * (1.0 - reduction) * status_mult)))
 
 
 func _on_hurt(amount: int, knockback: Vector2, _source: Node2D) -> void:
@@ -1847,6 +1867,59 @@ func add_screen_shake(strength: float) -> void:
 
 func _process(delta: float) -> void:
 	_update_camera_shake(delta)
+	_update_torch_light(delta)
+
+
+func _setup_torch_light() -> void:
+	if _torch_light != null:
+		return
+	var img := Image.create(128, 128, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var cx: float = 63.5
+	var cy: float = 63.5
+	var max_r: float = 62.0
+	for y in range(0, 128, 2):
+		for x in range(0, 128, 2):
+			var dx: float = (float(x) + 0.5) - cx
+			var dy: float = (float(y) + 0.5) - cy
+			var d: float = sqrt(dx * dx + dy * dy) / max_r
+			if d >= 1.0:
+				continue
+			# 7-band crisp 16-bit stepped radial falloff (no smooth gradient)
+			var band: float = floor((1.0 - d) * 7.0) / 7.0
+			var intensity: float = clampf(band * band * 0.85 + band * 0.25, 0.0, 1.0)
+			var col := Color(1.0, 0.88, 0.66, intensity)
+			img.set_pixel(x, y, col)
+			img.set_pixel(x + 1, y, col)
+			img.set_pixel(x, y + 1, col)
+			img.set_pixel(x + 1, y + 1, col)
+	var tex := ImageTexture.create_from_image(img)
+	_torch_light = PointLight2D.new()
+	_torch_light.name = "HeroTorchLight"
+	_torch_light.texture = tex
+	_torch_light.color = Color(1.0, 0.84, 0.56, 1.0)
+	_torch_light.energy = _torch_base_energy
+	_torch_light.texture_scale = _torch_base_scale
+	_torch_light.blend_mode = Light2D.BLEND_MODE_ADD
+	_torch_light.position = Vector2(0.0, -6.0)
+	add_child(_torch_light)
+
+
+func set_torch_intensity(energy_val: float, scale_val: float) -> void:
+	_torch_base_energy = energy_val
+	_torch_base_scale = scale_val
+	if _torch_light != null:
+		_torch_light.energy = energy_val
+		_torch_light.texture_scale = scale_val
+
+
+func _update_torch_light(delta: float) -> void:
+	if _torch_light == null:
+		return
+	_torch_time += delta
+	var flick: float = sin(_torch_time * 9.5) * 0.055 + sin(_torch_time * 23.0) * 0.03
+	_torch_light.energy = maxf(0.25, _torch_base_energy + flick)
+	_torch_light.texture_scale = maxf(0.8, _torch_base_scale + flick * 0.14)
 
 
 func _update_camera_shake(delta: float) -> void:

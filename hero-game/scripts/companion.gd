@@ -48,7 +48,8 @@ enum State {
 @export var preferred_range: float = 24.0
 @export var attack_duration: float = 0.13
 @export var recover_duration: float = 0.45
-@export var revive_range: float = 30.0
+@export var revive_range: float = 36.0
+@export var revive_hold_duration: float = 5.0
 @export var heal_amount: int = 28
 @export var heal_cooldown: float = 6.5
 
@@ -84,6 +85,9 @@ var _dodge_direction: Vector2 = Vector2.RIGHT
 var _knockback_velocity: Vector2 = Vector2.ZERO
 var _hit_flash_timer: float = 0.0
 var _anim_time: float = 0.0
+var _revive_hold_time: float = 0.0
+var _revive_bar_bg: ColorRect = null
+var _revive_bar_fill: ColorRect = null
 
 var _name_label: Label = null
 var _chatter_panel: PanelContainer = null
@@ -171,8 +175,23 @@ func _setup_overhead_ui() -> void:
 	_chatter_lbl.add_theme_color_override("font_color", Color(0.98, 0.95, 0.86, 1.0))
 	_chatter_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_to_control(_chatter_lbl)
-	_chatter_panel.add_child(_chatter_lbl)
+		_chatter_panel.add_child(_chatter_lbl)
 	add_child(_chatter_panel)
+
+	_revive_bar_bg = ColorRect.new()
+	_revive_bar_bg.position = Vector2(-13.0, -30.0)
+	_revive_bar_bg.size = Vector2(26.0, 4.0)
+	_revive_bar_bg.color = Color(0.06, 0.05, 0.08, 0.94)
+	_revive_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_revive_bar_bg.z_index = 26
+	_revive_bar_bg.visible = false
+	add_child(_revive_bar_bg)
+	_revive_bar_fill = ColorRect.new()
+	_revive_bar_fill.position = Vector2(1.0, 1.0)
+	_revive_bar_fill.size = Vector2(0.0, 2.0)
+	_revive_bar_fill.color = Color(0.42, 0.98, 0.66, 1.0)
+	_revive_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_revive_bar_bg.add_child(_revive_bar_fill)
 
 
 func configure(p_slot: int, p_name: String, p_vocation: String, p_permanent: bool) -> void:
@@ -257,6 +276,9 @@ func is_down() -> bool:
 
 func force_full_restore() -> void:
 	_knockback_velocity = Vector2.ZERO
+	_revive_hold_time = 0.0
+	if _revive_bar_bg != null:
+		_revive_bar_bg.visible = false
 	_body_collision.set_deferred("disabled", false)
 	_revive_prompt.visible = false
 	var was_down := (state == State.DOWN)
@@ -276,7 +298,7 @@ func get_interact_radius() -> float:
 
 func interact() -> void:
 	if state == State.DOWN:
-		_try_manual_revive()
+		CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -10), "HOLD [E] 5s", Color(1.0, 0.90, 0.45, 1.0))
 
 
 func _physics_process(delta: float) -> void:
@@ -299,11 +321,30 @@ func _physics_process(delta: float) -> void:
 
 	if state == State.DOWN:
 		velocity = Vector2.ZERO
-		_revive_prompt.visible = InteractFocus.is_focused_target(self)
+		var in_revive_range: bool = hero != null and global_position.distance_to(hero.global_position) <= revive_range + 4.0
+		if in_revive_range and Input.is_action_pressed("interact"):
+			_revive_hold_time += delta
+			var ratio_r: float = clampf(_revive_hold_time / maxf(0.1, revive_hold_duration), 0.0, 1.0)
+			if _revive_bar_bg != null and _revive_bar_fill != null:
+				_revive_bar_bg.visible = true
+				_revive_bar_fill.size.x = 24.0 * ratio_r
+			_revive_prompt.text = "REVIVE %.1fs" % maxf(0.0, revive_hold_duration - _revive_hold_time)
+			_revive_prompt.visible = true
+			if _revive_hold_time >= revive_hold_duration:
+				_revive(0.65)
+		else:
+			_revive_hold_time = 0.0
+			if _revive_bar_bg != null:
+				_revive_bar_bg.visible = false
+			_revive_prompt.text = "HOLD [E] 5s"
+			_revive_prompt.visible = InteractFocus.is_focused_target(self)
 		move_and_slide()
 		_update_visuals()
 		return
 
+	_revive_hold_time = 0.0
+	if _revive_bar_bg != null:
+		_revive_bar_bg.visible = false
 	_revive_prompt.visible = false
 
 	# Telegraph dodge reflex
@@ -511,6 +552,9 @@ func _revive(hp_ratio: float) -> void:
 	if state != State.DOWN:
 		return
 	_knockback_velocity = Vector2.ZERO
+	_revive_hold_time = 0.0
+	if _revive_bar_bg != null:
+		_revive_bar_bg.visible = false
 	_health.current_hp = maxi(1, int(roundf(float(_health.max_hp) * hp_ratio)))
 	_health.health_changed.emit(_health.current_hp, _health.max_hp)
 	_body_collision.set_deferred("disabled", false)
@@ -526,6 +570,10 @@ func _find_hero() -> Node2D:
 	if players.is_empty():
 		return null
 	return players[0] as Node2D
+
+
+func modify_incoming_damage(amount: int) -> int:
+	return maxi(1, int(roundf(float(amount) * 1.75)))
 
 
 func _on_hurt(amount: int, knockback: Vector2, _source: Node2D) -> void:

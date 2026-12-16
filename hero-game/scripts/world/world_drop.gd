@@ -5,6 +5,8 @@ const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
+const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
+const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 
 var drop_kind: String = "item" # "item", "coin", "xp"
 var item_id: String = ""
@@ -16,56 +18,90 @@ var _z_height: float = 10.0
 var _z_vel: float = 65.0
 var _age: float = 0.0
 var _sprite: Sprite2D = null
-var _tooltip_lbl: PanelContainer = null
+var _tooltip_panel: PanelContainer = null
+var _tooltip_lbl: Label = null
 var _picked: bool = false
+var _is_gear: bool = false
+var _gear_slot: String = ""
 
 const MAGNET_RADIUS: float = 62.0
 const PICKUP_RADIUS: float = 13.0
+const GEAR_SWAP_RADIUS: float = 28.0
 
 
 func _ready() -> void:
-	var ang := randf() * TAU
-	_vel = Vector2(cos(ang), sin(ang)) * randf_range(26.0, 52.0)
+	var ang: float = randf() * TAU
+	_vel = Vector2(cos(ang), sin(ang)) * randf_range(22.0, 44.0)
+
+	var cfg: Dictionary = ItemData.get_item(item_id) if drop_kind == "item" else {}
+	_gear_slot = String(cfg.get("slot", ""))
+	_is_gear = (drop_kind == "item" and _gear_slot in ["weapon", "offhand", "head", "chest", "legs"])
+
+	if _is_gear:
+		add_to_group("interactable")
 
 	_sprite = Sprite2D.new()
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_sprite.scale = Vector2(0.75, 0.75)
+	_sprite.scale = Vector2(0.85, 0.85) if _is_gear else Vector2(0.75, 0.75)
 
-	var icon_path := "res://assets/textures/items/xp_orb.png"
+	var icon_path: String = "res://assets/textures/items/xp_orb.png"
 	if drop_kind == "coin":
 		icon_path = "res://assets/textures/items/coin_gold.png" if amount >= 100 else ("res://assets/textures/items/coin_silver.png" if amount >= 25 else "res://assets/textures/items/coin_copper.png")
-		_sprite.modulate = Color(1.45, 1.32, 0.85, 1.0) # Triggers Gungeon bloom!
+		_sprite.modulate = Color(1.45, 1.32, 0.85, 1.0)
 	elif drop_kind == "xp":
 		icon_path = "res://assets/textures/items/xp_orb.png"
 		_sprite.modulate = Color(0.85, 1.65, 1.25, 1.0)
 	else:
-		icon_path = String(ItemData.get_item(item_id).get("icon", "res://assets/textures/items/wpn_sword.png"))
-		_sprite.modulate = Color(1.25, 1.22, 1.15, 1.0)
+		icon_path = String(cfg.get("icon", "res://assets/textures/items/wpn_sword.png"))
+		_sprite.modulate = Color(1.30, 1.24, 1.10, 1.0)
 
 	TextureLoader.ensure_texture(_sprite, icon_path)
 	add_child(_sprite)
 
-	# Hover tooltip box in world space
-	_tooltip_lbl = PanelContainer.new()
-	_tooltip_lbl.visible = false
-	_tooltip_lbl.z_index = 40
+	_tooltip_panel = PanelContainer.new()
+	_tooltip_panel.visible = false
+	_tooltip_panel.z_index = 42
+	_tooltip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiTheme.apply_to_control(_tooltip_panel)
+	_tooltip_panel.add_theme_stylebox_override("panel", UiTheme.get_parchment_dialog_style())
+
+	_tooltip_lbl = Label.new()
 	_tooltip_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UiTheme.apply_to_control(_tooltip_lbl)
-	var lbl := Label.new()
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lbl.add_theme_font_size_override("font_size", 5)
-	if drop_kind == "coin":
-		lbl.text = "+%d COINS" % amount
-		lbl.add_theme_color_override("font_color", Color(1.0, 0.9, 0.42, 1.0))
-	elif drop_kind == "xp":
-		lbl.text = "+%d XP ORB" % amount
-		lbl.add_theme_color_override("font_color", Color(0.55, 1.0, 0.75, 1.0))
-	else:
-		lbl.text = ItemData.format_tooltip(item_id, qty)
-		lbl.add_theme_color_override("font_color", Color(0.95, 0.94, 0.86, 1.0))
-	_tooltip_lbl.add_child(lbl)
-	_tooltip_lbl.position = Vector2(-42, -38)
-	add_child(_tooltip_lbl)
+	_tooltip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tooltip_lbl.add_theme_font_size_override("font_size", 5)
+	_tooltip_lbl.add_theme_color_override("font_color", Color(0.14, 0.10, 0.07, 1.0))
+	_tooltip_panel.add_child(_tooltip_lbl)
+	_tooltip_panel.position = Vector2(-50.0, -40.0)
+	add_child(_tooltip_panel)
+	_refresh_tooltip_text()
+
+
+func can_interact() -> bool:
+	return _is_gear and (not _picked) and _age >= 0.25
+
+
+func get_interact_radius() -> float:
+	return GEAR_SWAP_RADIUS
+
+
+func interact() -> void:
+	if not can_interact():
+		return
+	var players := get_tree().get_nodes_in_group("player")
+	if players.is_empty():
+		return
+	var hero := players[0] as Node2D
+	if hero == null or not is_instance_valid(hero):
+		return
+	_swap_gear_with_hero(hero)
+
+
+func _draw() -> void:
+	# Tight grounded pixel shadow
+	PixelDraw.draw_pixel_ellipse(self, Vector2(0.0, 2.0), 5.0 if _is_gear else 3.5, 2.0, Color(0.03, 0.02, 0.04, 0.55), 1.0)
+	if _is_gear:
+		var pulse: float = 0.55 + sin(_age * 5.0) * 0.25
+		PixelDraw.draw_pixel_diamond(self, Vector2(0.0, 1.0), 7.0, Color(0.95, 0.78, 0.30, 0.22 * pulse), 1.0, Color(1.0, 0.88, 0.42, 0.75 * pulse))
 
 
 func _process(delta: float) -> void:
@@ -73,7 +109,6 @@ func _process(delta: float) -> void:
 		return
 	_age += delta
 
-	# Bouncing drop physics
 	if _z_height > 0.0 or _z_vel > 0.0:
 		_z_vel -= 220.0 * delta
 		_z_height += _z_vel * delta
@@ -87,14 +122,22 @@ func _process(delta: float) -> void:
 	else:
 		_vel = Vector2.ZERO
 
-	var bob := sin(_age * 5.5) * 1.6
-	_sprite.position = Vector2(0.0, -_z_height - 4.0 + bob)
+	var bob: float = sin(_age * 5.0) * (1.2 if _is_gear else 1.5)
+	_sprite.position = Vector2(0.0, -_z_height - 5.0 + bob)
 
-	# Hover tooltip when mouse is near the dropped item
-	var mouse_dist := global_position.distance_to(get_global_mouse_position())
-	_tooltip_lbl.visible = (mouse_dist <= 16.0)
+	if _is_gear:
+		queue_redraw()
+		var focused: bool = InteractFocus.is_focused_target(self)
+		var hovered: bool = global_position.distance_to(get_global_mouse_position()) <= 18.0
+		_tooltip_panel.visible = (focused or hovered) and _age >= 0.25
+		if _tooltip_panel.visible:
+			_refresh_tooltip_text()
+		return
 
-	# Magnetic pull toward Hero after short spawn settle (0.35s)
+	# Non-gear drops (coins, XP, arrows) auto-magnet to Hero
+	var mouse_dist: float = global_position.distance_to(get_global_mouse_position())
+	_tooltip_panel.visible = (mouse_dist <= 16.0)
+
 	if _age < 0.35:
 		return
 	var players := get_tree().get_nodes_in_group("player")
@@ -103,13 +146,91 @@ func _process(delta: float) -> void:
 	var hero := players[0] as Node2D
 	if hero == null or not is_instance_valid(hero):
 		return
-	var to_hero := hero.global_position - global_position
-	var dist := to_hero.length()
+	var to_hero: Vector2 = hero.global_position - global_position
+	var dist: float = to_hero.length()
 	if dist <= PICKUP_RADIUS:
 		_collect(hero)
 	elif dist <= MAGNET_RADIUS:
-		var pull_speed := lerpf(240.0, 75.0, dist / MAGNET_RADIUS)
+		var pull_speed: float = lerpf(240.0, 75.0, dist / MAGNET_RADIUS)
 		global_position += to_hero.normalized() * pull_speed * delta
+
+
+func _refresh_tooltip_text() -> void:
+	if _tooltip_lbl == null:
+		return
+	if drop_kind == "coin":
+		_tooltip_lbl.text = "+%dC" % amount
+		return
+	if drop_kind == "xp":
+		_tooltip_lbl.text = "+%d XP" % amount
+		return
+	var cfg: Dictionary = ItemData.get_item(item_id)
+	var nm: String = String(cfg.get("name", item_id)).to_upper()
+	if not _is_gear:
+		_tooltip_lbl.text = "%s x%d" % [nm, qty]
+		return
+
+	var delta_txt: String = _compute_stat_delta_text(cfg)
+	_tooltip_lbl.text = "%s\n%s  [E] SWAP" % [nm, delta_txt]
+
+
+func _compute_stat_delta_text(cfg: Dictionary) -> String:
+	var world := get_parent()
+	var inv: Node = world.get_node_or_null("InventoryManager") if world != null else null
+	var cur_id: String = ""
+	if inv != null and "hero_equip" in inv:
+		var cur_slot: Dictionary = inv.hero_equip.get(_gear_slot, {})
+		cur_id = String(cur_slot.get("id", ""))
+	var cur_cfg: Dictionary = ItemData.get_item(cur_id) if cur_id != "" else {}
+
+	if _gear_slot == "weapon":
+		var new_atk: int = int(cfg.get("damage", 0))
+		var old_atk: int = int(cur_cfg.get("damage", 0))
+		var diff: int = new_atk - old_atk
+		if diff > 0:
+			return "ATK %d (+%d)" % [new_atk, diff]
+		elif diff < 0:
+			return "ATK %d (%d)" % [new_atk, diff]
+		return "ATK %d (=)" % new_atk
+	else:
+		var new_def: int = int(cfg.get("armor", 0))
+		var old_def: int = int(cur_cfg.get("armor", 0))
+		var diff_d: int = new_def - old_def
+		if diff_d > 0:
+			return "DEF %d (+%d)" % [new_def, diff_d]
+		elif diff_d < 0:
+			return "DEF %d (%d)" % [new_def, diff_d]
+		return "DEF %d (=)" % new_def
+
+
+func _swap_gear_with_hero(hero: Node2D) -> void:
+	_picked = true
+	var world := hero.get_parent()
+	if world != null:
+		var inv: Node = world.get_node_or_null("InventoryManager")
+		if inv != null and "hero_equip" in inv:
+			var prev_slot: Dictionary = inv.hero_equip.get(_gear_slot, {})
+			var prev_id: String = String(prev_slot.get("id", ""))
+			inv.hero_equip[_gear_slot] = {"id": item_id, "qty": 1}
+			inv.inventory_changed.emit()
+
+			var nm: String = String(ItemData.get_item(item_id).get("name", item_id)).to_upper()
+			SfxPlayer.play(self, "parry", 0.05)
+			CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.88, 0.42, 0.88), 5.0, 24.0, 0.20)
+			CombatVfx.spawn_popup(world, hero.global_position, "EQUIP: %s" % nm, Color(1.0, 0.92, 0.48, 1.0))
+
+			# Drop previously equipped item onto the floor so player can always swap back!
+			if prev_id != "" and prev_id != item_id:
+				var drop_script := load("res://scripts/world/world_drop.gd")
+				if drop_script != null:
+					var old_drop := Node2D.new()
+					old_drop.set_script(drop_script)
+					old_drop.drop_kind = "item"
+					old_drop.item_id = prev_id
+					old_drop.qty = 1
+					old_drop.global_position = global_position
+					world.add_child(old_drop)
+	queue_free()
 
 
 func _collect(hero: Node2D) -> void:
@@ -134,6 +255,6 @@ func _collect(hero: Node2D) -> void:
 			if inv != null and inv.has_method("add_item"):
 				inv.add_item(item_id, qty)
 			SfxPlayer.play(self, "coin", 0.06, -1.0)
-			var nm: String = ItemData.get_item(item_id).get("name", item_id)
+			var nm: String = String(ItemData.get_item(item_id).get("name", item_id))
 			CombatVfx.spawn_popup(world, hero.global_position, "+%s" % nm, Color(0.65, 1.0, 0.82, 1.0))
 	queue_free()
