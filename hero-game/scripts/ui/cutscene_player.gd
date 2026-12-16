@@ -205,7 +205,7 @@ func _build_ui() -> void:
 	_title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_title_lbl.add_theme_font_override("font", UiTheme.get_pixel_font())
 	_title_lbl.add_theme_font_size_override("font_size", 7)
-	_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.48, 1.0))
+	_title_lbl.add_theme_color_override("font_color", Color(0.32, 0.16, 0.08, 1.0))
 	top_bar.add_child(_title_lbl)
 
 	var bot_bar := ColorRect.new()
@@ -251,7 +251,7 @@ func _build_ui() -> void:
 	_text_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_text_lbl.add_theme_font_override("font", UiTheme.get_pixel_font())
 	_text_lbl.add_theme_font_size_override("font_size", 6)
-	_text_lbl.add_theme_color_override("font_color", Color(0.96, 0.95, 0.90, 1.0))
+	_text_lbl.add_theme_color_override("font_color", Color(0.16, 0.10, 0.07, 1.0))
 	col.add_child(_text_lbl)
 
 	var hint := Label.new()

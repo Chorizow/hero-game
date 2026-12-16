@@ -1,29 +1,26 @@
 extends Node
 
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
+const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
 
 
-class _CircleRingVfx extends Node2D:
+class _PixelRingVfx extends Node2D:
 	var ring_radius: float = 8.0
 	var ring_color: Color = Color.WHITE
 	var ring_width: float = 2.0
 
 	func _draw() -> void:
 		var inner_col := Color(ring_color.r, ring_color.g, ring_color.b, ring_color.a * 0.16)
-		var glow_col := Color(ring_color.r, ring_color.g, ring_color.b, ring_color.a * 0.42)
-		draw_circle(Vector2.ZERO, ring_radius * 0.88, inner_col)
-		draw_arc(Vector2.ZERO, ring_radius, 0.0, TAU, 32, glow_col, ring_width * 2.1, true)
-		draw_arc(Vector2.ZERO, ring_radius, 0.0, TAU, 32, ring_color, ring_width, true)
+		PixelDraw.draw_pixel_disc(self, Vector2.ZERO, ring_radius * 0.82, inner_col, 2.0)
+		PixelDraw.draw_pixel_ring(self, Vector2.ZERO, ring_radius, ring_color, maxf(2.0, ring_width), 2.0)
 
 
-class _SparkDotVfx extends Node2D:
-	var dot_radius: float = 1.6
+class _PixelSparkVfx extends Node2D:
+	var dot_radius: float = 2.0
 	var dot_color: Color = Color.WHITE
 
 	func _draw() -> void:
-		var halo := Color(dot_color.r, dot_color.g, dot_color.b, dot_color.a * 0.38)
-		draw_circle(Vector2.ZERO, dot_radius * 1.8, halo)
-		draw_circle(Vector2.ZERO, dot_radius, dot_color)
+		PixelDraw.draw_pixel_diamond(self, Vector2.ZERO, dot_radius, dot_color, Color(0.08, 0.06, 0.08, 0.85), 1.0)
 
 
 class _TaperedBeamVfx extends Node2D:
@@ -32,27 +29,12 @@ class _TaperedBeamVfx extends Node2D:
 	var beam_color: Color = Color.WHITE
 
 	func _draw() -> void:
-		var half_t := beam_thickness * 0.5
-		var outer_pts := PackedVector2Array([
-			Vector2(4.0, 0.0),
-			Vector2(beam_length * 0.25, -half_t),
-			Vector2(beam_length * 0.84, -half_t * 0.62),
-			Vector2(beam_length + 8.0, 0.0),
-			Vector2(beam_length * 0.84, half_t * 0.62),
-			Vector2(beam_length * 0.25, half_t),
-		])
-		draw_colored_polygon(outer_pts, beam_color)
-
-		var core_t := maxf(1.6, half_t * 0.48)
-		var core_pts := PackedVector2Array([
-			Vector2(6.0, 0.0),
-			Vector2(beam_length * 0.28, -core_t),
-			Vector2(beam_length * 0.80, -core_t * 0.50),
-			Vector2(beam_length + 4.0, 0.0),
-			Vector2(beam_length * 0.80, core_t * 0.50),
-			Vector2(beam_length * 0.28, core_t),
-		])
-		draw_colored_polygon(core_pts, Color(1.0, 1.0, 1.0, 0.94))
+		var half_t := roundf(beam_thickness * 0.5)
+		# Crisp stepped pixel beam (no smooth taper curves)
+		draw_rect(Rect2(Vector2(4.0, -half_t - 1.0), Vector2(beam_length, beam_thickness + 2.0)), Color(0.08, 0.06, 0.08, 0.72))
+		draw_rect(Rect2(Vector2(4.0, -half_t), Vector2(beam_length, beam_thickness)), beam_color)
+		var core_h := maxf(2.0, roundf(beam_thickness * 0.42))
+		draw_rect(Rect2(Vector2(6.0, -core_h * 0.5), Vector2(beam_length - 4.0, core_h)), Color(1.0, 0.98, 0.90, 0.95))
 
 
 class _SlashCrescentVfx extends Node2D:
@@ -62,25 +44,20 @@ class _SlashCrescentVfx extends Node2D:
 	var slash_color: Color = Color.WHITE
 
 	func _draw() -> void:
-		var segs: int = 16
+		# Chunky stepped pixel blocks sweeping along the slash arc (Gungeon style!)
+		var steps: int = 12
 		var half_a: float = arc_span * 0.5
-		var outer_pts: Array[Vector2] = []
-		var inner_pts: Array[Vector2] = []
-		for i in range(segs + 1):
-			var u: float = float(i) / float(segs)
+		for i in range(steps):
+			var u: float = (float(i) + 0.5) / float(steps)
 			var ang: float = lerpf(-half_a, half_a, u)
 			var taper: float = sin(u * PI)
-			var r_out: float = radius + thickness * 0.45 * taper
-			var r_in: float = maxf(2.0, radius - thickness * 0.55 * taper)
-			outer_pts.append(Vector2.from_angle(ang) * r_out)
-			inner_pts.append(Vector2.from_angle(ang) * r_in)
-		var poly := PackedVector2Array()
-		for p in outer_pts:
-			poly.append(p)
-		for i in range(inner_pts.size() - 1, -1, -1):
-			poly.append(inner_pts[i])
-		draw_colored_polygon(poly, slash_color)
-		draw_arc(Vector2.ZERO, radius, -half_a * 0.85, half_a * 0.85, 16, Color(1.0, 1.0, 1.0, 0.92), maxf(1.5, thickness * 0.22), true)
+			var sz: float = maxf(2.0, roundf(thickness * (0.45 + 0.55 * taper)))
+			var pt: Vector2 = Vector2.from_angle(ang) * radius
+			var px := Vector2(roundf(pt.x - sz * 0.5), roundf(pt.y - sz * 0.5))
+			draw_rect(Rect2(px - Vector2(1.0, 1.0), Vector2(sz + 2.0, sz + 2.0)), Color(0.08, 0.06, 0.08, 0.65))
+			draw_rect(Rect2(px, Vector2(sz, sz)), slash_color)
+			if taper > 0.55:
+				draw_rect(Rect2(px + Vector2(1.0, 1.0), Vector2(maxf(1.0, sz - 2.0), maxf(1.0, sz - 2.0))), Color(1.0, 0.98, 0.90, 0.92))
 
 
 class _GroundFissureVfx extends Node2D:
@@ -89,44 +66,46 @@ class _GroundFissureVfx extends Node2D:
 	var fissure_color: Color = Color(1.0, 0.78, 0.28, 1.0)
 
 	func _draw() -> void:
-		var pts := PackedVector2Array([
-			Vector2(6.0, 0.0),
-			Vector2(length * 0.22, -width * 0.35),
-			Vector2(length * 0.46, width * 0.28),
-			Vector2(length * 0.72, -width * 0.32),
-			Vector2(length, 0.0),
-		])
-		draw_polyline(pts, Color(0.10, 0.08, 0.06, 0.92), width * 0.42, true)
-		draw_polyline(pts, fissure_color, width * 0.22, true)
-		draw_polyline(pts, Color(1.0, 0.98, 0.86, 0.95), maxf(1.5, width * 0.09), true)
+		var segs: int = 8
+		var seg_l: float = length / float(segs)
+		for i in range(segs):
+			var x0: float = roundf(6.0 + float(i) * seg_l)
+			var y_off: float = roundf((-width * 0.22) if (i % 2 == 0) else (width * 0.18))
+			var h: float = maxf(4.0, roundf(width * 0.45))
+			draw_rect(Rect2(Vector2(x0, y_off - h * 0.5 - 1.0), Vector2(seg_l + 2.0, h + 2.0)), Color(0.08, 0.06, 0.06, 0.94))
+			draw_rect(Rect2(Vector2(x0, y_off - h * 0.35), Vector2(seg_l + 1.0, h * 0.70)), fissure_color)
+			draw_rect(Rect2(Vector2(x0 + 1.0, y_off - 1.0), Vector2(seg_l - 1.0, 2.0)), Color(1.0, 0.98, 0.84, 0.95))
 
 
 class _ConeTelegraphVfx extends Node2D:
 	var radius: float = 64.0
 	var half_angle: float = 0.65
-	var cone_color: Color = Color(1.0, 0.25, 0.22, 0.35)
+	var cone_color: Color = Color(1.0, 0.25, 0.22, 0.38)
 	var fill_progress: float = 0.0
 
 	func _draw() -> void:
-		var segs: int = 18
+		# Pixel-stepped faceted danger zone (6-facet fan, zero smooth anti-aliased curves)
+		var segs: int = 6
 		var poly := PackedVector2Array([Vector2.ZERO])
 		for i in range(segs + 1):
 			var a: float = lerpf(-half_angle, half_angle, float(i) / float(segs))
-			poly.append(Vector2.from_angle(a) * radius)
-		draw_colored_polygon(poly, Color(cone_color.r, cone_color.g, cone_color.b, cone_color.a * 0.55))
+			var pt := Vector2.from_angle(a) * radius
+			poly.append(Vector2(roundf(pt.x), roundf(pt.y)))
+		draw_colored_polygon(poly, Color(cone_color.r, cone_color.g, cone_color.b, cone_color.a * 0.52))
 
-		if fill_progress > 0.02:
-			var r_fill: float = radius * clampf(fill_progress, 0.0, 1.0)
+		if fill_progress > 0.04:
+			var r_fill: float = roundf(radius * clampf(fill_progress, 0.0, 1.0))
 			var fpoly := PackedVector2Array([Vector2.ZERO])
 			for i in range(segs + 1):
 				var a: float = lerpf(-half_angle, half_angle, float(i) / float(segs))
-				fpoly.append(Vector2.from_angle(a) * r_fill)
-			draw_colored_polygon(fpoly, Color(cone_color.r, cone_color.g, cone_color.b, cone_color.a * 0.95))
+				var pt2 := Vector2.from_angle(a) * r_fill
+				fpoly.append(Vector2(roundf(pt2.x), roundf(pt2.y)))
+			draw_colored_polygon(fpoly, Color(cone_color.r, cone_color.g, cone_color.b, cone_color.a * 0.92))
 
-		var edge_col := Color(cone_color.r, cone_color.g, cone_color.b, 0.92)
-		draw_line(Vector2.ZERO, Vector2.from_angle(-half_angle) * radius, edge_col, 1.4)
-		draw_line(Vector2.ZERO, Vector2.from_angle(half_angle) * radius, edge_col, 1.4)
-		draw_arc(Vector2.ZERO, radius, -half_angle, half_angle, segs, edge_col, 1.5, true)
+		var edge_col := Color(cone_color.r, cone_color.g, cone_color.b, 0.95)
+		for i in range(poly.size() - 1):
+			draw_line(poly[i], poly[i + 1], edge_col, 2.0, false)
+		draw_line(poly[poly.size() - 1], poly[0], edge_col, 2.0, false)
 
 
 class _SanctuaryZoneVfx extends Node2D:
@@ -140,9 +119,9 @@ class _SanctuaryZoneVfx extends Node2D:
 
 	func _draw() -> void:
 		var pulse: float = 0.88 + 0.12 * sin(anim_t * 2.0)
-		draw_circle(Vector2.ZERO, zone_radius, Color(zone_color.r, zone_color.g, zone_color.b, 0.14 * pulse))
-		draw_arc(Vector2.ZERO, zone_radius, 0.0, TAU, 32, Color(zone_color.r, zone_color.g, zone_color.b, 0.85), 2.0, true)
-		draw_arc(Vector2.ZERO, zone_radius * 0.68, anim_t, anim_t + TAU * 0.75, 24, Color(1.0, 0.98, 0.82, 0.72), 1.4, true)
+		PixelDraw.draw_pixel_disc(self, Vector2.ZERO, zone_radius, Color(zone_color.r, zone_color.g, zone_color.b, 0.14 * pulse), 4.0)
+		PixelDraw.draw_pixel_ring(self, Vector2.ZERO, zone_radius, Color(zone_color.r, zone_color.g, zone_color.b, 0.88), 2.0, 2.0)
+		PixelDraw.draw_pixel_ring(self, Vector2.ZERO, zone_radius * 0.65, Color(1.0, 0.96, 0.76, 0.72), 2.0, 2.0)
 
 
 static func spawn_popup(scene_root: Node, world_pos: Vector2, text: String, color: Color = Color.WHITE) -> void:
@@ -156,7 +135,7 @@ static func spawn_popup(scene_root: Node, world_pos: Vector2, text: String, colo
 	label.add_theme_font_override("font", UiTheme.get_pixel_font())
 	label.add_theme_font_size_override("font_size", 6)
 	label.add_theme_color_override("font_color", color)
-	label.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.08, 0.9))
+	label.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.08, 0.95))
 	label.add_theme_constant_override("outline_size", 2)
 	label.global_position = world_pos + Vector2(randf_range(-5.0, 5.0), -14.0)
 	scene_root.add_child(label)
@@ -173,8 +152,8 @@ static func spawn_sparks(scene_root: Node, world_pos: Vector2, base_dir: Vector2
 		return
 	var base_angle := base_dir.angle() if base_dir != Vector2.ZERO else 0.0
 	for i in range(count):
-		var spark := _SparkDotVfx.new()
-		spark.dot_radius = 1.35 if i % 2 == 0 else 1.85
+		var spark := _PixelSparkVfx.new()
+		spark.dot_radius = 1.5 if i % 2 == 0 else 2.2
 		spark.dot_color = color
 		spark.z_index = 40
 		spark.global_position = world_pos
@@ -187,7 +166,6 @@ static func spawn_sparks(scene_root: Node, world_pos: Vector2, base_dir: Vector2
 		var tween := spark.create_tween()
 		tween.set_parallel(true)
 		tween.tween_property(spark, "global_position", target, dur).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
-		tween.tween_property(spark, "scale", Vector2(0.35, 0.35), dur).set_ease(Tween.EASE_IN)
 		tween.tween_property(spark, "modulate:a", 0.0, dur)
 		tween.finished.connect(spark.queue_free)
 
@@ -195,18 +173,22 @@ static func spawn_sparks(scene_root: Node, world_pos: Vector2, base_dir: Vector2
 static func spawn_ring(scene_root: Node, world_pos: Vector2, color: Color, start_size: float = 8.0, end_size: float = 34.0, duration: float = 0.22) -> void:
 	if scene_root == null:
 		return
-	var ring := _CircleRingVfx.new()
+	var ring := _PixelRingVfx.new()
 	ring.global_position = world_pos
 	ring.z_index = 38
-	ring.ring_radius = maxf(3.0, start_size * 0.5)
+	ring.ring_radius = maxf(4.0, start_size * 0.5)
 	ring.ring_color = color
-	ring.ring_width = 1.9
+	ring.ring_width = 2.0
 	scene_root.add_child(ring)
 
-	var end_scale := maxf(1.2, end_size / maxf(1.0, start_size))
+	var end_r := maxf(6.0, end_size * 0.5)
 	var tween := ring.create_tween()
 	tween.set_parallel(true)
-	tween.tween_property(ring, "scale", Vector2(end_scale, end_scale), duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tween.tween_method(func(r: float) -> void:
+		if is_instance_valid(ring):
+			ring.ring_radius = r
+			ring.queue_redraw()
+	, ring.ring_radius, end_r, duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	tween.tween_property(ring, "modulate:a", 0.0, duration)
 	tween.finished.connect(ring.queue_free)
 
@@ -225,7 +207,7 @@ static func spawn_thrust_beam(scene_root: Node, origin: Vector2, dir: Vector2, l
 
 	var tween := beam.create_tween()
 	tween.set_parallel(true)
-	tween.tween_property(beam, "scale:y", 0.12, duration).set_ease(Tween.EASE_IN)
+	tween.tween_property(beam, "scale:y", 0.15, duration).set_ease(Tween.EASE_IN)
 	tween.tween_property(beam, "modulate:a", 0.0, duration)
 	tween.finished.connect(beam.queue_free)
 
@@ -241,12 +223,9 @@ static func spawn_slash_crescent(scene_root: Node, origin: Vector2, angle: float
 	cr.thickness = thickness
 	cr.slash_color = color
 	cr.z_index = 43
-	cr.scale = Vector2(0.78, 0.78)
 	scene_root.add_child(cr)
 
 	var tw := cr.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(cr, "scale", Vector2(1.22, 1.22), duration).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
 	tw.tween_property(cr, "modulate:a", 0.0, duration).set_ease(Tween.EASE_IN)
 	tw.finished.connect(cr.queue_free)
 
@@ -261,11 +240,9 @@ static func spawn_ground_fissure(scene_root: Node, origin: Vector2, dir: Vector2
 	fis.width = width
 	fis.fissure_color = color
 	fis.z_index = 35
-	fis.scale = Vector2(0.25, 1.0)
 	scene_root.add_child(fis)
 
 	var tw := fis.create_tween()
-	tw.tween_property(fis, "scale:x", 1.0, 0.09).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
 	tw.tween_property(fis, "modulate:a", 0.0, duration).set_delay(0.14)
 	tw.finished.connect(fis.queue_free)
 
@@ -319,8 +296,8 @@ static func spawn_arrow_rain(scene_root: Node, target_pos: Vector2, radius: floa
 		var hit_p: Vector2 = target_pos + Vector2.from_angle(ang) * r
 		var start_p: Vector2 = hit_p + Vector2(-14.0, -56.0)
 		var streak := _TaperedBeamVfx.new()
-		streak.beam_length = 16.0
-		streak.beam_thickness = 3.2
+		streak.beam_length = 14.0
+		streak.beam_thickness = 3.0
 		streak.beam_color = color
 		streak.global_position = start_p
 		streak.rotation = (hit_p - start_p).angle()

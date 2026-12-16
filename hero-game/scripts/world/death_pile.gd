@@ -1,5 +1,7 @@
 extends Node2D
 
+const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
+
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
@@ -68,7 +70,7 @@ func _recover(hero: Node2D) -> void:
 
 func _draw() -> void:
 	var r := 6.0 + sin(_pulse) * 1.5
-	draw_circle(Vector2(0, -4), r + 3.0, Color(0.45, 1.4, 0.95, 0.25))
-	draw_circle(Vector2(0, -4), r * 0.65, Color(0.85, 1.85, 1.25, 0.95))
-	draw_circle(Vector2(4, 1), 2.5, Color(1.65, 1.38, 0.42, 0.95))
-	draw_arc(Vector2(0, -4), r + 2.0, 0.0, TAU, 16, Color(1.4, 1.75, 1.1, 0.85), 1.2)
+	PixelDraw.draw_pixel_diamond(self, Vector2(0, -4), r + 3.0, Color(0.45, 1.4, 0.95, 0.28), 2.0)
+	PixelDraw.draw_pixel_diamond(self, Vector2(0, -4), r * 0.7, Color(0.85, 1.85, 1.25, 0.95), 2.0)
+	draw_rect(Rect2(Vector2(3, 0), Vector2(4, 4)), Color(1.65, 1.38, 0.42, 0.95))
+	PixelDraw.draw_pixel_ring(self, Vector2(0, -4), r + 2.0, Color(1.4, 1.75, 1.1, 0.85), 2.0)

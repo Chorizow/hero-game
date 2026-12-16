@@ -22,8 +22,9 @@ func _draw() -> void:
 	elif marker_kind == "turnin":
 		var col := Color(0.45, 1.0, 0.62, 1.0)
 		var bg := Color(0.06, 0.10, 0.08, 0.92)
-		draw_circle(base + Vector2(0, -2.0), 4.2, bg)
-		draw_arc(base + Vector2(0, -2.0), 4.2, 0.0, TAU, 12, col, 1.0)
+		var qbox := Rect2(base + Vector2(-4.0, -6.0), Vector2(8.0, 8.0))
+		draw_rect(qbox, bg)
+		draw_rect(qbox, col, false, 1.0)
 		draw_rect(Rect2(base.x - 1.0, base.y - 4.0, 2.0, 2.5), col)
 		draw_rect(Rect2(base.x - 1.0, base.y - 0.5, 2.0, 1.2), col)
 	else:

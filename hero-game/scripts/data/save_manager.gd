@@ -2,7 +2,7 @@ extends RefCounted
 
 const SAVE_DIR: String = "user://saves"
 const MAX_SLOTS: int = 3
-const SAVE_VERSION: String = "0.7.0"
+const SAVE_VERSION: String = "0.9.1"
 
 static var active_slot: int = 1
 static var has_loaded_state: bool = false
@@ -32,6 +32,7 @@ static func create_default_data(slot_idx: int) -> Dictionary:
 		"partner_name": "Aegis",
 		"partner_bond": "friend",
 		"hero_appearance": {
+			"gender": 0,
 			"skin": 0,
 			"hair_style": 0,
 			"hair_color": 0,
@@ -40,6 +41,7 @@ static func create_default_data(slot_idx: int) -> Dictionary:
 			"starting_weapon": "iron_longsword",
 		},
 		"partner_appearance": {
+			"gender": 1,
 			"skin": 1,
 			"hair_style": 2,
 			"hair_color": 2,

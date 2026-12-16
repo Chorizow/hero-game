@@ -159,7 +159,7 @@ func _setup_overhead_ui() -> void:
 	sb.bg_color = Color(0.08, 0.10, 0.14, 0.88)
 	sb.border_color = Color(0.86, 0.78, 0.56, 0.90)
 	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(3)
+	sb.set_corner_radius_all(0)
 	sb.content_margin_left = 4
 	sb.content_margin_right = 4
 	sb.content_margin_top = 2

@@ -1,5 +1,7 @@
 extends Node2D
 
+const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
+
 # Sekiro / Elden Ring-inspired Posture / Poise meter for enemies & bosses.
 # Draws a sleek amber/gold bar beneath the enemy's HP bar when posture damage is present.
 # When filled, the enemy drops into a vulnerable "BROKEN" stagger window (2.4s)
@@ -79,7 +81,7 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2(x0, y0), Vector2(bar_width, 2.0)), Color(1.0, 0.92, 0.35, glow_a))
 		# Pulsing golden execution ring at feet
 		var r := 9.0 + 2.0 * sin(_pulse)
-		draw_arc(Vector2(0.0, 4.0), r, 0.0, TAU, 20, Color(1.0, 0.88, 0.28, 0.85), 1.4, true)
+		PixelDraw.draw_pixel_ring(self, Vector2(0.0, 4.0), r, Color(1.0, 0.88, 0.28, 0.90), 2.0)
 	else:
 		var col := Color(1.0, lerpf(0.76, 0.38, ratio), 0.16, 0.95)
 		draw_rect(Rect2(Vector2(x0, y0), Vector2(bar_width * ratio, 2.0)), col)

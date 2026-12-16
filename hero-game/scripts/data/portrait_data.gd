@@ -192,6 +192,13 @@ static func get_portrait(char_id: String, expression: String = "neutral") -> Tex
 	else:
 		_fill_rect(img, 22, 26, 4, 1, mouth_col)
 
+	var gender_style: int = int(prof.get("gender", 2))
+	if gender_style == 1 and expr != "happy":
+		img.set_pixel(17, 19, Color(0.10, 0.08, 0.12, 1.0))
+		img.set_pixel(30, 19, Color(0.10, 0.08, 0.12, 1.0))
+		_fill_rect(img, 12, 22, 2, 7, hair)
+		_fill_rect(img, 34, 22, 2, 7, hair)
+
 	var tex := ImageTexture.create_from_image(img)
 	if cid != "partner":
 		_cache[cache_key] = tex
@@ -201,18 +208,20 @@ static func get_portrait(char_id: String, expression: String = "neutral") -> Tex
 static func _build_partner_profile() -> Dictionary:
 	var pa_v: Variant = SaveManager.current_data.get("partner_appearance", {})
 	var pa: Dictionary = pa_v as Dictionary if typeof(pa_v) == TYPE_DICTIONARY else {}
+	var gender_idx: int = clampi(int(pa.get("gender", 1)), 0, AppearanceData.GENDER_STYLES.size() - 1)
 	var skin_idx: int = clampi(int(pa.get("skin", 1)), 0, AppearanceData.SKIN_TONES.size() - 1)
 	var hair_idx: int = clampi(int(pa.get("hair_color", 2)), 0, AppearanceData.HAIR_COLORS.size() - 1)
 	var tunic_idx: int = clampi(int(pa.get("tunic_color", 1)), 0, AppearanceData.TUNIC_COLORS.size() - 1)
 	return {
-		"bg": Color(0.16, 0.18, 0.26, 1.0),
-		"skin": AppearanceData.SKIN_TONES[skin_idx],
-		"hair": AppearanceData.HAIR_COLORS[hair_idx],
-		"cloak": AppearanceData.TUNIC_COLORS[tunic_idx],
-		"accent": Color(1.0, 0.88, 0.44, 1.0),
+		"bg": Color(0.18, 0.15, 0.22, 1.0),
+		"skin": AppearanceData.SKIN_TONES[skin_idx]["base"],
+		"hair": AppearanceData.HAIR_COLORS[hair_idx]["base"],
+		"cloak": AppearanceData.TUNIC_COLORS[tunic_idx]["base"],
+		"accent": Color(0.98, 0.84, 0.40, 1.0),
 		"eye": Color(0.28, 0.56, 0.78, 1.0),
 		"beard": false,
 		"hood": false,
+		"gender": gender_idx,
 	}
 
 

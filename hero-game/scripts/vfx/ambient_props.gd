@@ -167,8 +167,11 @@ func _draw() -> void:
 		col.a *= fade
 		var pos: Vector2 = p["pos"]
 		var sz: float = float(p["size"]) * 0.72
-		draw_circle(pos, sz * 1.45, Color(col.r, col.g, col.b, col.a * 0.35))
-		draw_circle(pos, sz, col)
+		var q := Vector2(floorf(pos.x), floorf(pos.y))
+		var s_out: float = maxf(2.0, floorf(sz * 2.0))
+		var s_in: float = maxf(1.0, floorf(sz))
+		draw_rect(Rect2(q - Vector2(s_out * 0.5, s_out * 0.5), Vector2(s_out, s_out)), Color(col.r, col.g, col.b, col.a * 0.38))
+		draw_rect(Rect2(q - Vector2(s_in * 0.5, s_in * 0.5), Vector2(s_in, s_in)), col)
 
 	for w in _wind_streaks:
 		var wp: Vector2 = w["pos"]

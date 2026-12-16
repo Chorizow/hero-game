@@ -116,7 +116,7 @@ func _draw() -> void:
 	draw_line(Vector2(-7.0 + tilt, -7.0), Vector2(7.0 + tilt, -7.0), wood_col, 2.4)
 	# Burlap torso & head
 	draw_rect(Rect2(Vector2(-5.0 + tilt, -11.0), Vector2(10.0, 10.0)), body_col)
-	draw_circle(Vector2(tilt, -14.0), 4.0, body_col)
+	draw_rect(Rect2(Vector2(floorf(tilt) - 4.0, -18.0), Vector2(8.0, 7.0)), body_col)
 	# Painted red bullseye target
-	draw_circle(Vector2(tilt, -6.0), 2.8, Color(0.92, 0.24, 0.24, 1.0))
-	draw_circle(Vector2(tilt, -6.0), 1.2, Color(1.0, 0.94, 0.80, 1.0))
+	draw_rect(Rect2(Vector2(floorf(tilt) - 3.0, -9.0), Vector2(6.0, 6.0)), Color(0.92, 0.24, 0.24, 1.0))
+	draw_rect(Rect2(Vector2(floorf(tilt) - 1.0, -7.0), Vector2(2.0, 2.0)), Color(1.0, 0.94, 0.80, 1.0))

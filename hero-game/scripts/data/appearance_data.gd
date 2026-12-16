@@ -1,5 +1,11 @@
 extends RefCounted
 
+const GENDER_STYLES: Array[String] = [
+	"MASCULINE",
+	"FEMININE",
+	"NEUTRAL",
+]
+
 const SKIN_TONES: Array[Dictionary] = [
 	{"name": "IVORY", "base": Color(0.98, 0.86, 0.76), "shade": Color(0.84, 0.68, 0.58)},
 	{"name": "PEACH", "base": Color(0.95, 0.78, 0.64), "shade": Color(0.78, 0.60, 0.48)},
@@ -58,12 +64,13 @@ const STARTER_WEAPONS: Array[Dictionary] = [
 	{"id": "yew_longbow", "name": "LONGBOW", "vocation": "archer"},
 ]
 
-const OUTLINE: Color = Color(0.10, 0.10, 0.14, 1.0)
+const OUTLINE: Color = Color(0.08, 0.07, 0.10, 1.0)
 const EYE_COL: Color = Color(0.08, 0.10, 0.16, 1.0)
 const BOOT_COL: Color = Color(0.26, 0.18, 0.12, 1.0)
 
 
 static func build_character_sheet(app: Dictionary) -> ImageTexture:
+	var gender_idx: int = clampi(int(app.get("gender", 0)), 0, GENDER_STYLES.size() - 1)
 	var skin_idx: int = clampi(int(app.get("skin", 0)), 0, SKIN_TONES.size() - 1)
 	var hair_style: int = clampi(int(app.get("hair_style", 0)), 0, HAIR_STYLES.size() - 1)
 	var hair_idx: int = clampi(int(app.get("hair_color", 0)), 0, HAIR_COLORS.size() - 1)
@@ -88,7 +95,7 @@ static func build_character_sheet(app: Dictionary) -> ImageTexture:
 			var oy: int = row * 28
 			var bob: int = 1 if (col == 1 or col == 3) else 0
 			var stride: int = -1 if col == 1 else (1 if col == 3 else 0)
-			_draw_chibi_frame(img, ox, oy, row, bob, stride, skin_b, skin_s, hair_style, hair_b, hair_h, tunic_b, tunic_s, pants_b)
+			_draw_chibi_frame(img, ox, oy, row, bob, stride, gender_idx, skin_b, skin_s, hair_style, hair_b, hair_h, tunic_b, tunic_s, pants_b)
 
 	return ImageTexture.create_from_image(img)
 
@@ -104,12 +111,11 @@ static func _rect(img: Image, x: int, y: int, w: int, h: int, c: Color) -> void:
 			_px(img, px, py, c)
 
 
-static func _draw_chibi_frame(img: Image, ox: int, oy: int, row: int, bob: int, stride: int, skin_b: Color, skin_s: Color, hair_style: int, hair_b: Color, hair_h: Color, tunic_b: Color, tunic_s: Color, pants_b: Color) -> void:
+static func _draw_chibi_frame(img: Image, ox: int, oy: int, row: int, bob: int, stride: int, gender_idx: int, skin_b: Color, skin_s: Color, hair_style: int, hair_b: Color, hair_h: Color, tunic_b: Color, tunic_s: Color, pants_b: Color) -> void:
 	var by: int = oy + bob
 
-	# Legs & boots
+	# Legs & boots (1px dark outline + hue-shifted shading)
 	if row == 1:
-		# Side profile legs
 		_rect(img, ox + 11 + stride, by + 20, 3, 4, pants_b)
 		_rect(img, ox + 14 - stride, by + 20, 3, 4, pants_b)
 		_rect(img, ox + 11 + stride, by + 23, 3, 2, BOOT_COL)
@@ -122,25 +128,47 @@ static func _draw_chibi_frame(img: Image, ox: int, oy: int, row: int, bob: int, 
 		_rect(img, ox + 10, by + l_y + 3, 3, 2, BOOT_COL)
 		_rect(img, ox + 15, by + r_y + 3, 3, 2, BOOT_COL)
 
-	# Torso tunic + belt
-	_rect(img, ox + 9, by + 13, 10, 8, OUTLINE)
-	_rect(img, ox + 10, by + 14, 8, 6, tunic_b)
-	_rect(img, ox + 10, by + 18, 8, 2, tunic_s)
-	_rect(img, ox + 10, by + 17, 8, 1, Color(0.45, 0.30, 0.16))
-	_px(img, ox + 13, by + 17, Color(0.95, 0.82, 0.36))
-	_px(img, ox + 14, by + 17, Color(0.95, 0.82, 0.36))
+	# Torso tunic silhouette tailored by Gender / Body Style
+	if gender_idx == 1:
+		# FEMININE: slender shoulders + tapered waist + flared tunic skirt hem
+		_rect(img, ox + 10, by + 13, 8, 6, OUTLINE)
+		_rect(img, ox + 9, by + 18, 10, 4, OUTLINE)
+		_rect(img, ox + 11, by + 14, 6, 4, tunic_b)
+		_rect(img, ox + 10, by + 18, 8, 3, tunic_b)
+		_rect(img, ox + 10, by + 20, 8, 1, tunic_s)
+		_rect(img, ox + 11, by + 17, 6, 1, Color(0.55, 0.34, 0.18))
+		_px(img, ox + 13, by + 17, Color(0.98, 0.86, 0.42))
+		_px(img, ox + 14, by + 17, Color(0.98, 0.86, 0.42))
+	elif gender_idx == 0:
+		# MASCULINE: broad shoulders + sturdy belt
+		_rect(img, ox + 8, by + 13, 12, 8, OUTLINE)
+		_rect(img, ox + 9, by + 14, 10, 6, tunic_b)
+		_rect(img, ox + 9, by + 18, 10, 2, tunic_s)
+		_rect(img, ox + 9, by + 17, 10, 1, Color(0.42, 0.28, 0.15))
+		_px(img, ox + 13, by + 17, Color(0.95, 0.82, 0.36))
+		_px(img, ox + 14, by + 17, Color(0.95, 0.82, 0.36))
+	else:
+		# NEUTRAL: balanced adventurer tunic
+		_rect(img, ox + 9, by + 13, 10, 8, OUTLINE)
+		_rect(img, ox + 10, by + 14, 8, 6, tunic_b)
+		_rect(img, ox + 10, by + 18, 8, 2, tunic_s)
+		_rect(img, ox + 10, by + 17, 8, 1, Color(0.45, 0.30, 0.16))
+		_px(img, ox + 13, by + 17, Color(0.95, 0.82, 0.36))
+		_px(img, ox + 14, by + 17, Color(0.95, 0.82, 0.36))
 
 	# Arms
 	if row == 1:
 		_rect(img, ox + 12 - stride, by + 15, 3, 4, tunic_s)
 		_rect(img, ox + 12 - stride, by + 18, 2, 2, skin_b)
 	else:
-		_rect(img, ox + 8, by + 14, 2, 4, tunic_s)
-		_rect(img, ox + 18, by + 14, 2, 4, tunic_s)
-		_rect(img, ox + 8, by + 17, 2, 2, skin_b)
-		_rect(img, ox + 18, by + 17, 2, 2, skin_b)
+		var arm_l: int = 7 if gender_idx == 0 else (9 if gender_idx == 1 else 8)
+		var arm_r: int = 19 if gender_idx == 0 else (17 if gender_idx == 1 else 18)
+		_rect(img, ox + arm_l, by + 14, 2, 4, tunic_s)
+		_rect(img, ox + arm_r, by + 14, 2, 4, tunic_s)
+		_rect(img, ox + arm_l, by + 17, 2, 2, skin_b)
+		_rect(img, ox + arm_r, by + 17, 2, 2, skin_b)
 
-	# Chibi Head
+	# Chibi Head (large Gungeon-style head with crisp 1px dark outline)
 	_rect(img, ox + 8, by + 4, 12, 10, OUTLINE)
 	_rect(img, ox + 9, by + 5, 10, 8, skin_b)
 	_rect(img, ox + 9, by + 11, 10, 2, skin_s)
@@ -149,21 +177,32 @@ static func _draw_chibi_frame(img: Image, ox: int, oy: int, row: int, bob: int, 
 	if row == 0:
 		_rect(img, ox + 11, by + 8, 2, 2, EYE_COL)
 		_rect(img, ox + 15, by + 8, 2, 2, EYE_COL)
-		_px(img, ox + 11, by + 8, Color(1, 1, 1, 0.9))
-		_px(img, ox + 15, by + 8, Color(1, 1, 1, 0.9))
+		_px(img, ox + 11, by + 8, Color(1, 1, 1, 0.92))
+		_px(img, ox + 15, by + 8, Color(1, 1, 1, 0.92))
+		if gender_idx == 1:
+			# Subtle pixel eyelash ticks & warm rosy cheeks
+			_px(img, ox + 10, by + 8, OUTLINE)
+			_px(img, ox + 17, by + 8, OUTLINE)
+			_px(img, ox + 10, by + 10, Color(0.95, 0.56, 0.56, 0.75))
+			_px(img, ox + 17, by + 10, Color(0.95, 0.56, 0.56, 0.75))
+		elif gender_idx == 0:
+			# Defined brow ridge
+			_rect(img, ox + 11, by + 7, 2, 1, hair_b.darkened(0.2))
+			_rect(img, ox + 15, by + 7, 2, 1, hair_b.darkened(0.2))
 	elif row == 1:
 		_rect(img, ox + 15, by + 8, 2, 2, EYE_COL)
-		_px(img, ox + 16, by + 8, Color(1, 1, 1, 0.9))
+		_px(img, ox + 16, by + 8, Color(1, 1, 1, 0.92))
+		if gender_idx == 1:
+			_px(img, ox + 17, by + 8, OUTLINE)
+			_px(img, ox + 16, by + 10, Color(0.95, 0.56, 0.56, 0.75))
 
 	# Hair crown & style
 	_rect(img, ox + 8, by + 3, 12, 4, hair_b)
 	_rect(img, ox + 10, by + 4, 8, 1, hair_h)
 	if row == 2:
-		# Back of head covered in hair
 		_rect(img, ox + 9, by + 5, 10, 8, hair_b)
 		_rect(img, ox + 10, by + 6, 8, 2, hair_h)
 	elif row == 1:
-		# Side hair back
 		_rect(img, ox + 8, by + 5, 4, 7, hair_b)
 
 	match hair_style:

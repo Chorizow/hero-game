@@ -53,8 +53,12 @@ func _draw() -> void:
 		var outer := Color(1.0, 0.16, 0.14, 0.72)
 		var inner := Color(1.0, 0.36, 0.18, 0.98)
 		var core := Color(1.0, 0.92, 0.55, 1.0)
-		draw_arc(Vector2(0.0, 3.0), 6.8 * s, arc_start, arc_end, 14, outer, 1.35, true)
-		draw_arc(Vector2(0.0, 3.0), 4.4 * s, arc_start + 0.06, arc_end - 0.06, 12, inner, 1.5, true)
+		for step_i in range(-3, 4):
+			var a_i: float = lerpf(arc_start, arc_end, float(step_i + 3) / 6.0)
+			var p_out := Vector2(floorf(cos(a_i) * 6.8 * s), floorf(3.0 + sin(a_i) * 6.8 * s))
+			var p_in := Vector2(floorf(cos(a_i) * 4.4 * s), floorf(3.0 + sin(a_i) * 4.4 * s))
+			draw_rect(Rect2(p_out - Vector2(1.0, 1.0), Vector2(2.0, 2.0)), outer)
+			draw_rect(Rect2(p_in - Vector2(1.0, 1.0), Vector2(2.0, 2.0)), inner)
 		# Crisp tiny danger 'X' glint (signaling DODGE, not parry)
 		var d := 2.1 * s
 		draw_line(Vector2(-d, -2.8 * s - d * 0.7), Vector2(d, -2.8 * s + d * 0.7), inner, 1.7)
@@ -65,11 +69,15 @@ func _draw() -> void:
 		var outer := Color(0.32, 0.82, 1.0, 0.65)
 		var inner := Color(0.58, 0.94, 1.0, 0.96)
 		var core := Color(1.0, 0.98, 0.92, 1.0)
-		draw_arc(Vector2(0.0, 3.0), 6.2 * s, arc_start, arc_end, 14, outer, 1.2, true)
-		draw_arc(Vector2(0.0, 3.0), 4.0 * s, arc_start + 0.08, arc_end - 0.08, 12, inner, 1.35, true)
+		for step_i in range(-3, 4):
+			var a_i: float = lerpf(arc_start, arc_end, float(step_i + 3) / 6.0)
+			var p_out := Vector2(floorf(cos(a_i) * 6.2 * s), floorf(3.0 + sin(a_i) * 6.2 * s))
+			var p_in := Vector2(floorf(cos(a_i) * 4.0 * s), floorf(3.0 + sin(a_i) * 4.0 * s))
+			draw_rect(Rect2(p_out - Vector2(1.0, 1.0), Vector2(2.0, 2.0)), outer)
+			draw_rect(Rect2(p_in - Vector2(1.0, 1.0), Vector2(2.0, 2.0)), inner)
 		draw_line(Vector2(-5.4 * s, -0.5), Vector2(-7.0 * s, -1.8 * s), inner, 1.1)
 		draw_line(Vector2(5.4 * s, -0.5), Vector2(7.0 * s, -1.8 * s), inner, 1.1)
 		# Small crisp '!' glint
 		draw_line(Vector2(0.0, -3.6 * s), Vector2(0.0, -0.8 * s), inner, 1.7)
 		draw_line(Vector2(0.0, -3.4 * s), Vector2(0.0, -1.0 * s), core, 0.8)
-		draw_circle(Vector2(0.0, 0.8 * s), 0.9 * s, core)
+		draw_rect(Rect2(Vector2(-1.0, floorf(0.8 * s) - 1.0), Vector2(2.0, 2.0)), core)

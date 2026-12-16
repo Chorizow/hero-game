@@ -1,8 +1,10 @@
 extends Node2D
 
 # DungeonRunManager — Warframe x Isaac x Hades Act 1 Roguelite Expedition Loop.
-# Assembles an 8-room Act 1 run through The Verdant Wilds at offset (0, -3200),
-# keeping Haven Hamlet hub intact for instant transitions and zero-loss Hub returns.
+# Places the elevated room floor at z_index = -10 and all room actors (enemies,
+# chests, NPCs, drops) in a dedicated Y-sorted actor layer at z_index = 0 so
+# Hero, Companions, and Enemies are always cleanly visible. Includes a live
+# parchment Room Objective Banner showing exact per-room win conditions.
 
 signal run_started()
 signal room_entered(room_index: int, room_title: String)
@@ -19,11 +21,11 @@ const EnemySpecialScript = preload("res://scripts/entities/enemy_special.gd")
 const GiantBossScript = preload("res://scripts/entities/giant_boss.gd")
 const HubNpcScript = preload("res://scripts/world/hub_npc.gd")
 const WorldDropScript = preload("res://scripts/world/world_drop.gd")
-const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
+const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 
 const RUN_ORIGIN := Vector2(0.0, -3200.0)
-const HAVEN_RETURN_POS := Vector2(0.0, -108.0)
+const HAVEN_RETURN_POS := Vector2(0.0, -94.0)
 
 var is_in_run: bool = false
 var current_room_idx: int = -1
@@ -31,12 +33,113 @@ var rooms_cleared: int = 0
 var run_seed: int = 0
 var _room_plan: Array[Dictionary] = []
 var _active_room_node: Node2D = null
+var _actor_layer: Node2D = null
 var _active_enemies: Array[Node2D] = []
+var _room_total_enemies: int = 0
+var _room_kind: String = ""
+var _room_title: String = ""
 var _room_cleared_flag: bool = false
+
+var _obj_layer: CanvasLayer = null
+var _obj_panel: PanelContainer = null
+var _obj_title_lbl: Label = null
+var _obj_status_lbl: Label = null
 
 
 func _ready() -> void:
 	name = "DungeonRunManager"
+	y_sort_enabled = true
+	z_index = 0
+	_build_objective_banner()
+
+
+func _build_objective_banner() -> void:
+	_obj_layer = CanvasLayer.new()
+	_obj_layer.name = "RoomObjectiveHud"
+	_obj_layer.layer = 12
+	add_child(_obj_layer)
+
+	var anchor := Control.new()
+	anchor.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	anchor.offset_top = 6
+	anchor.offset_bottom = 44
+	anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_obj_layer.add_child(anchor)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	anchor.add_child(center)
+
+	_obj_panel = PanelContainer.new()
+	_obj_panel.add_theme_stylebox_override("panel", UiTheme.get_parchment_dialog_style())
+	_obj_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_obj_panel.visible = false
+	center.add_child(_obj_panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 2)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_obj_panel.add_child(vb)
+
+	_obj_title_lbl = Label.new()
+	_obj_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_obj_title_lbl.add_theme_font_override("font", UiTheme.get_pixel_font())
+	_obj_title_lbl.add_theme_font_size_override("font_size", 6)
+	_obj_title_lbl.add_theme_color_override("font_color", Color(0.22, 0.13, 0.08, 1.0))
+	_obj_title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(_obj_title_lbl)
+
+	_obj_status_lbl = Label.new()
+	_obj_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_obj_status_lbl.add_theme_font_override("font", UiTheme.get_pixel_font())
+	_obj_status_lbl.add_theme_font_size_override("font_size", 5)
+	_obj_status_lbl.add_theme_color_override("font_color", Color(0.64, 0.14, 0.14, 1.0))
+	_obj_status_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(_obj_status_lbl)
+
+
+func _refresh_objective_banner() -> void:
+	if _obj_panel == null:
+		return
+	if not is_in_run:
+		_obj_panel.visible = false
+		return
+	_obj_panel.visible = true
+	_obj_title_lbl.text = _room_title
+	var alive: int = _count_alive_enemies()
+	if _room_cleared_flag or alive <= 0:
+		if _room_kind == "respite":
+			_obj_status_lbl.text = "WIN: REST AT WAYSTONE OR ENTER NORTH EXIT"
+			_obj_status_lbl.add_theme_color_override("font_color", Color(0.14, 0.42, 0.22, 1.0))
+		elif _room_kind == "boss":
+			_obj_status_lbl.text = "VICTORY! ENTER NORTH GATE TO RETURN TO HAVEN"
+			_obj_status_lbl.add_theme_color_override("font_color", Color(0.14, 0.44, 0.20, 1.0))
+		else:
+			_obj_status_lbl.text = "ROOM CLEARED! WALK INTO A GLOWING EXIT DOOR"
+			_obj_status_lbl.add_theme_color_override("font_color", Color(0.14, 0.44, 0.20, 1.0))
+	else:
+		if _room_kind == "boss":
+			_obj_status_lbl.text = "WIN: DEFEAT BRAM, THE MOSSBOUND GIANT"
+		elif _room_kind == "miniboss":
+			_obj_status_lbl.text = "WIN: DEFEAT IRONJAW BRUTE & GUARDS (%d/%d LEFT)" % [alive, _room_total_enemies]
+		elif _room_kind == "treasure":
+			_obj_status_lbl.text = "WIN: CLEAR GUARDIANS (%d/%d) & CLAIM CHEST" % [alive, _room_total_enemies]
+		elif _room_kind == "hybrid":
+			_obj_status_lbl.text = "WIN: CLEAR FOES (%d/%d) & SPEAK WITH TRAVELER" % [alive, _room_total_enemies]
+		else:
+			_obj_status_lbl.text = "WIN: DEFEAT ALL FOES (%d/%d REMAINING)" % [alive, _room_total_enemies]
+		_obj_status_lbl.add_theme_color_override("font_color", Color(0.68, 0.14, 0.12, 1.0))
+
+
+func _count_alive_enemies() -> int:
+	var alive: int = 0
+	for e in _active_enemies:
+		if e != null and is_instance_valid(e):
+			var hc := e.get_node_or_null("HealthComponent")
+			if hc == null or (not hc.has_method("is_dead")) or (not hc.is_dead()):
+				alive += 1
+	return alive
 
 
 func start_expedition(hero: Node2D) -> void:
@@ -125,9 +228,35 @@ func _build_act1_run_plan(seed_val: int) -> void:
 
 func _clear_active_room() -> void:
 	_active_enemies.clear()
+	_room_total_enemies = 0
+	if _actor_layer != null and is_instance_valid(_actor_layer):
+		_actor_layer.queue_free()
+		_actor_layer = null
 	if _active_room_node != null and is_instance_valid(_active_room_node):
 		_active_room_node.queue_free()
 		_active_room_node = null
+
+
+func _teleport_party_cleanly(hero: Node2D, dest: Vector2) -> void:
+	hero.global_position = dest
+	hero.visible = true
+	if hero.has_method("reset_physics_interpolation"):
+		hero.reset_physics_interpolation()
+	var cam := hero.get_node_or_null("Camera2D") as Camera2D
+	if cam != null:
+		cam.reset_smoothing()
+
+	var offsets: Array[Vector2] = [Vector2(-24.0, 14.0), Vector2(24.0, 14.0), Vector2(0.0, 22.0)]
+	var c_i: int = 0
+	for comp in get_tree().get_nodes_in_group("companion"):
+		var c2 := comp as Node2D
+		if c2 != null and is_instance_valid(c2):
+			var off: Vector2 = offsets[c_i % offsets.size()]
+			c2.global_position = dest + off
+			c2.visible = true
+			if c2.has_method("reset_physics_interpolation"):
+				c2.reset_physics_interpolation()
+			c_i += 1
 
 
 func _load_room(idx: int, hero: Node2D) -> void:
@@ -139,7 +268,10 @@ func _load_room(idx: int, hero: Node2D) -> void:
 	current_room_idx = idx
 	_room_cleared_flag = false
 	var cfg: Dictionary = _room_plan[idx]
+	_room_kind = String(cfg["kind"])
+	_room_title = String(cfg["title"])
 
+	# 1) Floor & walls at z_index = -10 (never covers actors)
 	var room := Node2D.new()
 	room.name = "ActiveDungeonRoom"
 	room.set_script(DungeonRoomScript)
@@ -147,6 +279,14 @@ func _load_room(idx: int, hero: Node2D) -> void:
 	add_child(room)
 	room.configure(String(cfg["size"]), String(cfg["theme"]), int(cfg["pillars"]), run_seed + idx * 17)
 	_active_room_node = room
+
+	# 2) Dedicated Y-sorted actor layer at z_index = 0 (same layer as Hero & Companions)
+	_actor_layer = Node2D.new()
+	_actor_layer.name = "DungeonActors"
+	_actor_layer.y_sort_enabled = true
+	_actor_layer.z_index = 0
+	_actor_layer.z_as_relative = false
+	add_child(_actor_layer)
 
 	var exits: Array = cfg["exits"]
 	for ex in exits:
@@ -156,45 +296,41 @@ func _load_room(idx: int, hero: Node2D) -> void:
 		call_deferred("_load_room", next_idx, hero)
 	)
 
-	# Teleport Hero & active party cleanly into the room entrance
+	# 3) Teleport Hero & Companions cleanly with physics interpolation & camera reset
 	var spawn_p: Vector2 = room.get_spawn_position()
-	hero.global_position = spawn_p
-	var c_i: int = 0
-	for comp in get_tree().get_nodes_in_group("companion"):
-		var c2 := comp as Node2D
-		if c2 != null and is_instance_valid(c2):
-			c2.global_position = spawn_p + Vector2(-24.0 + float(c_i) * 24.0, 14.0)
-			c_i += 1
+	_teleport_party_cleanly(hero, spawn_p)
 
+	# 4) Spawn enemies, chests, NPCs into _actor_layer
 	var rng := RandomNumberGenerator.new()
 	rng.seed = run_seed + idx * 91
-	var kind: String = String(cfg["kind"])
-	_populate_room_contents(room, cfg, kind, rng)
+	_populate_room_contents(room, cfg, _room_kind, rng)
+	_room_total_enemies = _active_enemies.size()
 
-	if _active_enemies.size() > 0:
+	if _room_total_enemies > 0:
 		room.set_doors_locked(true)
 	else:
 		_room_cleared_flag = true
 		room.set_doors_locked(false)
 
-	# Music switching by room type
+	_refresh_objective_banner()
+
 	var world := get_parent()
 	if world != null:
 		var music := world.get_node_or_null("MusicPlayer")
 		if music != null and music.has_method("play_track"):
-			if kind == "boss":
+			if _room_kind == "boss":
 				music.play_track("boss")
-			elif kind == "miniboss":
+			elif _room_kind == "miniboss":
 				music.play_track("miniboss")
-			elif kind == "respite":
+			elif _room_kind == "respite":
 				music.play_track("respite")
 			else:
 				music.play_track("wilds")
 		var hud := world.get_node_or_null("Hud")
 		if hud != null and hud.has_method("show_biome_banner"):
-			hud.show_biome_banner(String(cfg["title"]))
+			hud.show_biome_banner(_room_title)
 
-	room_entered.emit(idx, String(cfg["title"]))
+	room_entered.emit(idx, _room_title)
 	if world != null:
 		var cs: Node = world.get_node_or_null("CutscenePlayer")
 		if cs != null and cs.has_method("play_cutscene"):
@@ -211,25 +347,25 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			for i in range(wave_size):
 				var sp: Vector2 = room.get_random_combat_point(rng)
 				if i % 4 == 0:
-					_spawn_run_special(room, "pyromancer", sp, "raider", 55, 34)
+					_spawn_run_special("pyromancer", sp, "raider", 55, 34)
 				elif i % 4 == 1:
-					_spawn_run_special(room, "shieldbearer", sp, "raider", 62, 38)
+					_spawn_run_special("shieldbearer", sp, "raider", 62, 38)
 				elif i % 4 == 2 and current_room_idx >= 3:
-					_spawn_run_scene_enemy(room, ChargerScene, sp, "charger", 68, 42)
+					_spawn_run_scene_enemy(ChargerScene, sp, "charger", 68, 42)
 				else:
 					var sc: PackedScene = ArcherScene if (i % 2 == 0) else MarauderScene
-					_spawn_run_scene_enemy(room, sc, sp, "raider", 42, 26)
+					_spawn_run_scene_enemy(sc, sp, "raider", 42, 26)
 		"treasure":
 			for i in range(3):
-				_spawn_run_scene_enemy(room, MarauderScene if i < 2 else ArcherScene, room.get_random_combat_point(rng), "raider", 42, 26)
-			_spawn_run_chest(room, room.global_position + Vector2(0.0, -40.0), 95, 3, 2, "claymore_greatsword")
+				_spawn_run_scene_enemy(MarauderScene if i < 2 else ArcherScene, room.get_random_combat_point(rng), "raider", 42, 26)
+			_spawn_run_chest(room.global_position + Vector2(0.0, -40.0), 95, 3, 2, "claymore_greatsword")
 		"hybrid":
 			for i in range(3):
 				var sp2: Vector2 = room.get_random_combat_point(rng)
 				if i == 0:
-					_spawn_run_special(room, "pyromancer", sp2, "raider", 55, 34)
+					_spawn_run_special("pyromancer", sp2, "raider", 55, 34)
 				else:
-					_spawn_run_scene_enemy(room, MarauderScene, sp2, "raider", 42, 26)
+					_spawn_run_scene_enemy(MarauderScene, sp2, "raider", 42, 26)
 			var role: String = String(cfg.get("npc_role", "blacksmith"))
 			var nname: String = "Borrak" if role == "blacksmith" else "Maren"
 			var ntitle: String = "BLACKSMITH" if role == "blacksmith" else "MERCHANT"
@@ -241,18 +377,18 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			npc.role_title = ntitle
 			npc.texture_path = ntex
 			npc.global_position = room.global_position + Vector2(-110.0, -70.0)
-			room.add_child(npc)
+			_actor_layer.add_child(npc)
 		"miniboss":
-			_spawn_run_special(room, "miniboss", room.global_position + Vector2(0.0, -50.0), "miniboss", 180, 140)
-			_spawn_run_scene_enemy(room, ArcherScene, room.global_position + Vector2(-120.0, -80.0), "raider", 42, 26)
-			_spawn_run_scene_enemy(room, ArcherScene, room.global_position + Vector2(120.0, -80.0), "raider", 42, 26)
-			_spawn_run_chest(room, room.global_position + Vector2(0.0, -145.0), 120, 4, 2, "twin_fang_blades")
+			_spawn_run_special("miniboss", room.global_position + Vector2(0.0, -50.0), "miniboss", 180, 140)
+			_spawn_run_scene_enemy(ArcherScene, room.global_position + Vector2(-120.0, -80.0), "raider", 42, 26)
+			_spawn_run_scene_enemy(ArcherScene, room.global_position + Vector2(120.0, -80.0), "raider", 42, 26)
+			_spawn_run_chest(room.global_position + Vector2(0.0, -145.0), 120, 4, 2, "twin_fang_blades")
 		"respite":
 			var cf := CampfireScene.instantiate()
 			cf.global_position = room.global_position + Vector2(0.0, -20.0)
 			if "bonfire_name" in cf:
 				cf.bonfire_name = "Wilds Sanctuary Waystone"
-			room.add_child(cf)
+			_actor_layer.add_child(cf)
 			var lyraen := Node2D.new()
 			lyraen.set_script(HubNpcScript)
 			lyraen.npc_name = "Lyraen"
@@ -260,41 +396,41 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			lyraen.role_title = "WAYKEEPER"
 			lyraen.texture_path = "res://assets/textures/npc_firekeeper.png"
 			lyraen.global_position = room.global_position + Vector2(-64.0, -34.0)
-			room.add_child(lyraen)
-			_spawn_run_chest(room, room.global_position + Vector2(72.0, -32.0), 75, 2, 2, "")
+			_actor_layer.add_child(lyraen)
+			_spawn_run_chest(room.global_position + Vector2(72.0, -32.0), 75, 2, 2, "")
 		"boss":
 			var giant := CharacterBody2D.new()
 			giant.name = "MossboundGiant"
 			giant.set_script(GiantBossScript)
 			giant.global_position = room.global_position + Vector2(0.0, -85.0)
-			room.add_child(giant)
+			_actor_layer.add_child(giant)
 			_track_run_enemy(giant, "boss_bram", 380, 260, true)
 
 
-func _spawn_run_scene_enemy(room: Node2D, sc: PackedScene, pos: Vector2, tag: String, xp_v: int, gold_v: int) -> void:
+func _spawn_run_scene_enemy(sc: PackedScene, pos: Vector2, tag: String, xp_v: int, gold_v: int) -> void:
 	var e := sc.instantiate() as Node2D
 	e.global_position = pos
-	room.add_child(e)
+	_actor_layer.add_child(e)
 	_track_run_enemy(e, tag, xp_v, gold_v, false)
 
 
-func _spawn_run_special(room: Node2D, arch: String, pos: Vector2, tag: String, xp_v: int, gold_v: int) -> void:
+func _spawn_run_special(arch: String, pos: Vector2, tag: String, xp_v: int, gold_v: int) -> void:
 	var e := CharacterBody2D.new()
 	e.set_script(EnemySpecialScript)
 	e.archetype = arch
 	e.global_position = pos
-	room.add_child(e)
+	_actor_layer.add_child(e)
 	_track_run_enemy(e, tag, xp_v, gold_v, false)
 
 
-func _spawn_run_chest(room: Node2D, pos: Vector2, gold_v: int, ore_v: int, ember_v: int, wpn_id: String) -> void:
+func _spawn_run_chest(pos: Vector2, gold_v: int, ore_v: int, ember_v: int, wpn_id: String) -> void:
 	var chest := ChestScene.instantiate()
 	chest.global_position = pos
 	chest.gold_reward = gold_v
 	chest.ore_reward = ore_v
 	chest.ember_reward = ember_v
 	chest.weapon_reward_id = wpn_id
-	room.add_child(chest)
+	_actor_layer.add_child(chest)
 
 
 func _track_run_enemy(enemy: Node2D, tag: String, xp_v: int, gold_v: int, is_bram: bool) -> void:
@@ -319,19 +455,19 @@ func _on_run_enemy_died(enemy: Node2D, tag: String, xp_v: int, gold_v: int, is_b
 		var quests := world.get_node_or_null("QuestManager")
 		if quests != null and quests.has_method("record_kill"):
 			quests.record_kill(tag)
-		if _active_room_node != null and is_instance_valid(_active_room_node) and not is_bram:
+		if _actor_layer != null and is_instance_valid(_actor_layer) and not is_bram:
 			var dx := Node2D.new()
 			dx.set_script(WorldDropScript)
 			dx.drop_kind = "xp"
 			dx.amount = xp_v
 			dx.global_position = enemy.global_position if is_instance_valid(enemy) else RUN_ORIGIN
-			_active_room_node.add_child(dx)
+			_actor_layer.add_child(dx)
 			var dc := Node2D.new()
 			dc.set_script(WorldDropScript)
 			dc.drop_kind = "coin"
 			dc.amount = gold_v
 			dc.global_position = (enemy.global_position if is_instance_valid(enemy) else RUN_ORIGIN) + Vector2(6.0, 0.0)
-			_active_room_node.add_child(dc)
+			_actor_layer.add_child(dc)
 
 	_active_enemies.erase(enemy)
 	if is_bram:
@@ -344,15 +480,8 @@ func _on_run_enemy_died(enemy: Node2D, tag: String, xp_v: int, gold_v: int, is_b
 
 
 func _check_room_clear() -> void:
-	if _room_cleared_flag:
-		return
-	var alive: int = 0
-	for e in _active_enemies:
-		if e != null and is_instance_valid(e):
-			var hc := e.get_node_or_null("HealthComponent")
-			if hc == null or (not hc.has_method("is_dead")) or (not hc.is_dead()):
-				alive += 1
-	if alive <= 0:
+	var alive: int = _count_alive_enemies()
+	if not _room_cleared_flag and alive <= 0:
 		_room_cleared_flag = true
 		rooms_cleared += 1
 		if _active_room_node != null and is_instance_valid(_active_room_node):
@@ -361,11 +490,11 @@ func _check_room_clear() -> void:
 		if world != null:
 			var hud := world.get_node_or_null("Hud")
 			if hud != null and hud.has_method("show_toast"):
-				hud.show_toast("ROOM CLEARED — CHOOSE AN EXIT!", Color(0.55, 1.0, 0.72, 1.0))
+				hud.show_toast("ROOM CLEARED — ENTER A GLOWING EXIT!", Color(0.55, 1.0, 0.72, 1.0))
+	_refresh_objective_banner()
 
 
 func on_hero_run_death(hero: Node2D) -> void:
-	# Hades/Roboquest style: preserve permanent Renown, materials, affinity & quests, return safely to Haven!
 	return_to_haven(hero, "FALLEN IN THE WILDS — RENOWN & MATERIALS KEPT", false)
 
 
@@ -373,9 +502,10 @@ func return_to_haven(hero: Node2D, banner_text: String, victory: bool) -> void:
 	is_in_run = false
 	current_room_idx = -1
 	_clear_active_room()
+	_refresh_objective_banner()
 
 	if hero != null and is_instance_valid(hero):
-		hero.global_position = HAVEN_RETURN_POS
+		_teleport_party_cleanly(hero, HAVEN_RETURN_POS)
 		var hc := hero.get_node_or_null("HealthComponent")
 		if hc != null and hc.has_method("reset_health"):
 			hc.reset_health()
@@ -387,15 +517,12 @@ func return_to_haven(hero: Node2D, banner_text: String, victory: bool) -> void:
 		if hero.has_method("refill_mana"):
 			hero.refill_mana()
 
-	var c_i: int = 0
 	for comp in get_tree().get_nodes_in_group("companion"):
 		var c2 := comp as Node2D
 		if c2 != null and is_instance_valid(c2):
-			c2.global_position = HAVEN_RETURN_POS + Vector2(-24.0 + float(c_i) * 24.0, 18.0)
 			var chc := c2.get_node_or_null("HealthComponent")
 			if chc != null and chc.has_method("reset_health"):
 				chc.reset_health()
-			c_i += 1
 
 	var world := get_parent()
 	if world != null:

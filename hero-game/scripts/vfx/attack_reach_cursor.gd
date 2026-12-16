@@ -19,7 +19,10 @@ func _process(_delta: float) -> void:
 func _draw() -> void:
 	# Only the directional yellow aim arc & pip at the basic-attack reach boundary (no persistent full ring)
 	var aim_angle := aim_direction.angle()
-	draw_arc(Vector2.ZERO, reach_radius, aim_angle - 0.48, aim_angle + 0.48, 10, arc_color, 1.4)
+	for step_i in range(-3, 4):
+		var a_i: float = aim_angle + float(step_i) * 0.16
+		var pt_i := Vector2(floorf(cos(a_i) * reach_radius), floorf(sin(a_i) * reach_radius))
+		draw_rect(Rect2(pt_i - Vector2(1.0, 1.0), Vector2(2.0, 2.0)), arc_color)
 
 	var tip := aim_direction * reach_radius
 	draw_rect(Rect2(tip - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), arc_color, true)

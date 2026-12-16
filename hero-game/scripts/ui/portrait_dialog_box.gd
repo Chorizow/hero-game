@@ -207,10 +207,10 @@ func _build_ui() -> void:
 	frame.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	frame.offset_left = 44.0
 	frame.offset_right = -44.0
-	frame.offset_top = -142.0
-	frame.offset_bottom = -12.0
+	frame.offset_top = -134.0
+	frame.offset_bottom = -10.0
 	UiTheme.apply_to_control(frame)
-	frame.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
+	frame.add_theme_stylebox_override("panel", UiTheme.get_parchment_dialog_style())
 	add_child(frame)
 
 	var row := HBoxContainer.new()
@@ -219,8 +219,8 @@ func _build_ui() -> void:
 
 	# Portrait Card
 	var p_frame := PanelContainer.new()
-	p_frame.custom_minimum_size = Vector2(96, 96)
-	p_frame.add_theme_stylebox_override("panel", UiTheme.get_slot_box_style())
+	p_frame.custom_minimum_size = Vector2(92, 92)
+	p_frame.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
 	row.add_child(p_frame)
 
 	_portrait_rect = TextureRect.new()
@@ -241,24 +241,24 @@ func _build_ui() -> void:
 	_name_lbl = Label.new()
 	_name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name_lbl.add_theme_font_size_override("font_size", 6)
-	_name_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.48, 1.0))
+	_name_lbl.add_theme_color_override("font_color", Color(0.32, 0.16, 0.08, 1.0))
 	hdr.add_child(_name_lbl)
 
 	_hearts_lbl = Label.new()
 	_hearts_lbl.add_theme_font_size_override("font_size", 7)
-	_hearts_lbl.add_theme_color_override("font_color", Color(1.0, 0.42, 0.56, 1.0))
+	_hearts_lbl.add_theme_color_override("font_color", Color(0.76, 0.14, 0.24, 1.0))
 	hdr.add_child(_hearts_lbl)
 
 	_body_lbl = Label.new()
 	_body_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_body_lbl.add_theme_font_size_override("font_size", 6)
-	_body_lbl.add_theme_color_override("font_color", Color(0.95, 0.94, 0.88, 1.0))
+	_body_lbl.add_theme_color_override("font_color", Color(0.16, 0.10, 0.07, 1.0))
 	col.add_child(_body_lbl)
 
 	_status_lbl = Label.new()
 	_status_lbl.add_theme_font_size_override("font_size", 5)
-	_status_lbl.add_theme_color_override("font_color", Color(0.58, 0.94, 0.80, 0.95))
+	_status_lbl.add_theme_color_override("font_color", Color(0.18, 0.42, 0.24, 1.0))
 	col.add_child(_status_lbl)
 
 	_btn_row = HBoxContainer.new()

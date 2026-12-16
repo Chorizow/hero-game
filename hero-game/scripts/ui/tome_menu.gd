@@ -1011,7 +1011,7 @@ func _refresh_skills_tab() -> void:
 		var bcol: Color = SkillTreeData.get_branch_color(cfg["branch"])
 		var sb := StyleBoxFlat.new()
 		sb.set_border_width_all(1)
-		sb.set_corner_radius_all(2)
+		sb.set_corner_radius_all(0)
 		if cur >= mx:
 			sb.bg_color = bcol.darkened(0.42)
 			sb.border_color = Color(1.0, 0.94, 0.56, 1.0)
