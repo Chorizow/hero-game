@@ -100,8 +100,8 @@ var _tree_bonus_hp: int = 0
 var _bulwark_timer: float = 0.0
 var _phantom_timer: float = 0.0
 var equipped_skills: Array[String] = [
-	"circular_sweep",
-	"dash_stab",
+	"aegis_rush",
+	"radiant_bastion",
 	"bulwark_aura",
 ]
 var skill_cooldowns: Array[float] = [0.0, 0.0, 0.0]
@@ -124,8 +124,11 @@ var _guard_break_timer: float = 0.0
 var _shield_recoil: float = 0.0
 
 var _is_attacking: bool = false
+var _lmb_held: bool = false
+var _lmb_hold_time: float = 0.0
 var _is_charging_heavy: bool = false
 var _heavy_charge_time: float = 0.0
+var _heavy_charge_stage: int = 0
 var _heavy_full_notified: bool = false
 var _is_heavy_thrusting: bool = false
 var _thrust_lunge_velocity: Vector2 = Vector2.ZERO
@@ -313,15 +316,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		_buffer_input("dash")
 	elif event.is_action_pressed("attack"):
 		_aim_at_mouse_if_click(event)
-		if not _try_light_attack():
-			_buffer_input("attack")
-	elif event.is_action_pressed("heavy_attack"):
+		_lmb_held = true
+		_lmb_hold_time = 0.0
+	elif event.is_action_released("attack"):
 		_aim_at_mouse_if_click(event)
-		_start_heavy_charge()
-	elif event.is_action_released("heavy_attack"):
 		if _is_charging_heavy:
-			_aim_at_mouse_if_click(event)
 			_release_heavy_thrust()
+		elif _lmb_held:
+			if not _try_light_attack():
+				_buffer_input("attack")
+		_lmb_held = false
+		_lmb_hold_time = 0.0
 	elif event.is_action_pressed("skill_1"):
 		if not _try_cast_skill(0):
 			_buffer_input("skill_1")
@@ -426,27 +431,53 @@ func _physics_process(delta: float) -> void:
 	if _is_guarding and not Input.is_action_pressed("guard"):
 		_end_guard()
 
+	# Hold LMB (> 0.20s) transitions smoothly into 3-Stage Charged Heavy; quick tap fires Light Combo
+	if _lmb_held and not _is_charging_heavy:
+		if not Input.is_action_pressed("attack"):
+			_lmb_held = false
+			_lmb_hold_time = 0.0
+			if not _try_light_attack():
+				_buffer_input("attack")
+		else:
+			_lmb_hold_time += delta
+			if _lmb_hold_time >= 0.20:
+				_start_heavy_charge()
+
 	if _is_charging_heavy:
-		if not Input.is_action_pressed("heavy_attack"):
+		if not Input.is_action_pressed("attack"):
+			_lmb_held = false
+			_lmb_hold_time = 0.0
 			_release_heavy_thrust()
 		else:
-			_heavy_charge_time = minf(heavy_max_charge_time, _heavy_charge_time + delta)
-			if Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
-				var to_mouse := get_global_mouse_position() - global_position
-				if to_mouse != Vector2.ZERO:
-					facing_direction = to_mouse.normalized()
+			var max_ct := 1.05 if weapon_style == "greatsword" else heavy_max_charge_time
+			_heavy_charge_time = minf(max_ct, _heavy_charge_time + delta)
+			var to_mouse_ch := get_global_mouse_position() - global_position
+			if to_mouse_ch.length() > 3.0:
+				facing_direction = to_mouse_ch.normalized()
 			elif input_dir != Vector2.ZERO:
 				facing_direction = input_dir.normalized()
 
-			var ratio := clampf(_heavy_charge_time / heavy_max_charge_time, 0.0, 1.0)
+			var ratio := clampf(_heavy_charge_time / max_ct, 0.0, 1.0)
 			_charge_bar_bg.visible = true
 			_charge_bar_fill.size.x = 14.0 * ratio
-			if ratio >= 0.98 and not _heavy_full_notified:
-				_heavy_full_notified = true
-				_charge_bar_fill.color = Color(1.0, 0.96, 0.55, 1.0)
-				var tip_pos := global_position + facing_direction * 6.0
-				CombatVfx.spawn_ring(get_parent(), tip_pos, Color(1.0, 0.88, 0.3, 0.85), 5.0, 22.0, 0.16)
-				CombatVfx.spawn_sparks(get_parent(), tip_pos, facing_direction, Color(1.0, 0.9, 0.35, 1.0), 8, 2.2, 24.0, 52.0)
+			var new_stage := 1
+			if ratio >= 0.92:
+				new_stage = 3
+			elif ratio >= 0.50:
+				new_stage = 2
+			if new_stage > _heavy_charge_stage:
+				_heavy_charge_stage = new_stage
+				var tip_pos := global_position + facing_direction * 8.0
+				if new_stage == 2:
+					_charge_bar_fill.color = Color(1.0, 0.78, 0.28, 1.0)
+					CombatVfx.spawn_ring(get_parent(), tip_pos, Color(1.0, 0.78, 0.28, 0.85), 4.0, 18.0, 0.14)
+					SfxPlayer.play(self, "click", 0.08)
+				elif new_stage == 3:
+					_heavy_full_notified = true
+					_charge_bar_fill.color = Color(1.0, 0.96, 0.55, 1.0)
+					CombatVfx.spawn_ring(get_parent(), tip_pos, Color(1.0, 0.92, 0.35, 0.95), 6.0, 28.0, 0.18)
+					CombatVfx.spawn_sparks(get_parent(), tip_pos, facing_direction, Color(1.0, 0.92, 0.40, 1.0), 10, 2.4, 26.0, 58.0)
+					SfxPlayer.play(self, "parry", 0.08)
 
 	if _is_guarding:
 		if _parry_window_timer > 0.0:
@@ -885,114 +916,225 @@ func _try_cast_skill(slot_idx: int) -> bool:
 	var sname: String = String(cfg.get("name", "SKILL")).to_upper()
 
 	match kind:
-		"aoe":
-			_is_attacking = true
-			_attack_timer = 0.24
-			_attack_cooldown_timer = 0.28
-			var rad := float(cfg.get("radius", 48.0))
-			# Full 360-degree weapon spin animation with sweeping crescent arc
-			if _sword_tween != null and _sword_tween.is_running():
-				_sword_tween.kill()
-			_attack_pivot.rotation = facing_direction.angle()
-			_attack_pivot.scale = Vector2(1.18, 1.18)
-			_sword_visual.position = Vector2(15.0, 0.0)
-			_sword_visual.rotation = 0.0
-			_slash_visual.visible = true
-			_slash_visual.self_modulate = col
-			_slash_visual.scale = Vector2(1.25, 1.25)
-			_sword_tween = create_tween()
-			_sword_tween.set_parallel(true)
-			_sword_tween.tween_property(_attack_pivot, "rotation", _attack_pivot.rotation + TAU, 0.23).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
-			_sword_tween.tween_property(_slash_visual, "self_modulate:a", 0.0, 0.23).set_ease(Tween.EASE_IN)
-			_squash_scale = Vector2(1.16, 0.86)
-			CombatVfx.spawn_ring(get_parent(), global_position, col, 10.0, rad * 2.1, 0.24)
-			CombatVfx.spawn_sparks(get_parent(), global_position, facing_direction, col, 16, PI, 38.0, 88.0)
-			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
-			var hits_aoe := _hit_enemies_in_circle(global_position, rad, dmg, kb, stun, col)
-			if hits_aoe > 0:
-				add_screen_shake(4.5)
-				_apply_hitstop(0.065)
-				CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.95, 0.78, 0.35), 0.05)
-		"dash":
+		"aegis_rush":
+			# Sword & Shield [1]: Armored shield-charge slamming through enemies with i-frames + shockwave
 			_is_dash_stabbing = true
-			_dash_stab_timer = float(cfg.get("duration", 0.22))
+			_dash_stab_timer = float(cfg.get("duration", 0.24))
 			_dash_stab_dir = facing_direction
-			_dash_stab_speed = float(cfg.get("speed", 270.0))
+			_dash_stab_speed = float(cfg.get("speed", 295.0))
 			_dash_stab_damage = dmg
 			_dash_stab_knockback = kb
 			_dash_stab_hit_ids.clear()
-			_hurtbox.set_invincible_for(0.18)
-			# Extend equipped weapon straight forward as a piercing lance
-			if _sword_tween != null and _sword_tween.is_running():
-				_sword_tween.kill()
-			_attack_pivot.rotation = _dash_stab_dir.angle()
-			_sword_visual.position = Vector2(6.0, 0.0)
-			_sword_visual.rotation = 0.0
-			_sword_tween = create_tween()
-			_sword_tween.tween_property(_sword_visual, "position", Vector2(20.0, 0.0), 0.08).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
-			_squash_scale = Vector2(1.22, 0.80)
-			CombatVfx.spawn_thrust_beam(get_parent(), global_position, _dash_stab_dir, 48.0, 8.0, col, 0.22)
-			CombatVfx.spawn_sparks(get_parent(), global_position, _dash_stab_dir, col, 12, 0.65, 36.0, 88.0)
+			_hurtbox.set_invincible_for(0.32)
+			_shield_recoil = -5.0
+			_squash_scale = Vector2(1.26, 0.78)
+			CombatVfx.spawn_thrust_beam(get_parent(), global_position, _dash_stab_dir, 64.0, 20.0, col, 0.26)
+			CombatVfx.spawn_ring(get_parent(), global_position + _dash_stab_dir * 22.0, col, 10.0, 44.0, 0.22)
+			CombatVfx.spawn_sparks(get_parent(), global_position, _dash_stab_dir, col, 16, 1.1, 40.0, 96.0)
 			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
-		"beam":
+			add_screen_shake(4.6)
+		"radiant_bastion":
+			# Sword & Shield [2]: Golden dome slam that knocks foes back and heals nearby allies
 			_is_attacking = true
-			_attack_timer = 0.26
+			_attack_timer = 0.28
 			_attack_cooldown_timer = 0.32
-			var length := float(cfg.get("length", 60.0))
-			var width := float(cfg.get("width", 24.0))
-			# Dramatic wide cleave swing with the equipped weapon
-			_attack_pivot.rotation = facing_direction.angle()
-			_attack_pivot.scale = Vector2(1.22, 1.22)
-			_play_sword_swing(-1.68, 1.68, 0.20, col)
-			_squash_scale = Vector2(1.18, 0.84)
-			CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, length, width, col, 0.26)
-			CombatVfx.spawn_sparks(get_parent(), global_position + facing_direction * 20.0, facing_direction, col, 16, 1.3, 40.0, 96.0)
+			var rad_rb: float = float(cfg.get("radius", 68.0))
+			_bulwark_timer = maxf(_bulwark_timer, 3.0)
+			_squash_scale = Vector2(1.22, 0.80)
+			CombatVfx.spawn_sanctuary_zone(get_parent(), global_position, rad_rb, col, 1.1)
+			CombatVfx.spawn_ring(get_parent(), global_position, col, 12.0, rad_rb * 2.2, 0.30)
+			CombatVfx.spawn_sparks(get_parent(), global_position, Vector2.UP, col, 18, PI, 38.0, 92.0)
 			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
-			add_screen_shake(4.8)
-			var hits_beam := _hit_enemies_in_box(global_position, facing_direction, length, width, dmg, kb, stun, col)
-			if hits_beam > 0:
-				_apply_hitstop(0.08)
-				CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.96, 0.72, 0.42), 0.055)
-		"proj_fan":
+			for cnode in get_tree().get_nodes_in_group("companion"):
+				if cnode is Node2D and global_position.distance_to((cnode as Node2D).global_position) <= rad_rb + 36.0:
+					var chc := cnode.get_node_or_null("HealthComponent")
+					if chc != null and chc.has_method("heal"):
+						chc.heal(20)
+			var hits_rb := _hit_enemies_in_circle(global_position, rad_rb, dmg, kb, stun, col)
+			add_screen_shake(5.2 if hits_rb > 0 else 3.4)
+			if hits_rb > 0:
+				_apply_hitstop(0.075)
+		"cleaving_arc":
+			# Greatsword [1]: Colossal 260-degree sweeping crescent arc with huge reach
+			_is_attacking = true
+			_attack_timer = 0.30
+			_attack_cooldown_timer = 0.34
+			var rad_ca: float = float(cfg.get("radius", 66.0))
+			_attack_pivot.rotation = facing_direction.angle()
+			_attack_pivot.scale = Vector2(1.45, 1.45)
+			_play_sword_swing(-2.1, 2.2, 0.24, col)
+			_thrust_lunge_velocity = facing_direction * 95.0
+			_squash_scale = Vector2(1.25, 0.78)
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), rad_ca, 4.2, col, 0.26)
+			CombatVfx.spawn_ring(get_parent(), global_position, col, 14.0, rad_ca * 2.1, 0.26)
+			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
+			var hits_ca := _hit_enemies_in_circle(global_position + facing_direction * 14.0, rad_ca, dmg, kb, stun, col)
+			add_screen_shake(6.0 if hits_ca > 0 else 3.8)
+			if hits_ca > 0:
+				_apply_hitstop(0.09)
+				CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.88, 0.55, 0.42), 0.06)
+		"titans_sunder":
+			# Greatsword [2]: Earth-splitting shockwave fissure straight ahead
+			_is_attacking = true
+			_attack_timer = 0.34
+			_attack_cooldown_timer = 0.38
+			var len_ts: float = float(cfg.get("length", 96.0))
+			var wid_ts: float = float(cfg.get("width", 32.0))
+			_attack_pivot.rotation = facing_direction.angle()
+			_attack_pivot.scale = Vector2(1.5, 1.5)
+			_play_sword_swing(-1.85, 1.85, 0.22, col)
+			_thrust_lunge_velocity = facing_direction * 80.0
+			_squash_scale = Vector2(1.30, 0.72)
+			CombatVfx.spawn_ground_fissure(get_parent(), global_position + facing_direction * 12.0, facing_direction, len_ts, wid_ts, col, 0.52)
+			CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 30.0, col, 10.0, 56.0, 0.28)
+			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
+			add_screen_shake(6.8)
+			var hits_ts := _hit_enemies_in_box(global_position, facing_direction, len_ts, wid_ts, dmg, kb, stun, col)
+			if hits_ts > 0:
+				_apply_hitstop(0.10)
+				CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.72, 0.35, 0.48), 0.065)
+		"tempest_flurry":
+			# Dual Swords [1]: Blistering twin-crescent cyclone hitting 360 around hero
+			_is_attacking = true
+			_attack_timer = 0.22
+			_attack_cooldown_timer = 0.22
+			var rad_tf: float = float(cfg.get("radius", 48.0))
+			_thrust_lunge_velocity = facing_direction * 85.0
+			_squash_scale = Vector2(1.18, 0.84)
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), rad_tf, 3.6, col, 0.20)
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle() + PI, rad_tf * 0.92, 3.6, Color(0.85, 0.98, 1.0, 1.0), 0.22)
+			CombatVfx.spawn_sparks(get_parent(), global_position, facing_direction, col, 20, PI, 42.0, 96.0)
+			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
+			var hits_tf := _hit_enemies_in_circle(global_position, rad_tf, dmg, kb, stun, col)
+			if hits_tf > 0:
+				add_screen_shake(4.4)
+				_apply_hitstop(0.055)
+		"blade_dance":
+			# Dual Swords [2]: High-speed slashing dash leaving twin afterimages
+			_is_dash_stabbing = true
+			_dash_stab_timer = float(cfg.get("duration", 0.22))
+			_dash_stab_dir = facing_direction
+			_dash_stab_speed = float(cfg.get("speed", 320.0))
+			_dash_stab_damage = dmg
+			_dash_stab_knockback = kb
+			_dash_stab_hit_ids.clear()
+			_hurtbox.set_invincible_for(0.24)
+			_spawn_roll_ghost()
+			CombatVfx.spawn_thrust_beam(get_parent(), global_position, _dash_stab_dir, 66.0, 12.0, col, 0.22)
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position + _dash_stab_dir * 26.0, _dash_stab_dir.angle(), 34.0, 2.4, col, 0.20)
+			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
+		"viper_fang":
+			# Daggers [1]: Rapid forward venom lunge with triple needle-beam fan
 			_is_attacking = true
 			_attack_timer = 0.18
-			_attack_cooldown_timer = 0.26
-			# Crisp weapon kickback animation when firing volley
-			if _sword_tween != null and _sword_tween.is_running():
-				_sword_tween.kill()
-			_attack_pivot.rotation = facing_direction.angle()
-			_sword_visual.position = Vector2(4.0, 0.0)
-			_sword_visual.rotation = 0.0
-			_sword_tween = create_tween()
-			_sword_tween.tween_property(_sword_visual, "position", Vector2(11.0, 0.0), 0.14).set_ease(Tween.EASE_OUT)
-			_squash_scale = Vector2(0.88, 1.12)
-			var cnt := int(cfg.get("count", 3))
-			var spread := float(cfg.get("spread", 0.35))
-			var base_ang := facing_direction.angle()
-			for k in range(cnt):
-				var frac := 0.0 if cnt <= 1 else (float(k) / float(cnt - 1) - 0.5)
-				var dir := Vector2.from_angle(base_ang + frac * spread)
-				_fire_hero_projectile(dir, dmg, kb, col)
+			_attack_cooldown_timer = 0.20
+			var len_vf: float = float(cfg.get("length", 54.0))
+			var wid_vf: float = float(cfg.get("width", 22.0))
+			_thrust_lunge_velocity = facing_direction * 185.0
+			_hurtbox.set_invincible_for(0.16)
+			var base_vf: float = facing_direction.angle()
+			for a_off in [-0.18, 0.0, 0.18]:
+				CombatVfx.spawn_thrust_beam(get_parent(), global_position, Vector2.from_angle(base_vf + a_off), len_vf, 5.5, col, 0.18)
 			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
-			add_screen_shake(2.6)
+			var hits_vf := _hit_enemies_in_box(global_position, facing_direction, len_vf, wid_vf, dmg, kb, stun, col)
+			if hits_vf > 0:
+				add_screen_shake(4.0)
+				_apply_hitstop(0.055)
+		"smoke_step":
+			# Daggers [2]: Shadow teleport toward cursor + blinding violet smoke nova + empowered next hit
+			_spawn_roll_ghost()
+			var rad_ss: float = float(cfg.get("radius", 58.0))
+			CombatVfx.spawn_ring(get_parent(), global_position, col, 10.0, rad_ss * 1.9, 0.28)
+			_hit_enemies_in_circle(global_position, rad_ss, dmg, kb, stun, col)
+			_hurtbox.set_invincible_for(0.36)
+			_empowered_strike_timer = 3.5
+			_thrust_lunge_velocity = facing_direction * 265.0
+			CombatVfx.spawn_sparks(get_parent(), global_position, facing_direction, col, 18, PI, 32.0, 80.0)
+			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
+			add_screen_shake(3.4)
+		"spellfire_beam":
+			# Arcane Staff [1]: Long-range high-energy arcane laser piercing entire rooms
+			_is_attacking = true
+			_attack_timer = 0.28
+			_attack_cooldown_timer = 0.30
+			var len_sb: float = float(cfg.get("length", 185.0))
+			var wid_sb: float = float(cfg.get("width", 26.0))
+			_thrust_lunge_velocity = -facing_direction * 75.0
+			_squash_scale = Vector2(0.84, 1.18)
+			CombatVfx.spawn_thrust_beam(get_parent(), global_position + facing_direction * 10.0, facing_direction, len_sb, wid_sb, col, 0.34)
+			CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 14.0, col, 8.0, 34.0, 0.24)
+			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
+			add_screen_shake(5.4)
+			var hits_sb := _hit_enemies_in_box(global_position, facing_direction, len_sb, wid_sb, dmg, kb, stun, col)
+			if hits_sb > 0:
+				_apply_hitstop(0.075)
+		"sanctuary_sigil":
+			# Arcane Staff [2]: Places healing/damaging arcane sigil at cursor
+			_is_attacking = true
+			_attack_timer = 0.22
+			_attack_cooldown_timer = 0.28
+			var rad_sg: float = float(cfg.get("radius", 72.0))
+			var to_cur: Vector2 = get_global_mouse_position() - global_position
+			var sigil_pos: Vector2 = global_position + to_cur.limit_length(125.0)
+			CombatVfx.spawn_sanctuary_zone(get_parent(), sigil_pos, rad_sg, col, 1.5)
+			CombatVfx.spawn_popup(get_parent(), sigil_pos, sname + "!", col)
+			if _health != null and global_position.distance_to(sigil_pos) <= rad_sg + 16.0:
+				_health.heal(18)
+			for cnode2 in get_tree().get_nodes_in_group("companion"):
+				if cnode2 is Node2D and sigil_pos.distance_to((cnode2 as Node2D).global_position) <= rad_sg + 24.0:
+					var chc2 := cnode2.get_node_or_null("HealthComponent")
+					if chc2 != null and chc2.has_method("heal"):
+						chc2.heal(26)
+			var hits_sg := _hit_enemies_in_circle(sigil_pos, rad_sg, dmg, kb, stun, col)
+			add_screen_shake(4.2 if hits_sg > 0 else 2.4)
+		"arrow_rain":
+			# Longbow [1]: Rains a hail of golden arrows down on target cursor area
+			_is_attacking = true
+			_attack_timer = 0.24
+			_attack_cooldown_timer = 0.28
+			var rad_ar: float = float(cfg.get("radius", 68.0))
+			var to_cur_ar: Vector2 = get_global_mouse_position() - global_position
+			var rain_pos: Vector2 = global_position + to_cur_ar.limit_length(165.0)
+			CombatVfx.spawn_arrow_rain(get_parent(), rain_pos, rad_ar, col, 0.50)
+			CombatVfx.spawn_popup(get_parent(), rain_pos, sname + "!", col)
+			var hits_ar := _hit_enemies_in_circle(rain_pos, rad_ar, dmg, kb, stun, col)
+			add_screen_shake(4.4 if hits_ar > 0 else 2.6)
+		"vault_shot":
+			# Longbow [2]: Acrobatic backward leap while loosing a 5-arrow fan
+			_is_attacking = true
+			_attack_timer = 0.20
+			_attack_cooldown_timer = 0.24
+			_hurtbox.set_invincible_for(0.24)
+			_thrust_lunge_velocity = -facing_direction * 225.0
+			_spawn_roll_ghost()
+			_squash_scale = Vector2(0.84, 1.18)
+			var cnt_vs: int = int(cfg.get("count", 5))
+			var spread_vs: float = float(cfg.get("spread", 0.52))
+			var base_vs: float = facing_direction.angle()
+			for k in range(cnt_vs):
+				var frac_vs: float = 0.0 if cnt_vs <= 1 else (float(k) / float(cnt_vs - 1) - 0.5)
+				var dir_vs: Vector2 = Vector2.from_angle(base_vs + frac_vs * spread_vs)
+				_fire_hero_projectile(dir_vs, dmg, kb, col)
+			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
+			add_screen_shake(3.2)
 		"armor_buff":
 			var buff_id: String = String(cfg.get("buff", "bulwark"))
 			if buff_id == "bulwark":
 				_bulwark_timer = 4.5
-				CombatVfx.spawn_ring(get_parent(), global_position, col, 10.0, 96.0, 0.28)
-				_hit_enemies_in_circle(global_position, float(cfg.get("radius", 52.0)), dmg, kb, stun, col)
+				CombatVfx.spawn_ring(get_parent(), global_position, col, 10.0, 108.0, 0.28)
+				_hit_enemies_in_circle(global_position, float(cfg.get("radius", 60.0)), dmg, kb, stun, col)
 			elif buff_id == "phantom":
-				_phantom_timer = 4.2
+				_phantom_timer = 4.5
 				current_stamina = max_stamina
 				stamina_changed.emit(current_stamina, max_stamina)
-				CombatVfx.spawn_ring(get_parent(), global_position, col, 8.0, 72.0, 0.22)
-			elif buff_id == "ember":
-				current_mana = minf(max_mana, current_mana + 35.0)
+				CombatVfx.spawn_ring(get_parent(), global_position, col, 8.0, 82.0, 0.22)
+			elif buff_id == "ember" or buff_id == "aether":
+				current_mana = minf(max_mana, current_mana + 40.0)
 				mana_changed.emit(current_mana, max_mana)
-				CombatVfx.spawn_ring(get_parent(), global_position, col, 12.0, 118.0, 0.28)
-				_hit_enemies_in_circle(global_position, float(cfg.get("radius", 60.0)), dmg, kb, stun, col)
+				CombatVfx.spawn_ring(get_parent(), global_position, col, 12.0, 128.0, 0.28)
+				_hit_enemies_in_circle(global_position, float(cfg.get("radius", 68.0)), dmg, kb, stun, col)
 			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
-			add_screen_shake(3.4)
+			add_screen_shake(3.8)
 	return true
 
 
@@ -1291,42 +1433,43 @@ func _begin_swing_active() -> void:
 		return
 	_swing_active_timer = _swing_active_dur
 	_attack_pivot.rotation = facing_direction.angle()
-	var base_lunge := maxf(_magnet_lunge_speed, 42.0 if weapon_two_handed else 28.0)
-	if _swing_is_spear:
-		_thrust_lunge_velocity = facing_direction * maxf(_magnet_lunge_speed, 118.0)
-		CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, weapon_reach + 12.0, 6.5, _active_slash_color, _swing_active_dur)
-		if _swing_combo_idx == 2:
-			# Spear 3rd-hit finisher: Rapid Triple-Pierce Flurry!
-			var perp := Vector2(-facing_direction.y, facing_direction.x)
-			CombatVfx.spawn_thrust_beam(get_parent(), global_position + perp * 4.5, facing_direction, weapon_reach + 18.0, 5.0, Color(0.62, 0.96, 1.0, 0.95), 0.16)
-			CombatVfx.spawn_thrust_beam(get_parent(), global_position - perp * 4.5, facing_direction, weapon_reach + 18.0, 5.0, Color(0.62, 0.96, 1.0, 0.95), 0.16)
-			_hit_enemies_in_box(global_position, facing_direction, weapon_reach + 16.0, 18.0, int(roundf(float(attack_power) * 0.65)), weapon_knockback * 0.8, 0.0, _active_slash_color)
-	elif _swing_combo_idx == 2:
-		if weapon_style == "melee_2h":
-			# 2H Heavy 3rd-hit finisher: Ground-Cracking Shockwave Cleave!
-			_thrust_lunge_velocity = facing_direction * maxf(_magnet_lunge_speed, 115.0)
-			var slam_pos := global_position + facing_direction * 20.0
-			CombatVfx.spawn_ring(get_parent(), slam_pos, _active_slash_color, 10.0, 52.0, 0.26)
-			CombatVfx.spawn_sparks(get_parent(), slam_pos, facing_direction, Color(1.0, 0.82, 0.35, 1.0), 14, PI, 32.0, 78.0)
-			add_screen_shake(4.6)
-			_hit_enemies_in_circle(slam_pos, 42.0, int(roundf(float(attack_power) * 0.55)), weapon_knockback * 1.15, 0.35, _active_slash_color)
-		elif weapon_speed_mult >= 1.25:
-			# Fast Dagger/Twinblade 3rd-hit finisher: Shadow Blink-Cut!
+	var base_lunge := maxf(_magnet_lunge_speed, 48.0 if weapon_two_handed else 32.0)
+	var is_gs := (weapon_style == "greatsword" or weapon_style == "melee_2h")
+	var is_fast := (weapon_style == "dual_swords" or weapon_style == "daggers" or weapon_speed_mult >= 1.25)
+
+	# Bespoke per-weapon crescent slash animations
+	var arc_rad := clampf(weapon_reach * (1.18 if _swing_combo_idx == 2 else 0.98), 24.0, 58.0)
+	var arc_span := 3.0 if is_gs else (2.4 if _swing_combo_idx == 2 else 1.95)
+	CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), arc_rad, arc_span, _active_slash_color, _swing_active_dur + 0.06)
+	if weapon_style == "dual_swords":
+		CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle() + 0.22, arc_rad * 0.88, 1.8, Color(0.65, 0.98, 1.0, 0.95), _swing_active_dur + 0.05)
+
+	if _swing_combo_idx == 2:
+		if is_gs:
+			# Greatsword 3rd-hit finisher: Ground-Cracking Shockwave Cleave!
+			_thrust_lunge_velocity = facing_direction * maxf(_magnet_lunge_speed, 120.0)
+			var slam_pos := global_position + facing_direction * 24.0
+			CombatVfx.spawn_ground_fissure(get_parent(), global_position + facing_direction * 10.0, facing_direction, 58.0, 20.0, _active_slash_color, 0.36)
+			CombatVfx.spawn_ring(get_parent(), slam_pos, _active_slash_color, 10.0, 58.0, 0.26)
+			add_screen_shake(5.0)
+			_hit_enemies_in_circle(slam_pos, 46.0, int(roundf(float(attack_power) * 0.60)), weapon_knockback * 1.15, 0.40, _active_slash_color)
+		elif is_fast:
+			# Dual Swords / Daggers 3rd-hit finisher: Shadow Blink-Cut!
 			_spawn_roll_ghost()
-			_hurtbox.set_invincible_for(0.18)
-			_thrust_lunge_velocity = facing_direction * 195.0
-			CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, 38.0, 7.0, Color(0.75, 0.92, 1.0, 0.95), 0.16)
+			_hurtbox.set_invincible_for(0.20)
+			_thrust_lunge_velocity = facing_direction * 205.0
+			CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, 44.0, 8.0, Color(0.75, 0.92, 1.0, 0.95), 0.16)
 		else:
-			# Standard 1H 3rd-hit finisher: Wide Crescent Surge!
-			_thrust_lunge_velocity = facing_direction * maxf(_magnet_lunge_speed, 92.0)
-			CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 14.0, _active_slash_color, 7.0, 34.0, 0.20)
+			# Sword & Shield 3rd-hit finisher: Heroic Crescent Surge!
+			_thrust_lunge_velocity = facing_direction * maxf(_magnet_lunge_speed, 98.0)
+			CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 16.0, _active_slash_color, 7.0, 38.0, 0.22)
 	else:
 		_thrust_lunge_velocity = facing_direction * base_lunge
 
-	SfxPlayer.play(self, "heavy" if weapon_two_handed else "slash", 0.08)
+	SfxPlayer.play(self, "heavy" if is_gs else "slash", 0.08)
 	_play_sword_swing(_swing_start_rot, _swing_end_rot, _swing_active_dur, _active_slash_color)
 	_sword_hitbox.activate()
-	_squash_scale = Vector2(1.18, 0.82) if weapon_two_handed else Vector2(1.12, 0.88)
+	_squash_scale = Vector2(1.22, 0.80) if is_gs else Vector2(1.12, 0.88)
 
 
 func _start_heavy_charge() -> void:
@@ -1339,22 +1482,26 @@ func _start_heavy_charge() -> void:
 		_end_guard()
 	_is_charging_heavy = true
 	_heavy_charge_time = 0.0
+	_heavy_charge_stage = 1
 	_heavy_full_notified = false
 	_charge_bar_bg.visible = true
 	_charge_bar_fill.size.x = 0.0
-	_charge_bar_fill.color = Color(1.0, 0.75, 0.25, 1.0)
+	_charge_bar_fill.color = Color(1.0, 0.65, 0.25, 1.0)
 
 
 func _cancel_heavy_charge() -> void:
 	_is_charging_heavy = false
 	_heavy_charge_time = 0.0
+	_heavy_charge_stage = 0
 	_heavy_full_notified = false
 	_charge_bar_bg.visible = false
 
 
 func _release_heavy_thrust() -> void:
-	var charge_ratio := clampf(_heavy_charge_time / heavy_max_charge_time, 0.0, 1.0)
-	var is_full := charge_ratio >= 0.85
+	var max_ct := 1.05 if weapon_style == "greatsword" else heavy_max_charge_time
+	var charge_ratio := clampf(_heavy_charge_time / max_ct, 0.0, 1.0)
+	var stage := _heavy_charge_stage
+	var is_full := charge_ratio >= 0.88 or stage >= 3
 	var stamina_cost := lerpf(heavy_min_stamina, heavy_max_stamina, charge_ratio)
 	_cancel_heavy_charge()
 
@@ -1363,44 +1510,106 @@ func _release_heavy_thrust() -> void:
 
 	_is_attacking = true
 	_is_heavy_thrusting = true
-	_attack_timer = heavy_attack_duration
+	_attack_timer = heavy_attack_duration + (0.08 if weapon_style == "greatsword" else 0.0)
 	_attack_cooldown_timer = heavy_cooldown
 	_combo_step = 0
 	_combo_reset_timer = 0.0
 
 	var atk_mult := float(_tree_mods.get("atk_mult", 1.0)) * float(_tree_mods.get("heavy_dmg_mult", 1.0))
 	var kb_mult := float(_tree_mods.get("kb_mult", 1.0))
-	var dmg := int(roundf(float(attack_power) * lerpf(1.75, 3.25, charge_ratio) * atk_mult))
-	var kb := lerpf(170.0, 255.0, charge_ratio) * kb_mult
-	_active_hitstop = 0.085 if is_full else 0.055
-	_active_shake = 5.2 if is_full else 3.2
+	var max_mult := 3.85 if weapon_style == "greatsword" else 3.15
+	var dmg := int(roundf(float(attack_power) * lerpf(1.75, max_mult, charge_ratio) * atk_mult))
+	var kb := lerpf(175.0, 275.0, charge_ratio) * kb_mult
+	_active_hitstop = 0.11 if (is_full and weapon_style == "greatsword") else (0.085 if is_full else 0.055)
+	_active_shake = 6.8 if (is_full and weapon_style == "greatsword") else (5.0 if is_full else 3.2)
 	_active_impact_frame = true
-	_active_slash_color = Color(1.0, 0.88, 0.35, 1.0) if is_full else Color(1.0, 0.58, 0.25, 0.95)
-
-	_heavy_hitbox.damage = dmg
-	_heavy_hitbox.knockback_force = kb
-	_active_posture_dmg = lerpf(28.0, 48.0, charge_ratio)
-	_attack_pivot.scale = Vector2.ONE
+	_active_slash_color = Color(1.0, 0.90, 0.36, 1.0) if is_full else Color(1.0, 0.60, 0.25, 0.95)
+	_active_posture_dmg = lerpf(32.0, 62.0, charge_ratio)
 	_attack_pivot.rotation = facing_direction.angle()
-	_thrust_lunge_velocity = facing_direction * lerpf(135.0, 210.0, charge_ratio)
+	SfxPlayer.play(self, "heavy", 0.04)
 
-	if _sword_tween != null and _sword_tween.is_running():
-		_sword_tween.kill()
-	_sword_visual.rotation = 0.0
-	_sword_visual.position = Vector2(2.0, 0.0)
-	_sword_tween = create_tween()
-	_sword_tween.tween_property(_sword_visual, "position", Vector2(22.0, 0.0), 0.07).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+	match weapon_style:
+		"greatsword", "melee_2h":
+			# Monster Hunter 3-Tier True Overhead Charge Slam!
+			var slam_reach := lerpf(46.0, 82.0, charge_ratio)
+			var slam_rad := lerpf(32.0, 56.0, charge_ratio)
+			var slam_pos := global_position + facing_direction * (slam_reach * 0.52)
+			_thrust_lunge_velocity = facing_direction * lerpf(110.0, 185.0, charge_ratio)
+			_play_sword_swing(-2.0, 2.0, 0.20, _active_slash_color)
+			_squash_scale = Vector2(1.32, 0.70)
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), slam_reach * 0.82, 3.2, _active_slash_color, 0.26)
+			CombatVfx.spawn_ground_fissure(get_parent(), global_position + facing_direction * 10.0, facing_direction, slam_reach, 26.0, _active_slash_color, 0.48)
+			CombatVfx.spawn_ring(get_parent(), slam_pos, _active_slash_color, 10.0, slam_rad * 2.1, 0.28)
+			if is_full:
+				CombatVfx.spawn_ring(get_parent(), slam_pos, Color(1.0, 0.55, 0.20, 0.9), 6.0, slam_rad * 2.6, 0.36)
+				CombatVfx.spawn_popup(get_parent(), global_position, "TRUE CHARGE!", Color(1.0, 0.92, 0.38, 1.0))
+			add_screen_shake(_active_shake)
+			var hits_gs := _hit_enemies_in_circle(slam_pos, slam_rad, dmg, kb, 0.85 if is_full else 0.35, _active_slash_color)
+			if hits_gs > 0:
+				_apply_hitstop(_active_hitstop)
+		"dual_swords":
+			# Whirlwind Dash: spinning cyclone forward hitting all nearby foes
+			_hurtbox.set_invincible_for(0.24)
+			_thrust_lunge_velocity = facing_direction * lerpf(190.0, 290.0, charge_ratio)
+			_spawn_roll_ghost()
+			var rad_ds := lerpf(38.0, 56.0, charge_ratio)
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), rad_ds, 3.8, Color(0.45, 0.96, 1.0, 1.0), 0.24)
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle() + PI, rad_ds * 0.9, 3.8, _active_slash_color, 0.26)
+			_hit_enemies_in_circle(global_position + facing_direction * 22.0, rad_ds, dmg, kb * 0.85, 0.25, Color(0.45, 0.96, 1.0, 1.0))
+			add_screen_shake(4.4)
+		"daggers":
+			# Shadow Blink-Strike: instant i-frame lunge + lethal violet burst
+			_spawn_roll_ghost()
+			_hurtbox.set_invincible_for(0.32)
+			_thrust_lunge_velocity = facing_direction * lerpf(240.0, 340.0, charge_ratio)
+			var len_dg := lerpf(48.0, 74.0, charge_ratio)
+			CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, len_dg, 14.0, Color(0.75, 0.55, 1.0, 1.0), 0.22)
+			_hit_enemies_in_box(global_position, facing_direction, len_dg, 20.0, dmg, kb * 0.7, 0.4, Color(0.75, 0.55, 1.0, 1.0))
+			add_screen_shake(4.0)
+		"staff":
+			# Channeled Arcane Nova at cursor position
+			var to_cur_st := get_global_mouse_position() - global_position
+			var nova_pos := global_position + to_cur_st.limit_length(145.0)
+			var nova_rad := lerpf(42.0, 72.0, charge_ratio)
+			var nova_col := Color(0.76, 0.48, 1.0, 1.0)
+			CombatVfx.spawn_sanctuary_zone(get_parent(), nova_pos, nova_rad, nova_col, 0.65)
+			CombatVfx.spawn_ring(get_parent(), nova_pos, nova_col, 8.0, nova_rad * 2.2, 0.28)
+			CombatVfx.spawn_sparks(get_parent(), nova_pos, Vector2.UP, nova_col, 18, PI, 36.0, 92.0)
+			_hit_enemies_in_circle(nova_pos, nova_rad, dmg, kb, 0.55 if is_full else 0.2, nova_col)
+			add_screen_shake(4.8)
+		"bow":
+			# Sweet-Spot Power Shot: piercing golden arrow beam + recoil
+			var len_bw := lerpf(150.0, 230.0, charge_ratio)
+			var col_bw := Color(1.0, 0.94, 0.45, 1.0) if is_full else Color(0.95, 0.84, 0.52, 1.0)
+			_thrust_lunge_velocity = -facing_direction * 95.0
+			_squash_scale = Vector2(0.84, 1.18)
+			CombatVfx.spawn_thrust_beam(get_parent(), global_position + facing_direction * 10.0, facing_direction, len_bw, 10.0 if is_full else 6.0, col_bw, 0.26)
+			if is_full:
+				CombatVfx.spawn_popup(get_parent(), global_position, "SWEET SPOT!", col_bw)
+			_hit_enemies_in_box(global_position, facing_direction, len_bw, 18.0, dmg, kb, 0.45 if is_full else 0.0, col_bw)
+			add_screen_shake(4.4)
+		_:
+			# Sword & Shield: Blocking Guard-Thrust!
+			_hurtbox.set_invincible_for(0.24)
+			_shield_recoil = -4.0
+			_heavy_hitbox.damage = dmg
+			_heavy_hitbox.knockback_force = kb
+			_attack_pivot.scale = Vector2.ONE
+			_thrust_lunge_velocity = facing_direction * lerpf(150.0, 230.0, charge_ratio)
+			if _sword_tween != null and _sword_tween.is_running():
+				_sword_tween.kill()
+			_sword_visual.rotation = 0.0
+			_sword_visual.position = Vector2(2.0, 0.0)
+			_sword_tween = create_tween()
+			_sword_tween.tween_property(_sword_visual, "position", Vector2(24.0, 0.0), 0.07).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+			var beam_len := lerpf(38.0, 56.0, charge_ratio)
+			CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, beam_len, 10.0 if is_full else 7.0, _active_slash_color, 0.22)
+			CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 12.0, Color(0.55, 0.92, 1.0, 0.85), 6.0, 32.0, 0.20)
+			_heavy_hitbox.activate()
 
-	var beam_len := lerpf(32.0, 44.0, charge_ratio)
-	var beam_thick := 9.0 if is_full else 6.0
-	SfxPlayer.play(self, "heavy", 0.05)
-	CombatVfx.spawn_thrust_beam(get_parent(), global_position, facing_direction, beam_len, beam_thick, _active_slash_color, 0.2)
-	CombatVfx.spawn_sparks(get_parent(), global_position + facing_direction * 14.0, facing_direction, _active_slash_color, 10 if is_full else 6, 0.55, 40.0, 95.0)
 	if bool(_tree_mods.get("heavy_shockwave", false)):
 		CombatVfx.spawn_ring(get_parent(), global_position + facing_direction * 18.0, Color(1.75, 1.25, 0.45, 0.92), 8.0, 56.0, 0.24)
 		_hit_enemies_in_circle(global_position + facing_direction * 18.0, 42.0, int(roundf(float(dmg) * 0.45)), kb * 0.8, 0.45, _active_slash_color)
-
-	_heavy_hitbox.activate()
 
 
 func _play_sword_swing(start_rot: float, end_rot: float, duration: float, slash_color: Color) -> void:
@@ -1864,11 +2073,11 @@ func apply_equipment_from_inventory(inv: Node) -> void:
 			_health.health_changed.emit(_health.current_hp, _health.max_hp)
 
 	# Bind 2 Weapon Skills (1, 2) + 1 Armor Active Skill (3)!
-	var wsks: Array = wcfg.get("skills", ["circular_sweep", "dash_stab"])
+	var wsks: Array = wcfg.get("skills", ["aegis_rush", "radiant_bastion"])
 	var ask: String = String(arm.get("armor_skill", "bulwark_aura"))
 	equipped_skills = [
-		String(wsks[0]) if wsks.size() > 0 else "circular_sweep",
-		String(wsks[1]) if wsks.size() > 1 else "dash_stab",
+		String(wsks[0]) if wsks.size() > 0 else "aegis_rush",
+		String(wsks[1]) if wsks.size() > 1 else "radiant_bastion",
 		ask,
 	]
 	skill_cooldowns = [0.0, 0.0, 0.0]

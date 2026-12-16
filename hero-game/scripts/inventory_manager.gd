@@ -23,8 +23,8 @@ var hero_equip: Dictionary = {
 }
 
 var main_comp_equip: Dictionary = {
-	"weapon": {"id": "battle_axe", "qty": 1},
-	"offhand": {"id": "iron_kite_shield", "qty": 1},
+	"weapon": {"id": "claymore_greatsword", "qty": 1},
+	"offhand": {},
 	"head": {},
 	"chest": {},
 	"legs": {},
@@ -59,37 +59,30 @@ func _init_empty_arrays() -> void:
 
 
 func _populate_starter_sandbox() -> void:
-	# Starter bag has sample weapons right away to swap on the fly!
+	# Starter bag has the 6 core weapons ready for on-the-fly swapping!
 	add_item("claymore_greatsword", 1)
-	add_item("vanguard_spear", 1)
 	add_item("twin_fang_blades", 1)
+	add_item("shadow_daggers", 1)
 	add_item("astral_staff", 1)
 	add_item("yew_longbow", 1)
 	add_item("shadowstep_hood", 1)
 	add_item("shadowstep_jerkin", 1)
 	add_item("shadowstep_boots", 1)
 
-	# Ammo slots pre-stocked
-	ammo_slots[0] = {"id": "iron_arrow", "qty": 80}
-	ammo_slots[1] = {"id": "steel_bolt", "qty": 60}
+	# Ammo slots pre-stocked with arrows
+	ammo_slots[0] = {"id": "iron_arrow", "qty": 120}
 
 	# Starting money (50 copper + 1 silver = 150 value)
 	add_coins(150)
 
-	# Haven Storage Chest pre-stocked with the remaining sample weapons & Emberweave set!
+	# Haven Storage Chest pre-stocked with Aetherweave set & spare supplies
 	var chest_samples := [
-		["battle_axe", 1],
-		["executioner_greataxe", 1],
-		["crag_hammer", 1],
-		["earthbreaker_maul", 1],
-		["berserker_axes", 1],
-		["ember_wand", 1],
-		["arbalest_crossbow", 1],
+		["iron_longsword", 1],
+		["iron_kite_shield", 1],
 		["emberweave_crown", 1],
 		["emberweave_mantle", 1],
 		["emberweave_leggings", 1],
-		["iron_arrow", 120],
-		["steel_bolt", 100],
+		["iron_arrow", 180],
 		["silver_coin", 5],
 	]
 	for i in range(mini(chest_samples.size(), CHEST_SIZE)):

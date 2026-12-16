@@ -172,12 +172,12 @@ func _build_merchant(prog: Node, inv: Node) -> void:
 	if inv == null:
 		return
 	var stock := [
-		["iron_arrow", 30, 20],
-		["steel_bolt", 25, 35],
-		["battle_axe", 1, 55],
-		["vanguard_spear", 1, 80],
-		["ember_wand", 1, 75],
-		["arbalest_crossbow", 1, 105],
+		["iron_arrow", 40, 20],
+		["claymore_greatsword", 1, 95],
+		["twin_fang_blades", 1, 80],
+		["shadow_daggers", 1, 75],
+		["astral_staff", 1, 90],
+		["yew_longbow", 1, 80],
 		["shadowstep_hood", 1, 55],
 		["emberweave_crown", 1, 60],
 	]
