@@ -551,7 +551,11 @@ func _physics_process(delta: float) -> void:
 		elif _is_sprinting:
 			mult = sprint_speed_multiplier
 		var buff_spd := 1.24 if _phantom_timer > 0.0 else 1.0
-		velocity = (input_dir * move_speed * mult * _armor_move_mult * buff_spd) + _thrust_lunge_velocity + _knockback_velocity
+		var status_spd := 1.0
+		var se_node := get_node_or_null("StatusEffectComponent")
+		if se_node != null and se_node.has_method("get_speed_multiplier"):
+			status_spd = float(se_node.get_speed_multiplier())
+		velocity = (input_dir * move_speed * mult * _armor_move_mult * buff_spd * status_spd) + _thrust_lunge_velocity + _knockback_velocity
 
 	move_and_slide()
 	_consume_buffered_input(input_dir)
@@ -965,7 +969,7 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			_play_sword_swing(-2.1, 2.2, 0.24, col)
 			_thrust_lunge_velocity = facing_direction * 95.0
 			_squash_scale = Vector2(1.25, 0.78)
-			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), rad_ca, 4.2, col, 0.26)
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), rad_ca, 4.2, 13.0, col, 0.26)
 			CombatVfx.spawn_ring(get_parent(), global_position, col, 14.0, rad_ca * 2.1, 0.26)
 			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
 			var hits_ca := _hit_enemies_in_circle(global_position + facing_direction * 14.0, rad_ca, dmg, kb, stun, col)
@@ -1001,8 +1005,8 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			var rad_tf: float = float(cfg.get("radius", 48.0))
 			_thrust_lunge_velocity = facing_direction * 85.0
 			_squash_scale = Vector2(1.18, 0.84)
-			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), rad_tf, 3.6, col, 0.20)
-			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle() + PI, rad_tf * 0.92, 3.6, Color(0.85, 0.98, 1.0, 1.0), 0.22)
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), rad_tf, 3.6, 10.0, col, 0.20)
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle() + PI, rad_tf * 0.92, 3.6, 9.0, Color(0.85, 0.98, 1.0, 1.0), 0.22)
 			CombatVfx.spawn_sparks(get_parent(), global_position, facing_direction, col, 20, PI, 42.0, 96.0)
 			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
 			var hits_tf := _hit_enemies_in_circle(global_position, rad_tf, dmg, kb, stun, col)
@@ -1021,7 +1025,7 @@ func _try_cast_skill(slot_idx: int) -> bool:
 			_hurtbox.set_invincible_for(0.24)
 			_spawn_roll_ghost()
 			CombatVfx.spawn_thrust_beam(get_parent(), global_position, _dash_stab_dir, 66.0, 12.0, col, 0.22)
-			CombatVfx.spawn_slash_crescent(get_parent(), global_position + _dash_stab_dir * 26.0, _dash_stab_dir.angle(), 34.0, 2.4, col, 0.20)
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position + _dash_stab_dir * 26.0, _dash_stab_dir.angle(), 34.0, 2.4, 9.0, col, 0.20)
 			CombatVfx.spawn_popup(get_parent(), global_position, sname + "!", col)
 		"viper_fang":
 			# Daggers [1]: Rapid forward venom lunge with triple needle-beam fan
@@ -1440,9 +1444,9 @@ func _begin_swing_active() -> void:
 	# Bespoke per-weapon crescent slash animations
 	var arc_rad := clampf(weapon_reach * (1.18 if _swing_combo_idx == 2 else 0.98), 24.0, 58.0)
 	var arc_span := 3.0 if is_gs else (2.4 if _swing_combo_idx == 2 else 1.95)
-	CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), arc_rad, arc_span, _active_slash_color, _swing_active_dur + 0.06)
+	CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), arc_rad, arc_span, 11.0 if is_gs else 8.0, _active_slash_color, _swing_active_dur + 0.06)
 	if weapon_style == "dual_swords":
-		CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle() + 0.22, arc_rad * 0.88, 1.8, Color(0.65, 0.98, 1.0, 0.95), _swing_active_dur + 0.05)
+		CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle() + 0.22, arc_rad * 0.88, 1.8, 7.0, Color(0.65, 0.98, 1.0, 0.95), _swing_active_dur + 0.05)
 
 	if _swing_combo_idx == 2:
 		if is_gs:
@@ -1537,7 +1541,7 @@ func _release_heavy_thrust() -> void:
 			_thrust_lunge_velocity = facing_direction * lerpf(110.0, 185.0, charge_ratio)
 			_play_sword_swing(-2.0, 2.0, 0.20, _active_slash_color)
 			_squash_scale = Vector2(1.32, 0.70)
-			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), slam_reach * 0.82, 3.2, _active_slash_color, 0.26)
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), slam_reach * 0.82, 3.2, 14.0, _active_slash_color, 0.26)
 			CombatVfx.spawn_ground_fissure(get_parent(), global_position + facing_direction * 10.0, facing_direction, slam_reach, 26.0, _active_slash_color, 0.48)
 			CombatVfx.spawn_ring(get_parent(), slam_pos, _active_slash_color, 10.0, slam_rad * 2.1, 0.28)
 			if is_full:
@@ -1553,8 +1557,8 @@ func _release_heavy_thrust() -> void:
 			_thrust_lunge_velocity = facing_direction * lerpf(190.0, 290.0, charge_ratio)
 			_spawn_roll_ghost()
 			var rad_ds := lerpf(38.0, 56.0, charge_ratio)
-			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), rad_ds, 3.8, Color(0.45, 0.96, 1.0, 1.0), 0.24)
-			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle() + PI, rad_ds * 0.9, 3.8, _active_slash_color, 0.26)
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle(), rad_ds, 3.8, 10.0, Color(0.45, 0.96, 1.0, 1.0), 0.24)
+			CombatVfx.spawn_slash_crescent(get_parent(), global_position, facing_direction.angle() + PI, rad_ds * 0.9, 3.8, 9.0, _active_slash_color, 0.26)
 			_hit_enemies_in_circle(global_position + facing_direction * 22.0, rad_ds, dmg, kb * 0.85, 0.25, Color(0.45, 0.96, 1.0, 1.0))
 			add_screen_shake(4.4)
 		"daggers":
@@ -1662,7 +1666,11 @@ func modify_incoming_damage(amount: int) -> int:
 	var reduction := _armor_damage_reduction
 	if _bulwark_timer > 0.0:
 		reduction = clampf(reduction + 0.35, 0.0, 0.72)
-	return maxi(1, int(roundf(float(amount) * (1.0 - reduction))))
+	var status_mult := 1.0
+	var se_node := get_node_or_null("StatusEffectComponent")
+	if se_node != null and se_node.has_method("get_damage_taken_multiplier"):
+		status_mult = float(se_node.get_damage_taken_multiplier())
+	return maxi(1, int(roundf(float(amount) * (1.0 - reduction) * status_mult)))
 
 
 func _on_hurt(amount: int, knockback: Vector2, _source: Node2D) -> void:
@@ -1682,6 +1690,12 @@ func _on_health_changed(current_hp: int, max_hp: int) -> void:
 
 func _on_died() -> void:
 	var world := get_parent()
+	if world != null:
+		var run_mgr := world.get_node_or_null("DungeonRunManager")
+		if run_mgr != null and "is_in_run" in run_mgr and bool(run_mgr.is_in_run):
+			SfxPlayer.play(self, "boss_slam", 0.04)
+			run_mgr.on_hero_run_death(self)
+			return
 	var inv: Node = world.get_node_or_null("InventoryManager") if world != null else null
 	var prog: Node = world.get_node_or_null("ProgressionManager") if world != null else null
 	var hud: Node = world.get_node_or_null("Hud") if world != null else null

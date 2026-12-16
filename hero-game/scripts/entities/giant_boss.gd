@@ -1,9 +1,12 @@
 extends CharacterBody2D
 
-# Bram, the Mossbound Giant — Custom Boss with 3 telegraphed attacks + Phase 2 Moss Frenzy
-# 1) Timber Sweep (wide melee arc with knockback)
-# 2) Boulder Toss (3-boulder shockwave fan)
-# 3) Earthshaker Stomp (double-ring seismic AoE)
+# Bram, the Mossbound Giant — Act 1 Main Boss (v0.8.5 Upgraded Moveset):
+# 1) Timber Sweep: Wide shaded cone telegraph -> colossal crescent cleave (Parryable!)
+# 2) Jumping Root-Stomp: Parabolic leap -> double seismic shockwave rings + Rooted debuff (Unblockable -> Perfect Dodge!)
+# 3) Cross-Slam Fissures: 4-way (8-way in Phase 2) ground fissures + Vulnerable debuff
+# 4) Miasma Multi-Beam Sweep (Phase 2): Wide rotating 3-beam Miasma burst + Miasma Poison debuff
+
+signal boss_defeated()
 
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
@@ -12,14 +15,15 @@ const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const HealthScript = preload("res://scripts/components/health_component.gd")
 const HurtboxScript = preload("res://scripts/components/hurtbox_component.gd")
 const PostureScript = preload("res://scripts/components/posture_component.gd")
+const StatusEffectScript = preload("res://scripts/components/status_effect_component.gd")
 const EnemyProjScene = preload("res://scenes/projectiles/enemy_projectile.tscn")
 const WorldDropScript = preload("res://scripts/world/world_drop.gd")
 
 var boss_name: String = "Bram, the Mossbound Giant"
-var boss_max_hp: int = 560
-var xp_reward: int = 340
-var coin_reward: int = 240
-var aggro_range: float = 210.0
+var boss_max_hp: int = 640
+var xp_reward: int = 380
+var coin_reward: int = 260
+var aggro_range: float = 280.0
 
 var _sprite: Sprite2D = null
 var _health: Node = null
@@ -27,10 +31,13 @@ var _hurtbox: Area2D = null
 var _facing: Vector2 = Vector2.DOWN
 var _phase2: bool = false
 var _engaged: bool = false
-var _attack_cd: float = 1.6
+var _attack_cd: float = 1.5
 var _windup: float = 0.0
+var _windup_total: float = 0.72
 var _pending_move: String = ""
 var _move_cycle: int = 0
+var _jump_origin: Vector2 = Vector2.ZERO
+var _jump_target: Vector2 = Vector2.ZERO
 var _stun_timer: float = 0.0
 var _flash_timer: float = 0.0
 var _anim_t: float = 0.0
@@ -80,9 +87,9 @@ func _ready() -> void:
 	var posture := Node2D.new()
 	posture.name = "PostureComponent"
 	posture.set_script(PostureScript)
-	posture.max_posture = 210.0
-	posture.bar_width = 34.0
-	posture.bar_y_offset = -25.0
+	posture.max_posture = 220.0
+	posture.bar_width = 36.0
+	posture.bar_y_offset = -26.0
 	add_child(posture)
 	WorldShadow.attach(self, 15.0, 6.0, 9.0)
 
@@ -96,7 +103,7 @@ func is_parryable_now() -> bool:
 
 
 func is_unblockable_now() -> bool:
-	return _pending_move == "earthshaker_stomp" and _windup > 0.0 and _windup <= 0.48
+	return (_pending_move == "earthshaker_stomp" or _pending_move == "cross_fissure") and _windup > 0.0 and _windup <= 0.48
 
 
 func get_telegraph_direction() -> Vector2:
@@ -105,7 +112,8 @@ func get_telegraph_direction() -> Vector2:
 
 func on_parried(_by: Node2D) -> void:
 	_windup = 0.0
-	_stun_timer = maxf(_stun_timer, 0.95)
+	_pending_move = ""
+	_stun_timer = maxf(_stun_timer, 1.0)
 	_flash_timer = 0.16
 	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -18), "STAGGERED!", Color(1.0, 0.88, 0.35, 1.0))
 
@@ -135,7 +143,7 @@ func _physics_process(delta: float) -> void:
 		if not _engaged:
 			_engaged = true
 			_update_hud_bar(true)
-	elif _engaged and dist > aggro_range * 1.6:
+	elif _engaged and dist > aggro_range * 1.8:
 		_engaged = false
 		_update_hud_bar(false)
 
@@ -145,42 +153,66 @@ func _physics_process(delta: float) -> void:
 		_update_visual()
 		return
 
-	if dist > 4.0:
+	if dist > 4.0 and _windup <= 0.0:
 		_facing = to_t.normalized()
 
 	if _windup > 0.0:
 		_windup -= delta
-		velocity = Vector2.ZERO
+		if _pending_move == "earthshaker_stomp":
+			var prog: float = clampf(1.0 - (_windup / maxf(0.05, _windup_total)), 0.0, 1.0)
+			var desired := _jump_origin.lerp(_jump_target, prog)
+			velocity = (desired - global_position) / maxf(0.016, delta)
+		else:
+			velocity = Vector2.ZERO
 		if _windup <= 0.0:
 			_execute_move(target)
 	else:
-		var spd := 40.0 if _phase2 else 30.0
-		if dist > 46.0:
+		var spd := 48.0 if _phase2 else 36.0
+		if dist > 54.0:
 			velocity = _facing * spd
 		else:
 			velocity = Vector2.ZERO
 
 		if _attack_cd <= 0.0:
-			_choose_move(dist)
+			_choose_move(target, dist)
 
 	move_and_slide()
 	_update_visual()
 
 
-func _choose_move(dist: float) -> void:
-	var moves := ["timber_sweep", "earthshaker_stomp", "boulder_toss"]
-	if dist > 95.0:
+func _choose_move(target: Node2D, dist: float) -> void:
+	var moves: Array[String] = ["timber_sweep", "earthshaker_stomp", "cross_fissure", "boulder_toss"]
+	if _phase2:
+		moves = ["timber_sweep", "earthshaker_stomp", "miasma_beams", "cross_fissure"]
+	if dist > 140.0 and not _phase2:
 		_pending_move = "boulder_toss"
 	else:
 		_pending_move = moves[_move_cycle % moves.size()]
 		_move_cycle += 1
 
-	var telegraph := 0.58 if _phase2 else 0.74
+	var telegraph: float = 0.60 if _phase2 else 0.74
+	_windup_total = telegraph
 	_windup = telegraph
-	_attack_cd = 1.65 if _phase2 else 2.25
-	var col := Color(0.55, 1.85, 0.92, 0.95) if _pending_move == "earthshaker_stomp" else Color(1.75, 1.15, 0.42, 0.95)
-	CombatVfx.spawn_ring(get_parent(), global_position, col, 10.0, 48.0, telegraph * 0.9)
-	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -24), _pending_move.replace("_", " ").to_upper() + "!", col)
+	_attack_cd = 1.55 if _phase2 else 2.05
+
+	var world := get_parent()
+	if _pending_move == "timber_sweep":
+		CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 86.0, 0.78, Color(1.0, 0.72, 0.25, 0.44), telegraph)
+		CombatVfx.spawn_popup(world, global_position + Vector2(0, -24), "TIMBER SWEEP!", Color(1.0, 0.80, 0.35, 1.0))
+	elif _pending_move == "earthshaker_stomp":
+		_jump_origin = global_position
+		_jump_target = global_position + (target.global_position - global_position).limit_length(108.0)
+		CombatVfx.spawn_ring(world, _jump_target, Color(0.42, 1.0, 0.62, 0.92), 18.0, 86.0, telegraph)
+		CombatVfx.spawn_popup(world, global_position + Vector2(0, -24), "ROOT-STOMP LEAP!", Color(0.50, 1.0, 0.68, 1.0))
+	elif _pending_move == "cross_fissure":
+		CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.42, 0.26, 0.90), 12.0, 74.0, telegraph)
+		CombatVfx.spawn_popup(world, global_position + Vector2(0, -24), "CROSS FISSURES!", Color(1.0, 0.52, 0.28, 1.0))
+	elif _pending_move == "miasma_beams":
+		CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 170.0, 0.58, Color(0.68, 0.26, 0.96, 0.46), telegraph)
+		CombatVfx.spawn_popup(world, global_position + Vector2(0, -24), "MIASMA BEAMS!", Color(0.78, 0.40, 1.0, 1.0))
+	else:
+		CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.85, 0.42, 0.88), 10.0, 48.0, telegraph * 0.9)
+		CombatVfx.spawn_popup(world, global_position + Vector2(0, -24), "BOULDER VOLLEY!", Color(1.0, 0.85, 0.42, 1.0))
 
 
 func _execute_move(target: Node2D) -> void:
@@ -190,13 +222,32 @@ func _execute_move(target: Node2D) -> void:
 	match _pending_move:
 		"timber_sweep":
 			SfxPlayer.play(self, "boss_slam", 0.04)
-			CombatVfx.spawn_thrust_beam(world, global_position, _facing, 58.0, 36.0, Color(1.55, 1.15, 0.52, 0.95), 0.25)
-			_damage_party_in_radius(global_position + _facing * 24.0, 48.0, 26 if _phase2 else 20, 240.0)
+			CombatVfx.spawn_slash_crescent(world, global_position, _facing.angle(), 82.0, 1.6, 16.0, Color(1.0, 0.78, 0.34, 0.96), 0.26)
+			CombatVfx.shake_camera(get_tree(), 4.8)
+			_damage_party_in_cone(global_position, _facing, 86.0, 0.82, 26 if _phase2 else 20, 240.0, "", 0.0)
 		"earthshaker_stomp":
 			SfxPlayer.play(self, "boss_slam", 0.02)
-			CombatVfx.spawn_ring(world, global_position, Color(0.55, 1.85, 0.95, 0.95), 14.0, 128.0, 0.34)
-			CombatVfx.spawn_ring(world, global_position, Color(1.65, 1.35, 0.55, 0.9), 8.0, 88.0, 0.24)
-			_damage_party_in_radius(global_position, 68.0, 28 if _phase2 else 22, 270.0)
+			CombatVfx.spawn_ring(world, global_position, Color(0.45, 1.0, 0.65, 0.96), 14.0, 110.0, 0.28)
+			CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.86, 0.38, 0.90), 20.0, 165.0, 0.40)
+			CombatVfx.shake_camera(get_tree(), 6.5)
+			_damage_party_in_radius(global_position, 82.0, 28 if _phase2 else 22, 275.0, "rooted", 1.6)
+		"cross_fissure":
+			SfxPlayer.play(self, "boss_slam", 0.02)
+			var rays: int = 8 if _phase2 else 4
+			for i in range(rays):
+				var ang: float = float(i) * (TAU / float(rays))
+				var fdir := Vector2.from_angle(ang)
+				CombatVfx.spawn_ground_fissure(world, global_position + fdir * 12.0, fdir, 145.0, 20.0, Color(1.0, 0.56, 0.24, 0.96), 0.55)
+				_damage_party_in_cone(global_position, fdir, 145.0, 0.18, 22 if _phase2 else 18, 190.0, "vulnerable", 4.5)
+			CombatVfx.shake_camera(get_tree(), 5.8)
+		"miasma_beams":
+			SfxPlayer.play(self, "skill", 0.02)
+			var base_a: float = _facing.angle()
+			for off in [-0.42, 0.0, 0.42]:
+				var bdir := Vector2.from_angle(base_a + off)
+				CombatVfx.spawn_thrust_beam(world, global_position + bdir * 12.0, bdir, 175.0, 16.0, Color(0.72, 0.28, 1.0, 0.96), 0.36)
+			CombatVfx.shake_camera(get_tree(), 5.2)
+			_damage_party_in_cone(global_position, _facing, 175.0, 0.60, 24, 175.0, "miasma_poison", 4.0)
 		"boulder_toss":
 			SfxPlayer.play(self, "heavy", 0.04)
 			var base_ang := (target.global_position - global_position).angle()
@@ -205,20 +256,45 @@ func _execute_move(target: Node2D) -> void:
 				var frac := float(i) / float(cnt - 1) - 0.5
 				var proj := EnemyProjScene.instantiate()
 				proj.global_position = global_position + _facing * 14.0
-				proj.direction = Vector2.from_angle(base_ang + frac * 0.52)
+				proj.direction = Vector2.from_angle(base_ang + frac * 0.56)
 				proj.damage = 18
-				proj.speed = 128.0
+				proj.speed = 136.0
 				proj.shooter = self
 				world.add_child(proj)
+	_pending_move = ""
 
 
-func _damage_party_in_radius(center: Vector2, radius: float, dmg: int, kb: float) -> void:
+func _damage_party_in_radius(center: Vector2, radius: float, dmg: int, kb: float, debuff: String, debuff_dur: float) -> void:
 	for node in get_tree().get_nodes_in_group("party"):
 		var p := node as Node2D
 		if p != null and is_instance_valid(p) and center.distance_to(p.global_position) <= radius:
 			var hb := p.get_node_or_null("HurtboxComponent")
 			if hb != null and hb.has_method("receive_hit"):
-				hb.receive_hit(dmg, (p.global_position - center).normalized() * kb, self)
+				var hit_ok: bool = hb.receive_hit(dmg, (p.global_position - center).normalized() * kb, self)
+				if hit_ok and debuff != "":
+					var se := StatusEffectScript.attach_or_get(p)
+					if se != null and se.has_method("apply_effect"):
+						se.apply_effect(debuff, debuff_dur)
+
+
+func _damage_party_in_cone(origin: Vector2, dir: Vector2, radius: float, half_angle: float, dmg: int, kb: float, debuff: String, debuff_dur: float) -> void:
+	var min_dot: float = cos(half_angle)
+	for node in get_tree().get_nodes_in_group("party"):
+		var p := node as Node2D
+		if p == null or not is_instance_valid(p):
+			continue
+		var rel := p.global_position - origin
+		var d := rel.length()
+		if d > radius or d < 0.01:
+			continue
+		if (rel / d).dot(dir) >= min_dot:
+			var hb := p.get_node_or_null("HurtboxComponent")
+			if hb != null and hb.has_method("receive_hit"):
+				var hit_ok: bool = hb.receive_hit(dmg, (rel / d) * kb, self)
+				if hit_ok and debuff != "":
+					var se := StatusEffectScript.attach_or_get(p)
+					if se != null and se.has_method("apply_effect"):
+						se.apply_effect(debuff, debuff_dur)
 
 
 func _find_nearest_party() -> Node2D:
@@ -250,7 +326,12 @@ func _update_visual() -> void:
 		_sprite.self_modulate = Color.WHITE
 	if absf(_facing.x) > 0.1:
 		_sprite.flip_h = _facing.x < 0.0
-	_sprite.position.y = -10.0 - (absf(sin(_anim_t)) * 2.0 if velocity.length() > 8.0 else 0.0)
+
+	var jump_arc: float = 0.0
+	if _pending_move == "earthshaker_stomp" and _windup > 0.0:
+		var prog: float = clampf(1.0 - (_windup / maxf(0.05, _windup_total)), 0.0, 1.0)
+		jump_arc = sin(prog * PI) * 34.0
+	_sprite.position.y = -10.0 - jump_arc - (absf(sin(_anim_t)) * 2.0 if velocity.length() > 8.0 and jump_arc <= 0.1 else 0.0)
 
 
 func _on_hurt(amount: int, _kb: Vector2, _src: Node2D) -> void:
@@ -262,17 +343,14 @@ func _on_hp_changed(cur: int, mx: int) -> void:
 	if not _phase2 and mx > 0 and float(cur) / float(mx) <= 0.5:
 		_phase2 = true
 		SfxPlayer.play(self, "boss_slam", 0.02)
-		CombatVfx.spawn_ring(get_parent(), global_position, Color(0.55, 1.9, 0.95, 0.95), 14.0, 120.0, 0.35)
-		CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -28), "MOSS FRENZY!", Color(0.55, 1.0, 0.72, 1.0))
+		CombatVfx.spawn_ring(get_parent(), global_position, Color(0.55, 1.9, 0.95, 0.95), 14.0, 140.0, 0.38)
+		CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -28), "PHASE 2: MIASMA FRENZY!", Color(0.68, 1.0, 0.72, 1.0))
 	if _engaged:
 		_update_hud_bar(cur > 0)
 
 
 func _update_hud_bar(show_flag: bool) -> void:
-	var world := get_parent()
-	if world == null:
-		return
-	var hud := world.get_node_or_null("Hud")
+	var hud: Node = get_tree().current_scene.get_node_or_null("Hud") if get_tree().current_scene != null else null
 	if hud != null and hud.has_method("update_boss_bar"):
 		hud.update_boss_bar(boss_name, int(_health.current_hp), int(_health.max_hp), show_flag)
 
@@ -281,7 +359,7 @@ func _on_died() -> void:
 	_update_hud_bar(false)
 	var world := get_parent()
 	if world != null:
-		CombatVfx.spawn_ring(world, global_position, Color(0.65, 1.85, 0.95, 0.95), 12.0, 110.0, 0.4)
+		CombatVfx.spawn_ring(world, global_position, Color(0.65, 1.85, 0.95, 0.95), 12.0, 125.0, 0.42)
 		for k in ["xp", "coin"]:
 			var d := Node2D.new()
 			d.set_script(WorldDropScript)
@@ -289,7 +367,8 @@ func _on_died() -> void:
 			d.amount = xp_reward if k == "xp" else coin_reward
 			d.global_position = global_position + Vector2(randf_range(-10.0, 10.0), randf_range(-8.0, 8.0))
 			world.add_child(d)
-		var hud := world.get_node_or_null("Hud")
+		var hud: Node = get_tree().current_scene.get_node_or_null("Hud") if get_tree().current_scene != null else null
 		if hud != null and hud.has_method("show_biome_banner"):
-			hud.show_biome_banner("GIANT FELLED — BRAM DEFEATED")
+			hud.show_biome_banner("ACT 1 BOSS FELLED — BRAM DEFEATED!")
+	boss_defeated.emit()
 	queue_free()

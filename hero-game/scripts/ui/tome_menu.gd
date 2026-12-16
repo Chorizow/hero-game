@@ -1095,7 +1095,7 @@ func _refresh_journal_tab() -> void:
 		_add_stat_pill(_journal_stats_box, "UNSPENT PTS", "STAT:%d  SKL:%d" % [int(_prog.stat_points), int(_prog.skill_points)])
 
 	var note := Label.new()
-	note.text = "Spend Stat Points with Lyraen (Waykeeper) at any Waystone. Visit Borrak (Blacksmith) or Maren (Merchant) in Haven Hamlet to temper weapons or trade."
+	note.text = "COMBAT CODEX: Tap [LMB] 3-Hit Combo | Hold [LMB >0.2s] 3-Stage Heavy Charge | [RMB/F] Guard & Cyan [!] Counter-Parry | [SPACE] Dodge & Crimson [X] Perfect Dodge | [1][2] Weapon Skills | [3] Armor Skill | [Q] Quick-Swap | [R] Sunleaf Tonic."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size", 5)
 	note.add_theme_color_override("font_color", Color(0.76, 0.80, 0.86, 0.90))

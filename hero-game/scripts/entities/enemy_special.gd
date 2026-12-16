@@ -1,9 +1,9 @@
 extends CharacterBody2D
 
-# Powers the new enemy archetypes in v0.6.2:
-# - "pyromancer": Hollow Pyromancer (casts blooming firebolts, teleports/steps back when crowded)
-# - "shieldbearer": Crypt Shieldbearer (frontal tower shield reduces light hits by 70%; heavy/flank breaks guard)
-# - "miniboss": Ironjaw Brute (roaming champion with high HP, sweeping cleave & shockwave slam)
+# Upgraded v0.8.5 Special Enemy Archetypes with wider telegraphed movesets & status debuffs:
+# - "pyromancer": Hollow Pyromancer (3-beam Scorching Sweep + Miasma Poison orbs + tactical strafe-kiting)
+# - "shieldbearer": Crypt Shieldbearer (frontal tower shield, telegraphed Cone Shield Bash)
+# - "miniboss": Ironjaw Brute (Jumping Stomp + Double Shockwave Rings, Wide Shaded Cone Cleave, Scorched/Vulnerable debuffs)
 
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
@@ -12,13 +12,14 @@ const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const HealthScript = preload("res://scripts/components/health_component.gd")
 const HurtboxScript = preload("res://scripts/components/hurtbox_component.gd")
 const PostureScript = preload("res://scripts/components/posture_component.gd")
+const StatusEffectScript = preload("res://scripts/components/status_effect_component.gd")
 const EnemyProjScene = preload("res://scenes/projectiles/enemy_projectile.tscn")
 
 var archetype: String = "pyromancer" # pyromancer, shieldbearer, miniboss
 var enemy_name: String = "Hollow Pyromancer"
-var max_hp_val: int = 58
-var move_spd: float = 42.0
-var aggro_range: float = 175.0
+var max_hp_val: int = 68
+var move_spd: float = 46.0
+var aggro_range: float = 215.0
 
 var _sprite: Sprite2D = null
 var _hp_fill: ColorRect = null
@@ -26,8 +27,14 @@ var _health: Node = null
 var _hurtbox: Area2D = null
 var _facing: Vector2 = Vector2.LEFT
 var _knockback: Vector2 = Vector2.ZERO
-var _attack_cd: float = 1.2
+var _attack_cd: float = 1.1
 var _windup: float = 0.0
+var _pending_move: String = ""
+var _move_cycle: int = 0
+var _jump_origin: Vector2 = Vector2.ZERO
+var _jump_target: Vector2 = Vector2.ZERO
+var _jump_total_t: float = 0.56
+var _strafe_sign: float = 1.0
 var _stun_timer: float = 0.0
 var _flash_timer: float = 0.0
 var _anim_t: float = 0.0
@@ -38,23 +45,24 @@ func _ready() -> void:
 	collision_layer = 4
 	collision_mask = 7
 	motion_mode = MOTION_MODE_GROUNDED
+	_strafe_sign = 1.0 if randf() < 0.5 else -1.0
 
 	var tex_path := "res://assets/textures/enemy_pyromancer.png"
 	var col_r := 6.0
 	if archetype == "shieldbearer":
 		tex_path = "res://assets/textures/enemy_shieldbearer.png"
-		max_hp_val = 95
-		move_spd = 36.0
+		max_hp_val = 110
+		move_spd = 40.0
 		enemy_name = "Crypt Shieldbearer"
 	elif archetype == "miniboss":
 		tex_path = "res://assets/textures/enemy_miniboss.png"
-		max_hp_val = 220
-		move_spd = 46.0
+		max_hp_val = 260
+		move_spd = 52.0
 		col_r = 9.0
 		enemy_name = "Ironjaw Brute"
 	else:
-		max_hp_val = 58
-		move_spd = 42.0
+		max_hp_val = 68
+		move_spd = 46.0
 
 	var cs := CollisionShape2D.new()
 	var sh := CircleShape2D.new()
@@ -68,9 +76,8 @@ func _ready() -> void:
 	_sprite.position = Vector2(0, -4)
 	add_child(_sprite)
 
-	# Compact HP bar
 	var bg := ColorRect.new()
-	var bw := 24.0 if archetype == "miniboss" else 14.0
+	var bw := 26.0 if archetype == "miniboss" else 14.0
 	bg.position = Vector2(-bw * 0.5, -18.0 if archetype == "miniboss" else -14.0)
 	bg.size = Vector2(bw, 2.5)
 	bg.color = Color(0.1, 0.08, 0.1, 0.9)
@@ -108,24 +115,28 @@ func _ready() -> void:
 		var posture := Node2D.new()
 		posture.name = "PostureComponent"
 		posture.set_script(PostureScript)
-		posture.max_posture = 130.0 if archetype == "miniboss" else 90.0
-		posture.bar_width = 24.0 if archetype == "miniboss" else 14.0
+		posture.max_posture = 140.0 if archetype == "miniboss" else 90.0
+		posture.bar_width = 26.0 if archetype == "miniboss" else 14.0
 		posture.bar_y_offset = -14.5 if archetype == "miniboss" else -10.5
 		add_child(posture)
 	WorldShadow.attach(self, 8.5 if archetype == "miniboss" else 5.5, 3.2, 6.0)
 
 
 func modify_incoming_damage(amount: int) -> int:
-	# Crypt Shieldbearer blocks frontal light attacks unless stunned or heavy hit!
+	var mult: float = 1.0
+	var se := get_node_or_null("StatusEffectComponent")
+	if se != null and se.has_method("get_damage_taken_multiplier"):
+		mult = float(se.get_damage_taken_multiplier())
 	if archetype == "shieldbearer" and _stun_timer <= 0.0 and amount < 36:
 		CombatVfx.spawn_popup(get_parent(), global_position, "GUARDED", Color(0.65, 0.85, 1.0, 1.0))
-		return maxi(3, int(roundf(float(amount) * 0.3)))
-	return amount
+		return maxi(3, int(roundf(float(amount) * 0.30 * mult)))
+	return maxi(1, int(roundf(float(amount) * mult)))
 
 
 func apply_stun(duration: float, _source: Node2D = null) -> void:
 	_stun_timer = maxf(_stun_timer, duration)
 	_windup = 0.0
+	_pending_move = ""
 	CombatVfx.spawn_popup(get_parent(), global_position, "STUNNED!", Color(1.0, 0.9, 0.42, 1.0))
 
 
@@ -134,11 +145,15 @@ func is_telegraphing() -> bool:
 
 
 func is_parryable_now() -> bool:
-	return archetype == "shieldbearer" and _windup > 0.0 and _windup <= 0.42
+	if archetype == "shieldbearer":
+		return _windup > 0.0 and _windup <= 0.44
+	if archetype == "miniboss":
+		return _pending_move == "cone_cleave" and _windup > 0.0 and _windup <= 0.44
+	return false
 
 
 func is_unblockable_now() -> bool:
-	return archetype == "miniboss" and _windup > 0.0 and _windup <= 0.46
+	return archetype == "miniboss" and _pending_move == "jump_stomp" and _windup > 0.0 and _windup <= 0.48
 
 
 func get_telegraph_direction() -> Vector2:
@@ -160,6 +175,11 @@ func _physics_process(delta: float) -> void:
 
 	_knockback = _knockback.move_toward(Vector2.ZERO, 520.0 * delta)
 
+	var spd_mod: float = 1.0
+	var se := get_node_or_null("StatusEffectComponent")
+	if se != null and se.has_method("get_speed_multiplier"):
+		spd_mod = float(se.get_speed_multiplier())
+
 	var target := _find_nearest_party()
 	if _stun_timer > 0.0 or target == null:
 		velocity = _knockback
@@ -169,34 +189,46 @@ func _physics_process(delta: float) -> void:
 
 	var to_t := target.global_position - global_position
 	var dist := to_t.length()
-	if dist > 2.0:
+	if dist > 2.0 and _windup <= 0.0:
 		_facing = to_t.normalized()
 
 	if _windup > 0.0:
 		_windup -= delta
-		velocity = _knockback * 0.4
+		if _pending_move == "jump_stomp":
+			var prog: float = clampf(1.0 - (_windup / maxf(0.05, _jump_total_t)), 0.0, 1.0)
+			var desired := _jump_origin.lerp(_jump_target, prog)
+			velocity = (desired - global_position) / maxf(0.016, delta)
+		else:
+			velocity = _knockback * 0.35
 		if _windup <= 0.0:
 			_execute_attack(target)
 	elif dist <= aggro_range:
 		if archetype == "pyromancer":
-			if dist < 56.0:
-				velocity = (-_facing * move_spd * 1.1) + _knockback
-			elif dist > 120.0:
-				velocity = (_facing * move_spd) + _knockback
+			var perp := Vector2(-_facing.y, _facing.x) * _strafe_sign
+			if dist < 68.0:
+				velocity = ((-_facing * 0.9 + perp * 0.5).normalized() * move_spd * 1.12 * spd_mod) + _knockback
+			elif dist > 145.0:
+				velocity = ((_facing * 0.85 + perp * 0.45).normalized() * move_spd * spd_mod) + _knockback
 			else:
-				velocity = _knockback
-			if _attack_cd <= 0.0 and dist <= 155.0:
-				_windup = 0.48
-				_attack_cd = 2.1
-		else:
-			var reach := 34.0 if archetype == "miniboss" else 22.0
+				velocity = (perp * move_spd * 0.72 * spd_mod) + _knockback
+			if _attack_cd <= 0.0 and dist <= 180.0:
+				_begin_windup(target)
+		elif archetype == "miniboss":
+			var reach := 54.0
 			if dist > reach:
-				velocity = (_facing * move_spd) + _knockback
+				velocity = (_facing * move_spd * spd_mod) + _knockback
 			else:
 				velocity = _knockback
-			if _attack_cd <= 0.0 and dist <= reach + 6.0:
-				_windup = 0.52 if archetype == "miniboss" else 0.38
-				_attack_cd = 1.65 if archetype == "miniboss" else 1.35
+			if _attack_cd <= 0.0 and dist <= 135.0:
+				_begin_windup(target)
+		else:
+			var reach_s := 28.0
+			if dist > reach_s:
+				velocity = (_facing * move_spd * spd_mod) + _knockback
+			else:
+				velocity = _knockback
+			if _attack_cd <= 0.0 and dist <= reach_s + 10.0:
+				_begin_windup(target)
 	else:
 		velocity = _knockback
 
@@ -204,36 +236,120 @@ func _physics_process(delta: float) -> void:
 	_update_visual()
 
 
-func _execute_attack(target: Node2D) -> void:
-	if target == null or not is_instance_valid(target):
-		return
+func _begin_windup(target: Node2D) -> void:
 	var world := get_parent()
+	_move_cycle += 1
 	if archetype == "pyromancer":
-		SfxPlayer.play(self, "skill", 0.08, -2.0)
-		var proj := EnemyProjScene.instantiate()
-		proj.global_position = global_position + _facing * 8.0
-		proj.direction = (target.global_position - global_position).normalized()
-		proj.damage = 16
-		proj.speed = 135.0
-		proj.shooter = self
-		if world != null:
-			world.add_child(proj)
-		CombatVfx.spawn_ring(world, global_position + _facing * 8.0, Color(1.75, 0.85, 0.32, 0.9), 4.0, 16.0, 0.16)
+		if _move_cycle % 2 == 0:
+			_pending_move = "multi_beam"
+			_windup = 0.62
+			_attack_cd = 2.35
+			CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 138.0, 0.42, Color(1.0, 0.48, 0.16, 0.42), 0.60)
+		else:
+			_pending_move = "miasma_orb"
+			_windup = 0.46
+			_attack_cd = 1.95
+			CombatVfx.spawn_ring(world, global_position, Color(0.68, 0.28, 0.96, 0.85), 6.0, 22.0, 0.42)
 	elif archetype == "miniboss":
-		SfxPlayer.play(self, "boss_slam", 0.05)
-		CombatVfx.spawn_ring(world, global_position, Color(1.75, 0.65, 0.25, 0.95), 8.0, 56.0, 0.24)
-		for node in get_tree().get_nodes_in_group("party"):
-			var p := node as Node2D
-			if p != null and is_instance_valid(p) and global_position.distance_to(p.global_position) <= 46.0:
-				var hb := p.get_node_or_null("HurtboxComponent")
-				if hb != null and hb.has_method("receive_hit"):
-					hb.receive_hit(24, (p.global_position - global_position).normalized() * 195.0, self)
+		if _move_cycle % 2 == 0 or global_position.distance_to(target.global_position) > 64.0:
+			_pending_move = "jump_stomp"
+			_jump_total_t = 0.58
+			_windup = _jump_total_t
+			_attack_cd = 2.0
+			_jump_origin = global_position
+			var to_tar := target.global_position - global_position
+			_jump_target = global_position + to_tar.limit_length(96.0)
+			CombatVfx.spawn_ring(world, _jump_target, Color(1.0, 0.28, 0.22, 0.88), 16.0, 68.0, 0.56)
+			CombatVfx.spawn_popup(world, global_position + Vector2(0, -18), "LEAP STOMP!", Color(1.0, 0.46, 0.24, 1.0))
+		else:
+			_pending_move = "cone_cleave"
+			_windup = 0.54
+			_attack_cd = 1.75
+			CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 68.0, 0.72, Color(1.0, 0.36, 0.20, 0.45), 0.52)
+			CombatVfx.spawn_popup(world, global_position + Vector2(0, -18), "HEAVY CLEAVE!", Color(1.0, 0.78, 0.32, 1.0))
 	else:
-		SfxPlayer.play(self, "slash", 0.08)
-		if global_position.distance_to(target.global_position) <= 30.0:
-			var hb := target.get_node_or_null("HurtboxComponent")
+		_pending_move = "shield_bash"
+		_windup = 0.44
+		_attack_cd = 1.45
+		CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 42.0, 0.58, Color(0.55, 0.85, 1.0, 0.42), 0.42)
+
+
+func _execute_attack(target: Node2D) -> void:
+	var world := get_parent()
+	if world == null:
+		return
+	match _pending_move:
+		"multi_beam":
+			SfxPlayer.play(self, "skill", 0.05)
+			var base_a: float = _facing.angle()
+			for off in [-0.28, 0.0, 0.28]:
+				var bdir := Vector2.from_angle(base_a + off)
+				CombatVfx.spawn_thrust_beam(world, global_position + bdir * 8.0, bdir, 138.0, 12.0, Color(1.0, 0.52, 0.18, 0.96), 0.28)
+			_damage_party_in_cone(global_position, _facing, 138.0, 0.44, 16, 130.0, "scorched", 3.0)
+		"miasma_orb":
+			SfxPlayer.play(self, "skill", 0.08, -2.0)
+			if target != null and is_instance_valid(target):
+				var proj := EnemyProjScene.instantiate()
+				proj.global_position = global_position + _facing * 8.0
+				proj.direction = (target.global_position - global_position).normalized()
+				proj.damage = 14
+				proj.speed = 138.0
+				proj.shooter = self
+				world.add_child(proj)
+				if global_position.distance_to(target.global_position) < 92.0:
+					var se := StatusEffectScript.attach_or_get(target)
+					if se != null and se.has_method("apply_effect"):
+						se.apply_effect("miasma_poison", 3.2)
+			CombatVfx.spawn_ring(world, global_position + _facing * 8.0, Color(0.72, 0.30, 0.98, 0.9), 4.0, 20.0, 0.18)
+		"jump_stomp":
+			SfxPlayer.play(self, "boss_slam", 0.04)
+			CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.46, 0.20, 0.96), 10.0, 74.0, 0.24)
+			CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.84, 0.32, 0.90), 16.0, 112.0, 0.36)
+			CombatVfx.shake_camera(get_tree(), 4.8)
+			_damage_party_in_radius(global_position, 62.0, 24, 225.0, "vulnerable", 4.0)
+		"cone_cleave":
+			SfxPlayer.play(self, "heavy", 0.04)
+			CombatVfx.spawn_slash_crescent(world, global_position, _facing.angle(), 62.0, 1.5, 14.0, Color(1.0, 0.56, 0.22, 0.95), 0.24)
+			CombatVfx.shake_camera(get_tree(), 3.6)
+			_damage_party_in_cone(global_position, _facing, 68.0, 0.76, 22, 195.0, "scorched", 3.0)
+		_:
+			SfxPlayer.play(self, "slash", 0.08)
+			CombatVfx.spawn_slash_crescent(world, global_position, _facing.angle(), 36.0, 1.2, 8.0, Color(0.65, 0.88, 1.0, 0.92), 0.18)
+			_damage_party_in_cone(global_position, _facing, 42.0, 0.62, 15, 145.0, "", 0.0)
+	_pending_move = ""
+
+
+func _damage_party_in_radius(center: Vector2, radius: float, dmg: int, kb: float, debuff: String, debuff_dur: float) -> void:
+	for node in get_tree().get_nodes_in_group("party"):
+		var p := node as Node2D
+		if p != null and is_instance_valid(p) and center.distance_to(p.global_position) <= radius:
+			var hb := p.get_node_or_null("HurtboxComponent")
 			if hb != null and hb.has_method("receive_hit"):
-				hb.receive_hit(14, _facing * 135.0, self)
+				var hit_ok: bool = hb.receive_hit(dmg, (p.global_position - center).normalized() * kb, self)
+				if hit_ok and debuff != "":
+					var se := StatusEffectScript.attach_or_get(p)
+					if se != null and se.has_method("apply_effect"):
+						se.apply_effect(debuff, debuff_dur)
+
+
+func _damage_party_in_cone(origin: Vector2, dir: Vector2, radius: float, half_angle: float, dmg: int, kb: float, debuff: String, debuff_dur: float) -> void:
+	var min_dot: float = cos(half_angle)
+	for node in get_tree().get_nodes_in_group("party"):
+		var p := node as Node2D
+		if p == null or not is_instance_valid(p):
+			continue
+		var rel := p.global_position - origin
+		var d := rel.length()
+		if d > radius or d < 0.01:
+			continue
+		if (rel / d).dot(dir) >= min_dot:
+			var hb := p.get_node_or_null("HurtboxComponent")
+			if hb != null and hb.has_method("receive_hit"):
+				var hit_ok: bool = hb.receive_hit(dmg, (rel / d) * kb, self)
+				if hit_ok and debuff != "":
+					var se := StatusEffectScript.attach_or_get(p)
+					if se != null and se.has_method("apply_effect"):
+						se.apply_effect(debuff, debuff_dur)
 
 
 func _find_nearest_party() -> Node2D:
@@ -265,7 +381,12 @@ func _update_visual() -> void:
 		_sprite.self_modulate = Color.WHITE
 	if absf(_facing.x) > 0.1:
 		_sprite.flip_h = _facing.x < 0.0
-	_sprite.position.y = -4.0 - (absf(sin(_anim_t)) * 1.4 if velocity.length() > 10.0 else 0.0)
+
+	var jump_arc: float = 0.0
+	if _pending_move == "jump_stomp" and _windup > 0.0:
+		var prog: float = clampf(1.0 - (_windup / maxf(0.05, _jump_total_t)), 0.0, 1.0)
+		jump_arc = sin(prog * PI) * 28.0
+	_sprite.position.y = -4.0 - jump_arc - (absf(sin(_anim_t)) * 1.4 if velocity.length() > 10.0 and jump_arc <= 0.1 else 0.0)
 
 
 func _on_hurt(amount: int, kb: Vector2, _src: Node2D) -> void:
@@ -276,10 +397,10 @@ func _on_hurt(amount: int, kb: Vector2, _src: Node2D) -> void:
 
 func _on_hp_changed(cur: int, mx: int) -> void:
 	if _hp_fill != null and mx > 0:
-		var bw := 24.0 if archetype == "miniboss" else 14.0
+		var bw := 26.0 if archetype == "miniboss" else 14.0
 		_hp_fill.size.x = bw * clampf(float(cur) / float(mx), 0.0, 1.0)
 
 
 func _on_died() -> void:
-	CombatVfx.spawn_ring(get_parent(), global_position, Color(1.4, 0.65, 0.35, 0.85), 6.0, 28.0, 0.24)
+	CombatVfx.spawn_ring(get_parent(), global_position, Color(1.4, 0.65, 0.35, 0.85), 6.0, 32.0, 0.24)
 	queue_free()

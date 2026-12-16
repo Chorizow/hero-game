@@ -23,6 +23,9 @@ const SaveManager = preload("res://scripts/data/save_manager.gd")
 const MusicPlayerScript = preload("res://scripts/audio/music_player.gd")
 const WardrobeMirrorScript = preload("res://scripts/world/wardrobe_mirror.gd")
 const CustomizerMenuScript = preload("res://scripts/ui/customizer_menu.gd")
+const DungeonRunManagerScript = preload("res://scripts/world/dungeon_run_manager.gd")
+const ExpeditionGateScript = preload("res://scripts/world/expedition_gate.gd")
+const TrainingDummyScript = preload("res://scripts/world/training_dummy.gd")
 
 var _current_biome: String = ""
 var _ambient: Node2D = null
@@ -139,6 +142,24 @@ func _populate_world() -> void:
 	mirror.global_position = Vector2(-68, -42)
 	add_child(mirror)
 
+	# Act 1 Roguelite Expedition Manager + Haven North Gate + Training Yard Dummy
+	var run_mgr := Node2D.new()
+	run_mgr.name = "DungeonRunManager"
+	run_mgr.set_script(DungeonRunManagerScript)
+	add_child(run_mgr)
+
+	var exp_gate := Node2D.new()
+	exp_gate.name = "ExpeditionGate"
+	exp_gate.set_script(ExpeditionGateScript)
+	exp_gate.global_position = Vector2(0, -142)
+	add_child(exp_gate)
+
+	var dummy := StaticBody2D.new()
+	dummy.name = "TrainingDummy"
+	dummy.set_script(TrainingDummyScript)
+	dummy.global_position = Vector2(118, 42)
+	add_child(dummy)
+
 	_refresh_enemy_quest_markers()
 	if SaveManager.has_loaded_state:
 		SaveManager.apply_to_world(self)
@@ -151,6 +172,9 @@ func _populate_world() -> void:
 
 func _update_location_music() -> void:
 	if _music == null or _hero == null or not is_instance_valid(_hero):
+		return
+	var run_mgr := get_node_or_null("DungeonRunManager")
+	if run_mgr != null and "is_in_run" in run_mgr and bool(run_mgr.is_in_run):
 		return
 	var near_boss := false
 	for b in get_tree().get_nodes_in_group("boss"):

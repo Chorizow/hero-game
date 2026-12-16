@@ -309,10 +309,10 @@ static func spawn_sanctuary_zone(scene_root: Node, center: Vector2, radius: floa
 	tw.finished.connect(z.queue_free)
 
 
-static func spawn_arrow_rain(scene_root: Node, target_pos: Vector2, radius: float, color: Color) -> void:
+static func spawn_arrow_rain(scene_root: Node, target_pos: Vector2, radius: float, color: Color, duration: float = 0.50) -> void:
 	if scene_root == null:
 		return
-	spawn_ring(scene_root, target_pos, color, radius * 1.6, radius * 2.0, 0.36)
+	spawn_ring(scene_root, target_pos, color, radius * 1.6, radius * 2.0, clampf(duration * 0.72, 0.24, 0.45))
 	for i in range(8):
 		var ang: float = randf_range(0.0, TAU)
 		var r: float = randf_range(0.0, radius * 0.85)
