@@ -20,20 +20,42 @@ static func draw_pixel_disc(ci: CanvasItem, center: Vector2, radius: float, colo
 		y += step
 
 
-static func draw_pixel_ellipse(ci: CanvasItem, center: Vector2, rx: float, ry: float, color: Color, step: float = 1.0) -> void:
-	if rx <= 0.5 or ry <= 0.5 or color.a <= 0.001:
+static func draw_pixel_ellipse(ci: CanvasItem, center: Vector2, rx: float, ry: float, color: Color, step: float = 1.0, outline_col: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
+	if rx <= 0.5 or ry <= 0.5:
 		return
 	var cx: float = roundf(center.x)
 	var cy: float = roundf(center.y)
-	var y: float = -ry
-	while y <= ry:
-		var norm_y: float = y / ry
-		var inside: float = 1.0 - norm_y * norm_y
-		if inside >= 0.0:
-			var half_w: float = roundf((rx * sqrt(inside)) / step) * step
-			if half_w >= step * 0.5:
-				ci.draw_rect(Rect2(Vector2(cx - half_w, cy + y - step * 0.5), Vector2(half_w * 2.0, step)), color)
-		y += step
+	if color.a > 0.001:
+		var y: float = -ry
+		while y <= ry:
+			var norm_y: float = y / ry
+			var inside: float = 1.0 - norm_y * norm_y
+			if inside >= 0.0:
+				var half_w: float = roundf((rx * sqrt(inside)) / step) * step
+				if half_w >= step * 0.5:
+					ci.draw_rect(Rect2(Vector2(cx - half_w, cy + y - step * 0.5), Vector2(half_w * 2.0, step)), color)
+			y += step
+	if outline_col.a > 0.001:
+		var rx_in: float = maxf(0.0, rx - step)
+		var ry_in: float = maxf(0.0, ry - step)
+		var yo: float = -ry
+		while yo <= ry:
+			var norm_yo: float = yo / ry
+			var out_inside: float = 1.0 - norm_yo * norm_yo
+			if out_inside >= 0.0:
+				var hw_out: float = roundf((rx * sqrt(out_inside)) / step) * step
+				if hw_out >= step * 0.5:
+					var has_inner: bool = rx_in > 0.5 and ry_in > 0.5 and absf(yo) <= ry_in
+					if not has_inner:
+						ci.draw_rect(Rect2(Vector2(cx - hw_out, cy + yo - step * 0.5), Vector2(hw_out * 2.0, step)), outline_col)
+					else:
+						var norm_yi: float = yo / ry_in
+						var in_inside: float = maxf(0.0, 1.0 - norm_yi * norm_yi)
+						var hw_in: float = roundf((rx_in * sqrt(in_inside)) / step) * step
+						var seg_w: float = maxf(step, hw_out - hw_in)
+						ci.draw_rect(Rect2(Vector2(cx - hw_out, cy + yo - step * 0.5), Vector2(seg_w, step)), outline_col)
+						ci.draw_rect(Rect2(Vector2(cx + hw_in, cy + yo - step * 0.5), Vector2(seg_w, step)), outline_col)
+			yo += step
 
 
 static func draw_pixel_ring(ci: CanvasItem, center: Vector2, radius: float, color: Color, thickness: float = 2.0, step: float = 2.0) -> void:
