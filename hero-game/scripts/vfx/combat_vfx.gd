@@ -20,7 +20,7 @@ class _PixelSparkVfx extends Node2D:
 	var dot_color: Color = Color.WHITE
 
 	func _draw() -> void:
-		PixelDraw.draw_pixel_diamond(self, Vector2.ZERO, dot_radius, dot_color, Color(0.08, 0.06, 0.08, 0.85), 1.0)
+		PixelDraw.draw_pixel_diamond(self, Vector2.ZERO, dot_radius, dot_color, 1.0, Color(0.08, 0.06, 0.08, 0.85))
 
 
 class _TaperedBeamVfx extends Node2D:

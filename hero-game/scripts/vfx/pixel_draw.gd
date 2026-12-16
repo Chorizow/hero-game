@@ -60,7 +60,7 @@ static func draw_pixel_ring(ci: CanvasItem, center: Vector2, radius: float, colo
 		y += step
 
 
-static func draw_pixel_diamond(ci: CanvasItem, center: Vector2, radius: float, fill_col: Color, outline_col: Color = Color(0.08, 0.06, 0.08, 0.95), step: float = 1.0) -> void:
+static func draw_pixel_diamond(ci: CanvasItem, center: Vector2, radius: float, fill_col: Color, step: float = 1.0, outline_col: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
 	var r: float = maxf(2.0, roundf(radius))
 	var cx: float = roundf(center.x)
 	var cy: float = roundf(center.y)
@@ -78,12 +78,11 @@ static func draw_pixel_diamond(ci: CanvasItem, center: Vector2, radius: float, f
 		y += step
 
 
-static func draw_pixel_box_outline(ci: CanvasItem, rect: Rect2, fill_col: Color, border_col: Color, border_px: float = 1.0) -> void:
+static func draw_pixel_box_outline(ci: CanvasItem, rect: Rect2, border_col: Color, border_px: float = 1.0) -> void:
+	if border_col.a <= 0.001:
+		return
 	var r := Rect2(Vector2(roundf(rect.position.x), roundf(rect.position.y)), Vector2(roundf(rect.size.x), roundf(rect.size.y)))
-	if fill_col.a > 0.001:
-		ci.draw_rect(r, fill_col)
-	if border_col.a > 0.001:
-		ci.draw_rect(Rect2(r.position, Vector2(r.size.x, border_px)), border_col)
-		ci.draw_rect(Rect2(Vector2(r.position.x, r.end.y - border_px), Vector2(r.size.x, border_px)), border_col)
-		ci.draw_rect(Rect2(r.position, Vector2(border_px, r.size.y)), border_col)
-		ci.draw_rect(Rect2(Vector2(r.end.x - border_px, r.position.y), Vector2(border_px, r.size.y)), border_col)
+	ci.draw_rect(Rect2(r.position, Vector2(r.size.x, border_px)), border_col)
+	ci.draw_rect(Rect2(Vector2(r.position.x, r.end.y - border_px), Vector2(r.size.x, border_px)), border_col)
+	ci.draw_rect(Rect2(r.position, Vector2(border_px, r.size.y)), border_col)
+	ci.draw_rect(Rect2(Vector2(r.end.x - border_px, r.position.y), Vector2(border_px, r.size.y)), border_col)
