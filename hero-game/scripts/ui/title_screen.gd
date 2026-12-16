@@ -5,6 +5,7 @@ const GameSettings = preload("res://scripts/data/game_settings.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const SettingsMenuScript = preload("res://scripts/ui/settings_menu.gd")
+const CustomCursorScript = preload("res://scripts/ui/custom_cursor.gd")
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const MusicPlayerScript = preload("res://scripts/audio/music_player.gd")
 const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
@@ -14,7 +15,7 @@ const CUSTOMIZER_SCENE_PATH: String = "res://scenes/ui/customizer_screen.tscn"
 
 var _anim_t: float = 0.0
 var _fireflies: Array[Dictionary] = []
-var _settings_menu: CanvasLayer = null
+var _settings_menu = null
 
 var _main_menu_box: VBoxContainer = null
 var _slot_panel: PanelContainer = null
@@ -44,11 +45,14 @@ func _ready() -> void:
 			"size": float(rng.randi_range(2, 3)),
 		})
 
-	var music := Node.new()
+	var music = MusicPlayerScript.new()
 	music.name = "MusicPlayer"
-	music.set_script(MusicPlayerScript)
 	add_child(music)
 	music.play_track("title")
+
+	var cursor = CustomCursorScript.new()
+	cursor.name = "CustomCursor"
+	add_child(cursor)
 
 	_build_ui()
 	_refresh_continue_button()
@@ -197,7 +201,7 @@ func _build_ui() -> void:
 
 	# Version footer
 	var ver_lbl := Label.new()
-	ver_lbl.text = "BETA v0.9.1  •  THE CONTINENT"
+	ver_lbl.text = "BETA v0.10.0  •  THE CONTINENT"
 	ver_lbl.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	ver_lbl.offset_left = 14.0
 	ver_lbl.offset_top = -18.0
@@ -250,11 +254,9 @@ func _build_ui() -> void:
 	_slot_list_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sp_v.add_child(_slot_list_box)
 
-	_settings_menu = CanvasLayer.new()
+	_settings_menu = SettingsMenuScript.new()
 	_settings_menu.name = "SettingsMenu"
-	_settings_menu.set_script(SettingsMenuScript)
-	if "is_title_screen" in _settings_menu:
-		_settings_menu.is_title_screen = true
+	_settings_menu.is_title_screen = true
 	add_child(_settings_menu)
 
 

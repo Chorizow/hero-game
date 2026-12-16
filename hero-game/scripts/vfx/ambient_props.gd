@@ -4,22 +4,18 @@ const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const RadialGlowScript = preload("res://scripts/vfx/radial_glow.gd")
 
+static var _shared_smooth_light_tex: ImageTexture = null
+
 var _time: float = 0.0
 var _sway_items: Array[Dictionary] = [] # {sprite, phase, amp, speed}
-var _braziers: Array[Dictionary] = [] # {sprite, glow, light, phase}
+var _braziers: Array[Dictionary] = [] # {sprite, glow, light, phase, base_energy, base_scale, sway_sprite}
 var _particles: Array[Dictionary] = [] # {pos, vel, col, size, life, max_life, biome}
 var _wind_streaks: Array[Dictionary] = [] # {pos, len, speed, alpha}
-var _brazier_light_tex: ImageTexture = null
 
 
-func _ready() -> void:
-	z_index = 2
-	_init_particles()
-
-
-func _get_brazier_light_tex() -> ImageTexture:
-	if _brazier_light_tex != null:
-		return _brazier_light_tex
+static func get_smooth_light_texture() -> ImageTexture:
+	if _shared_smooth_light_tex != null:
+		return _shared_smooth_light_tex
 	var sz: int = 128
 	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
 	var c: float = float(sz - 1) * 0.5
@@ -31,10 +27,15 @@ func _get_brazier_light_tex() -> ImageTexture:
 			if d >= 1.0:
 				img.set_pixel(x, y, Color(0.0, 0.0, 0.0, 0.0))
 			else:
-				var inten: float = pow(1.0 - d, 2.2)
-				img.set_pixel(x, y, Color(1.0, 0.80, 0.44, inten))
-	_brazier_light_tex = ImageTexture.create_from_image(img)
-	return _brazier_light_tex
+				var inten: float = pow(1.0 - d, 2.15)
+				img.set_pixel(x, y, Color(1.0, 0.94, 0.82, inten))
+	_shared_smooth_light_tex = ImageTexture.create_from_image(img)
+	return _shared_smooth_light_tex
+
+
+func _ready() -> void:
+	z_index = 2
+	_init_particles()
 
 
 func spawn_sway_foliage(parent_y_sort: Node2D, pos: Vector2, tex_path: String, phase: float, amp: float = 0.14) -> void:
@@ -66,21 +67,22 @@ func spawn_static_prop(parent_y_sort: Node2D, pos: Vector2, tex_path: String, sh
 		var col := CollisionShape2D.new()
 		# Flattened base-only footprint collision so Hero walks cleanly behind tall tops/roofs/canopies!
 		var shape := RectangleShape2D.new()
-		shape.size = Vector2(solid_radius * 2.0, maxf(8.0, solid_radius * 0.95))
+		shape.size = Vector2(solid_radius * 2.0, maxf(7.0, solid_radius * 0.88))
 		col.shape = shape
-		col.position = Vector2(0.0, -maxf(3.0, solid_radius * 0.35))
+		col.position = Vector2(0.0, -maxf(2.0, shape.size.y * 0.46))
 		body.add_child(col)
 		holder = body
 	else:
 		holder = Node2D.new()
 	holder.position = pos
+	holder.z_index = 0
 	var sp := Sprite2D.new()
 	var tex := TextureLoader.load_tex(tex_path)
 	sp.texture = tex
 	sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	# Ground sprite bottom edge strictly at y = 0 for accurate Y-sorting (zero clipping!)
 	if tex != null:
-		sp.position = Vector2(0.0, -float(tex.get_height()) * 0.5 + 2.0)
+		sp.position = Vector2(0.0, -float(tex.get_height()) * 0.5 + 1.0)
 	else:
 		sp.position = Vector2(0.0, y_offset)
 	holder.add_child(sp)
@@ -92,21 +94,20 @@ func spawn_static_prop(parent_y_sort: Node2D, pos: Vector2, tex_path: String, sh
 
 func spawn_brazier(parent_y_sort: Node2D, pos: Vector2, phase: float) -> void:
 	var holder := spawn_static_prop(parent_y_sort, pos, "res://assets/textures/brazier.png", 5.5, -5.0, 5.0)
-	var glow := Node2D.new()
-	glow.set_script(RadialGlowScript)
-	glow.base_radius = 22.0
-	glow.glow_color = Color(1.0, 0.54, 0.18, 1.0)
-	glow.position = Vector2(0.0, -5.0)
+	var glow := RadialGlowScript.new()
+	glow.base_radius = 9.0
+	glow.glow_color = Color(1.0, 0.56, 0.20, 0.34)
+	glow.position = Vector2(0.0, -11.0)
 	glow.z_index = -1
 	holder.add_child(glow)
 
 	var pt_light := PointLight2D.new()
-	pt_light.texture = _get_brazier_light_tex()
+	pt_light.texture = get_smooth_light_texture()
 	pt_light.color = Color(1.0, 0.68, 0.30, 1.0)
-	pt_light.energy = 0.95
-	pt_light.texture_scale = 1.25
+	pt_light.energy = 1.05
+	pt_light.texture_scale = 1.45
 	pt_light.blend_mode = Light2D.BLEND_MODE_ADD
-	pt_light.position = Vector2(0.0, -7.0)
+	pt_light.position = Vector2(0.0, -11.0)
 	holder.add_child(pt_light)
 
 	var sp := holder.get_child(1) as Sprite2D
@@ -115,6 +116,38 @@ func spawn_brazier(parent_y_sort: Node2D, pos: Vector2, phase: float) -> void:
 		"glow": glow,
 		"light": pt_light,
 		"phase": phase,
+		"base_energy": 1.05,
+		"base_scale": 1.45,
+		"sway_sprite": true,
+	})
+
+
+func spawn_lantern_post(parent_y_sort: Node2D, pos: Vector2, phase: float) -> void:
+	var holder := spawn_static_prop(parent_y_sort, pos, "res://assets/textures/lantern_post.png", 4.0, -12.0, 3.5)
+	var glow := RadialGlowScript.new()
+	glow.base_radius = 7.0
+	glow.glow_color = Color(1.0, 0.80, 0.38, 0.32)
+	glow.position = Vector2(0.0, -19.0)
+	glow.z_index = -1
+	holder.add_child(glow)
+
+	var pt_light := PointLight2D.new()
+	pt_light.texture = get_smooth_light_texture()
+	pt_light.color = Color(1.0, 0.82, 0.42, 1.0)
+	pt_light.energy = 0.92
+	pt_light.texture_scale = 1.32
+	pt_light.blend_mode = Light2D.BLEND_MODE_ADD
+	pt_light.position = Vector2(0.0, -19.0)
+	holder.add_child(pt_light)
+
+	_braziers.append({
+		"sprite": null,
+		"glow": glow,
+		"light": pt_light,
+		"phase": phase,
+		"base_energy": 0.92,
+		"base_scale": 1.32,
+		"sway_sprite": false,
 	})
 
 
@@ -175,16 +208,19 @@ func _process(delta: float) -> void:
 
 	for b in _braziers:
 		var pulse := 0.5 + 0.5 * sin(_time * 8.5 + float(b["phase"]))
-		var sp: Sprite2D = b["sprite"]
-		var glow: Node2D = b["glow"]
+		var sp: Sprite2D = b.get("sprite", null)
+		var glow: Node2D = b.get("glow", null)
 		var lt: PointLight2D = b.get("light", null)
-		if sp != null and is_instance_valid(sp):
+		if bool(b.get("sway_sprite", false)) and sp != null and is_instance_valid(sp):
 			sp.scale = Vector2(lerpf(0.96, 1.04, pulse), lerpf(0.96, 1.06, pulse))
 			sp.skew = sin(_time * 5.2 + float(b["phase"])) * 0.06
 		if glow != null and is_instance_valid(glow) and glow.has_method("set_pulse"):
-			glow.set_pulse(lerpf(0.14, 0.26, pulse))
+			glow.set_pulse(lerpf(0.20, 0.36, pulse))
 		if lt != null and is_instance_valid(lt):
-			lt.energy = lerpf(0.84, 1.12, pulse)
+			var base_e: float = float(b.get("base_energy", 1.0))
+			var base_s: float = float(b.get("base_scale", 1.35))
+			lt.energy = lerpf(base_e * 0.88, base_e * 1.14, pulse)
+			lt.texture_scale = lerpf(base_s * 0.96, base_s * 1.05, pulse)
 
 	for i in range(_particles.size()):
 		var p: Dictionary = _particles[i]

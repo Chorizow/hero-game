@@ -54,14 +54,14 @@ var _ally_hp_fill: ColorRect = null
 
 # Bottom-right circular ornate Skill Medallions ([1] [2] [3] [R])
 var _cross_root: Control = null
-var _skill_medallions: Array[Control] = []
-var _flask_medallion: Control = null
+var _skill_medallions: Array = []
+var _flask_medallion = null
 var _flask_tex: Texture2D = null
 var _current_flask_count: int = 3
 
 # Bottom-left Traversed-Room Floorplan Minimap
 var _minimap_root: Control = null
-var _minimap_ctrl: Control = null
+var _minimap_ctrl = null
 var _minimap_biome_lbl: Label = null
 var _minimap_rpg_lbl: Label = null
 
@@ -69,8 +69,8 @@ var _tracker_panel: PanelContainer = null
 var _tracker_label: Label = null
 var _toast_box: VBoxContainer = null
 var _crypt_vignette: ColorRect = null
-var _settings_menu: CanvasLayer = null
-var _custom_cursor: CanvasLayer = null
+var _settings_menu = null
+var _custom_cursor = null
 
 
 func _ready() -> void:
@@ -304,16 +304,14 @@ func _build_circular_skill_bar() -> void:
 		Color(0.54, 0.78, 0.96, 1.0),
 	]
 	for i in range(3):
-		var med := Control.new()
-		med.set_script(SkillMedallionScript)
+		var med = SkillMedallionScript.new()
 		med.key_text = str(i + 1)
 		med.accent_color = accents[i]
 		hbox.add_child(med)
 		_skill_medallions.append(med)
 
 	_flask_tex = TextureLoader.load_tex("res://assets/textures/icons/icon_flask.png")
-	_flask_medallion = Control.new()
-	_flask_medallion.set_script(SkillMedallionScript)
+	_flask_medallion = SkillMedallionScript.new()
 	_flask_medallion.key_text = "R"
 	_flask_medallion.accent_color = Color(0.42, 0.88, 0.56, 1.0)
 	_flask_medallion.is_flask = true
@@ -332,8 +330,7 @@ func _build_floorplan_minimap() -> void:
 	_minimap_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_minimap_root)
 
-	_minimap_ctrl = Control.new()
-	_minimap_ctrl.set_script(MinimapScript)
+	_minimap_ctrl = MinimapScript.new()
 	_minimap_ctrl.full_map_mode = false
 	_minimap_ctrl.position = Vector2(2, 2)
 	_minimap_ctrl.size = Vector2(60, 56)
@@ -410,15 +407,13 @@ func _build_toast_feed() -> void:
 
 
 func _build_settings_menu() -> void:
-	_settings_menu = CanvasLayer.new()
-	_settings_menu.set_script(SettingsMenuScript)
+	_settings_menu = SettingsMenuScript.new()
 	add_child(_settings_menu)
 	_settings_menu.settings_changed.connect(_apply_settings)
 
 
 func _build_custom_cursor() -> void:
-	_custom_cursor = CanvasLayer.new()
-	_custom_cursor.set_script(CustomCursorScript)
+	_custom_cursor = CustomCursorScript.new()
 	add_child(_custom_cursor)
 
 
@@ -644,14 +639,14 @@ func _refresh_skill_bar() -> void:
 	if _weapon_strip_lbl != null and "equipped_weapon_id" in _hero:
 		var wcfg: Dictionary = ItemData.get_item(_hero.equipped_weapon_id)
 		var wname: String = String(wcfg.get("name", "WEAPON")).to_upper()
-		var wtier: int = int(wcfg.get("tier", 1))
-		_weapon_strip_lbl.text = "[T%d] %s" % [wtier, wname]
-		_weapon_strip_lbl.add_theme_color_override("font_color", ItemData.get_tier_color(wtier))
+		var wrarity: int = ItemData.get_item_rarity(_hero.equipped_weapon_id)
+		_weapon_strip_lbl.text = wname
+		_weapon_strip_lbl.add_theme_color_override("font_color", ItemData.get_rarity_color(wrarity))
 
 	for i in range(mini(_skill_medallions.size(), _hero.equipped_skills.size())):
 		var skill_id: String = _hero.equipped_skills[i]
 		var cfg: Dictionary = ItemData.get_active_skill(skill_id)
-		var med: Control = _skill_medallions[i]
+		var med = _skill_medallions[i]
 		if cfg.is_empty():
 			continue
 		var ipath: String = String(cfg.get("icon", ""))

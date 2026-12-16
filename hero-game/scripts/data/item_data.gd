@@ -687,6 +687,85 @@ const HELD_TEXTURES: Dictionary = {
 }
 
 
+# ======================== BORDERLANDS 2 RARITY RANKS ========================
+# 1 = Common (White), 2 = Uncommon (Green), 3 = Rare (Blue),
+# 4 = Epic (Purple), 5 = Legendary (Orange)
+
+const RARITY_NAMES: Dictionary = {
+	1: "COMMON",
+	2: "UNCOMMON",
+	3: "RARE",
+	4: "EPIC",
+	5: "LEGENDARY",
+}
+
+const RARITY_COLORS: Dictionary = {
+	1: Color(0.95, 0.95, 0.98, 1.0), # White
+	2: Color(0.26, 0.96, 0.42, 1.0), # Green
+	3: Color(0.30, 0.72, 1.00, 1.0), # Blue
+	4: Color(0.76, 0.38, 1.00, 1.0), # Purple
+	5: Color(1.00, 0.56, 0.14, 1.0), # Orange
+}
+
+const ITEM_RARITY_OVERRIDES: Dictionary = {
+	# Common (White)
+	"iron_longsword": 1,
+	"iron_kite_shield": 1,
+	# Uncommon (Green)
+	"claymore_greatsword": 2,
+	"twin_fang_blades": 2,
+	"shadow_daggers": 2,
+	"astral_staff": 2,
+	"yew_longbow": 2,
+	"ironclad_helm": 2,
+	"shadowstep_hood": 2,
+	"emberweave_crown": 2,
+	# Rare (Blue)
+	"runed_longsword": 3,
+	"runed_dual_swords": 3,
+	"runed_daggers": 3,
+	"ironclad_cuirass": 3,
+	"ironclad_greaves": 3,
+	"shadowstep_jerkin": 3,
+	"shadowstep_boots": 3,
+	"emberweave_mantle": 3,
+	"emberweave_leggings": 3,
+	# Epic (Purple)
+	"runed_greatsword": 4,
+	"runed_staff": 4,
+	"runed_longbow": 4,
+	# Legendary (Orange)
+	"mythic_longsword": 5,
+	"mythic_greatsword": 5,
+	"mythic_dual_swords": 5,
+	"mythic_daggers": 5,
+	"mythic_staff": 5,
+	"mythic_longbow": 5,
+}
+
+
+static func get_item_rarity(item_id: String) -> int:
+	if ITEM_RARITY_OVERRIDES.has(item_id):
+		return int(ITEM_RARITY_OVERRIDES[item_id])
+	var cfg: Dictionary = get_item(item_id)
+	if cfg.has("rarity"):
+		return clampi(int(cfg["rarity"]), 1, 5)
+	var tier: int = int(cfg.get("tier", 1))
+	if tier >= 3:
+		return 5
+	if tier == 2:
+		return 3
+	return 1
+
+
+static func get_rarity_name(rarity: int) -> String:
+	return String(RARITY_NAMES.get(clampi(rarity, 1, 5), "COMMON"))
+
+
+static func get_rarity_color(rarity: int) -> Color:
+	return RARITY_COLORS.get(clampi(rarity, 1, 5), Color(0.95, 0.95, 0.98, 1.0)) as Color
+
+
 static func get_item(item_id: String) -> Dictionary:
 	if ITEMS.has(item_id):
 		return ITEMS[item_id]
@@ -713,10 +792,10 @@ static func get_tier_tag(tier: int) -> String:
 
 static func get_tier_color(tier: int) -> Color:
 	if tier >= 3:
-		return Color(1.0, 0.78, 0.28, 1.0)
+		return get_rarity_color(5)
 	if tier == 2:
-		return Color(0.42, 0.88, 1.0, 1.0)
-	return Color(0.95, 0.90, 0.76, 1.0)
+		return get_rarity_color(3)
+	return get_rarity_color(1)
 
 
 static func get_weapons_by_tier(tier: int) -> Array[String]:

@@ -1,5 +1,8 @@
 extends Node2D
 
+# Borderlands 2–Style World Drop with Tall Glowing Vertical Rarity Beam
+# Ranks: 1=Common (White), 2=Uncommon (Green), 3=Rare (Blue), 4=Epic (Purple), 5=Legendary (Orange)
+
 const ItemData = preload("res://scripts/data/item_data.gd")
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
@@ -7,6 +10,7 @@ const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
 const InteractFocus = preload("res://scripts/world/interact_focus.gd")
+const AmbientPropsScript = preload("res://scripts/vfx/ambient_props.gd")
 
 var drop_kind: String = "item" # "item", "coin", "xp"
 var item_id: String = ""
@@ -20,9 +24,12 @@ var _age: float = 0.0
 var _sprite: Sprite2D = null
 var _tooltip_panel: PanelContainer = null
 var _tooltip_lbl: Label = null
+var _beam_light: PointLight2D = null
 var _picked: bool = false
 var _is_gear: bool = false
 var _gear_slot: String = ""
+var _rarity: int = 1
+var _rarity_color: Color = Color(0.95, 0.95, 0.98, 1.0)
 
 const MAGNET_RADIUS: float = 62.0
 const PICKUP_RADIUS: float = 13.0
@@ -40,10 +47,22 @@ func _ready() -> void:
 
 	if _is_gear:
 		add_to_group("interactable")
+		_rarity = ItemData.get_item_rarity(item_id)
+		_rarity_color = ItemData.get_rarity_color(_rarity)
+
+		# Smooth radial gradient rarity glow on the ground
+		_beam_light = PointLight2D.new()
+		_beam_light.texture = AmbientPropsScript.get_smooth_light_texture()
+		_beam_light.color = _rarity_color
+		_beam_light.energy = 0.52 + float(_rarity - 1) * 0.18
+		_beam_light.texture_scale = 0.65 + float(_rarity - 1) * 0.16
+		_beam_light.blend_mode = Light2D.BLEND_MODE_ADD
+		_beam_light.position = Vector2(0.0, -8.0)
+		add_child(_beam_light)
 
 	_sprite = Sprite2D.new()
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_sprite.scale = Vector2(0.85, 0.85) if _is_gear else Vector2(0.75, 0.75)
+	_sprite.scale = Vector2(0.88, 0.88) if _is_gear else Vector2(0.75, 0.75)
 
 	var icon_path: String = "res://assets/textures/items/xp_orb.png"
 	if drop_kind == "coin":
@@ -54,7 +73,7 @@ func _ready() -> void:
 		_sprite.modulate = Color(0.85, 1.65, 1.25, 1.0)
 	else:
 		icon_path = String(cfg.get("icon", "res://assets/textures/items/wpn_sword.png"))
-		_sprite.modulate = Color(1.30, 1.24, 1.10, 1.0)
+		_sprite.modulate = Color(1.30, 1.24, 1.12, 1.0)
 
 	TextureLoader.ensure_texture(_sprite, icon_path)
 	add_child(_sprite)
@@ -64,15 +83,15 @@ func _ready() -> void:
 	_tooltip_panel.z_index = 42
 	_tooltip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_to_control(_tooltip_panel)
-	_tooltip_panel.add_theme_stylebox_override("panel", UiTheme.get_parchment_dialog_style())
+	_tooltip_panel.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style() if _is_gear else UiTheme.get_parchment_dialog_style())
 
 	_tooltip_lbl = Label.new()
 	_tooltip_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tooltip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tooltip_lbl.add_theme_font_size_override("font_size", 5)
-	_tooltip_lbl.add_theme_color_override("font_color", Color(0.14, 0.10, 0.07, 1.0))
+	_tooltip_lbl.add_theme_color_override("font_color", _rarity_color if _is_gear else Color(0.14, 0.10, 0.07, 1.0))
 	_tooltip_panel.add_child(_tooltip_lbl)
-	_tooltip_panel.position = Vector2(-50.0, -40.0)
+	_tooltip_panel.position = Vector2(-56.0, -48.0)
 	add_child(_tooltip_panel)
 	_refresh_tooltip_text()
 
@@ -100,12 +119,40 @@ func interact() -> void:
 func _draw() -> void:
 	# Tight grounded pixel shadow
 	PixelDraw.draw_pixel_ellipse(self, Vector2(0.0, 2.0), 5.0 if _is_gear else 3.5, 2.0, Color(0.03, 0.02, 0.04, 0.55), 1.0)
-	if _is_gear:
-		var tier: int = ItemData.get_item_tier(item_id)
-		var tcol: Color = ItemData.get_tier_color(tier)
-		var pulse: float = 0.55 + sin(_age * 5.0) * 0.25
-		var rad: float = 6.5 + float(tier - 1) * 1.5
-		PixelDraw.draw_pixel_diamond(self, Vector2(0.0, 1.0), rad, Color(tcol.r, tcol.g, tcol.b, 0.24 * pulse), 1.0, Color(tcol.r, tcol.g, tcol.b, 0.85 * pulse))
+	if not _is_gear:
+		return
+
+	var col: Color = _rarity_color
+	var pulse: float = 0.76 + 0.24 * sin(_age * (4.2 + float(_rarity) * 0.7))
+	var base_rad: float = 6.0 + float(_rarity - 1) * 1.4
+	PixelDraw.draw_pixel_diamond(self, Vector2(0.0, 1.0), base_rad, Color(col.r, col.g, col.b, 0.28 * pulse), 1.0, Color(col.r, col.g, col.b, 0.92 * pulse))
+
+	# Borderlands 2 Tall Glowing Vertical Loot Beam!
+	# Scales cleanly in height, width, and energy across White -> Green -> Blue -> Purple -> Orange
+	var beam_h: float = 34.0 + float(_rarity - 1) * 13.0
+	var outer_w: float = 4.0 + float(_rarity - 1) * 1.0
+	var core_w: float = 2.0 if _rarity >= 3 else 1.5
+	var segments: int = 12
+	var seg_h: float = beam_h / float(segments)
+	for i in range(segments):
+		var frac: float = float(i) / float(segments)
+		var fade: float = pow(1.0 - frac, 1.35) * pulse
+		var y_top: float = -2.0 - float(i + 1) * seg_h
+		var w_out: float = maxf(2.0, outer_w * (1.0 - frac * 0.45))
+		draw_rect(Rect2(Vector2(-w_out * 0.5, y_top), Vector2(w_out, seg_h + 0.6)), Color(col.r, col.g, col.b, 0.34 * fade))
+		draw_rect(Rect2(Vector2(-core_w * 0.5, y_top), Vector2(core_w, seg_h + 0.6)), Color(minf(1.0, col.r + 0.35), minf(1.0, col.g + 0.35), minf(1.0, col.b + 0.35), 0.88 * fade))
+
+	# Bright ground base flare
+	draw_rect(Rect2(Vector2(-outer_w * 0.8, -3.0), Vector2(outer_w * 1.6, 3.0)), Color(1.0, 1.0, 1.0, 0.55 * pulse))
+
+	# Rising rarity sparkle motes along the beam (more intense for Rare/Epic/Legendary)
+	var mote_count: int = 2 + _rarity
+	for m in range(mote_count):
+		var phase: float = fmod(_age * (0.75 + float(m) * 0.17) + float(m) * 0.31, 1.0)
+		var my: float = -4.0 - phase * beam_h * 0.95
+		var mx: float = sin(_age * 5.0 + float(m) * 2.1) * (outer_w * 0.65)
+		var ma: float = sin(phase * PI) * 0.92
+		draw_rect(Rect2(Vector2(floorf(mx), floorf(my)), Vector2(1.5, 1.5)), Color(minf(1.0, col.r + 0.25), minf(1.0, col.g + 0.25), minf(1.0, col.b + 0.25), ma))
 
 
 func _process(delta: float) -> void:
@@ -130,6 +177,9 @@ func _process(delta: float) -> void:
 	_sprite.position = Vector2(0.0, -_z_height - 5.0 + bob)
 
 	if _is_gear:
+		if _beam_light != null and is_instance_valid(_beam_light):
+			var base_e: float = 0.52 + float(_rarity - 1) * 0.18
+			_beam_light.energy = base_e * (0.86 + 0.22 * sin(_age * 5.0))
 		queue_redraw()
 		var focused: bool = InteractFocus.is_focused_target(self)
 		var hovered: bool = global_position.distance_to(get_global_mouse_position()) <= 18.0
@@ -174,12 +224,10 @@ func _refresh_tooltip_text() -> void:
 		_tooltip_lbl.text = "%s x%d" % [nm, qty]
 		return
 
-	var tier_prefix: String = ""
-	if _gear_slot == "weapon":
-		var tier: int = int(cfg.get("tier", 1))
-		tier_prefix = "[%s] " % ItemData.get_tier_tag(tier)
+	var rname: String = ItemData.get_rarity_name(_rarity)
 	var delta_txt: String = _compute_stat_delta_text(cfg)
-	_tooltip_lbl.text = "%s%s\n%s  [E] SWAP" % [tier_prefix, nm, delta_txt]
+	_tooltip_lbl.text = "[%s] %s\n%s  [E] SWAP" % [rname, nm, delta_txt]
+	_tooltip_lbl.add_theme_color_override("font_color", _rarity_color)
 
 
 func _compute_stat_delta_text(cfg: Dictionary) -> String:
@@ -225,8 +273,8 @@ func _swap_gear_with_hero(hero: Node2D) -> void:
 
 			var nm: String = String(ItemData.get_item(item_id).get("name", item_id)).to_upper()
 			SfxPlayer.play(self, "parry", 0.05)
-			CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.88, 0.42, 0.88), 5.0, 24.0, 0.20)
-			CombatVfx.spawn_popup(world, hero.global_position, "EQUIP: %s" % nm, Color(1.0, 0.92, 0.48, 1.0))
+			CombatVfx.spawn_ring(world, global_position, _rarity_color, 5.0, 26.0, 0.22)
+			CombatVfx.spawn_popup(world, hero.global_position, "EQUIP: %s" % nm, _rarity_color)
 
 			# Drop previously equipped item onto the floor so player can always swap back!
 			if prev_id != "" and prev_id != item_id:

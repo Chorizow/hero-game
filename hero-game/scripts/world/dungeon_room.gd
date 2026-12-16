@@ -11,6 +11,8 @@ const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
+const RadialGlowScript = preload("res://scripts/vfx/radial_glow.gd")
+const AmbientPropsScript = preload("res://scripts/vfx/ambient_props.gd")
 
 const ROOM_SIZES: Dictionary = {
 	"small": Vector2(540.0, 360.0),
@@ -49,6 +51,7 @@ var doors_locked: bool = false
 var _cutouts: Array[Rect2] = []
 var _pillar_positions: Array[Vector2] = []
 var _doors: Array[Dictionary] = [] # {side, next_idx, preview_kind, pos, area, icon_spr, light}
+var _wall_torches: Array[Dictionary] = [] # {light, glow, phase}
 var _anim_t: float = 0.0
 var _entry_cooldown: float = 0.65
 var _door_triggered: bool = false
@@ -178,6 +181,7 @@ func configure(size_key: String, theme_key: String, pillar_count: int, seed_val:
 		})
 
 	_build_collision_geometry()
+	_spawn_wall_torches()
 	queue_redraw()
 
 
@@ -227,6 +231,50 @@ func _build_collision_geometry() -> void:
 		cs.shape = sh
 		cs.position = wr.position + wr.size * 0.5
 		body.add_child(cs)
+
+
+func _spawn_wall_torches() -> void:
+	for t in _wall_torches:
+		var l: Node = t.get("light", null)
+		if l != null and is_instance_valid(l):
+			l.queue_free()
+		var g: Node = t.get("glow", null)
+		if g != null and is_instance_valid(g):
+			g.queue_free()
+	_wall_torches.clear()
+	var hw: float = room_size.x * 0.5
+	var hh: float = room_size.y * 0.5
+	var torch_pts: Array[Vector2] = [
+		Vector2(-hw * 0.52, -hh - 14.0),
+		Vector2(hw * 0.52, -hh - 14.0),
+		Vector2(-hw * 0.22, -hh - 14.0),
+		Vector2(hw * 0.22, -hh - 14.0),
+	]
+	var torch_col := Color(1.0, 0.66, 0.28, 1.0)
+	if room_theme == "sanctum":
+		torch_col = Color(0.42, 0.96, 0.72, 1.0)
+	elif room_theme == "ruin":
+		torch_col = Color(0.98, 0.54, 0.30, 1.0)
+	var idx: int = 0
+	for tp in torch_pts:
+		if _is_point_blocked(Vector2(tp.x, -hh + 12.0), 10.0):
+			continue
+		var glow := RadialGlowScript.new()
+		glow.base_radius = 7.5
+		glow.glow_color = Color(torch_col.r, torch_col.g, torch_col.b, 0.36)
+		glow.position = tp
+		glow.z_index = 2
+		add_child(glow)
+		var pt := PointLight2D.new()
+		pt.texture = AmbientPropsScript.get_smooth_light_texture()
+		pt.color = torch_col
+		pt.energy = 0.95
+		pt.texture_scale = 1.55
+		pt.blend_mode = Light2D.BLEND_MODE_ADD
+		pt.position = tp
+		add_child(pt)
+		_wall_torches.append({"light": pt, "glow": glow, "phase": float(idx) * 1.4})
+		idx += 1
 
 
 func add_exit_door(side: String, next_room_index: int, preview_kind: String) -> void:
@@ -373,6 +421,14 @@ func _process(delta: float) -> void:
 		var spr: Sprite2D = d.get("icon_spr", null) as Sprite2D
 		if spr != null:
 			spr.modulate = Color(0.55, 0.48, 0.52, 0.85) if doors_locked else Color(1.0 + 0.15 * sin(_anim_t * 2.4), 1.0 + 0.15 * sin(_anim_t * 2.4), 1.0 + 0.15 * sin(_anim_t * 2.4), 1.0)
+	for t in _wall_torches:
+		var p_val: float = 0.5 + 0.5 * sin(_anim_t * 2.4 + float(t["phase"]))
+		var pt: PointLight2D = t.get("light", null) as PointLight2D
+		if pt != null and is_instance_valid(pt):
+			pt.energy = lerpf(0.84, 1.12, p_val)
+		var gl: Node2D = t.get("glow", null) as Node2D
+		if gl != null and is_instance_valid(gl) and gl.has_method("set_pulse"):
+			gl.set_pulse(lerpf(0.22, 0.38, p_val))
 
 	# Reliable proximity backup so walking into any unlocked wall door ALWAYS transitions
 	if not doors_locked and not _door_triggered and _entry_cooldown <= 0.0:

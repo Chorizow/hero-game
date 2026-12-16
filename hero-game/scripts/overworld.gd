@@ -265,11 +265,13 @@ func _populate_scenery() -> void:
 	_ambient.spawn_brazier(self, Vector2(-42, -118), 0.4)
 	_ambient.spawn_brazier(self, Vector2(42, -118), 2.1)
 
-	# Interior perimeter fences & warm lantern posts (generous clearance from ±200, ±152 wall)
+	# Interior perimeter fences & warm glowing lantern posts (generous clearance from ±200, ±152 wall)
 	for fp in [Vector2(-148, 92), Vector2(-88, 112), Vector2(88, 112), Vector2(148, 92)]:
 		_ambient.spawn_static_prop(self, fp, "res://assets/textures/wood_fence.png", 8.0, -3.0, 4.0)
+	var lp_idx: int = 0
 	for lp in [Vector2(-68, -18), Vector2(68, -18), Vector2(-58, -104), Vector2(58, -104)]:
-		_ambient.spawn_static_prop(self, lp, "res://assets/textures/lantern_post.png", 4.0, -8.0, 3.5)
+		_ambient.spawn_lantern_post(self, lp, float(lp_idx) * 1.35)
+		lp_idx += 1
 
 	_ambient.spawn_static_prop(self, Vector2(86, -66), "res://assets/textures/signpost.png", 4.5, -5.0, 4.0)
 

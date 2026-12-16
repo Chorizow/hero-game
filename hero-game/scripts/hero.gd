@@ -29,10 +29,11 @@ const AppearanceData = preload("res://scripts/data/appearance_data.gd")
 
 @export_group("Stamina & Dodge Roll")
 @export var max_stamina: float = 100.0
-@export var stamina_regen_rate: float = 58.0
-@export var guard_stamina_regen_multiplier: float = 0.3
-@export var stamina_regen_delay: float = 0.32
+@export var stamina_regen_rate: float = 36.0
+@export var guard_stamina_regen_multiplier: float = 0.25
+@export var stamina_regen_delay: float = 0.58
 @export var roll_stamina_cost: float = 24.0
+@export var guard_raise_stamina_cost: float = 8.0
 @export var roll_speed: float = 192.0
 @export var roll_duration: float = 0.30
 @export var roll_cooldown: float = 0.46
@@ -212,20 +213,26 @@ func _ready() -> void:
 		_visual.frame_coords = Vector2i(0, 0)
 	else:
 		TextureLoader.ensure_texture(_visual, "res://assets/textures/hero.png")
-	_visual.position = Vector2(0, -4)
+	# Keep Hero & all layered armor/gear at z_index = 0 with feet grounded at y = 0
+	# so Y-sorting behind houses, lampposts, trees, and pillars never clips!
+	z_index = 0
+	_visual.position = Vector2(0, -11)
+	_visual.z_index = 0
+	_attack_pivot.position = Vector2(0, -5)
+	_shield_pivot.position = Vector2(0, -5)
 
 	_armor_body_sprite = Sprite2D.new()
 	_armor_body_sprite.hframes = 4
 	_armor_body_sprite.vframes = 3
 	_armor_body_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_armor_body_sprite.z_index = 1
+	_armor_body_sprite.z_index = 0
 	_visual.add_child(_armor_body_sprite)
 
 	_headgear_sprite = Sprite2D.new()
 	_headgear_sprite.hframes = 4
 	_headgear_sprite.vframes = 3
 	_headgear_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_headgear_sprite.z_index = 2
+	_headgear_sprite.z_index = 0
 	_visual.add_child(_headgear_sprite)
 
 	if _camera != null:
@@ -241,6 +248,7 @@ func _ready() -> void:
 		_shield_visual.texture = def_shd
 	else:
 		TextureLoader.ensure_texture(_shield_visual, "res://assets/textures/shield.png")
+	_shield_visual.scale = Vector2(0.84, 0.84)
 	TextureLoader.ensure_texture(_slash_visual, "res://assets/textures/slash_arc.png")
 
 	current_stamina = max_stamina
@@ -273,10 +281,10 @@ func _ready() -> void:
 
 	_parry_indicator = Node2D.new()
 	_parry_indicator.set_script(ParryIndicatorScript)
-	_parry_indicator.position = Vector2(0.0, -21.0)
+	_parry_indicator.position = Vector2(0.0, -25.0)
 	add_child(_parry_indicator)
 
-	WorldShadow.attach(self, 5.5, 2.6, 7.0)
+	WorldShadow.attach(self, 5.5, 2.4, 1.0)
 	_setup_torch_light()
 	apply_camera_settings()
 	_update_visuals()
@@ -635,6 +643,11 @@ func _start_guard() -> void:
 			_execute_active_counter(_counter_target)
 			return
 
+	var guard_cost: float = guard_raise_stamina_cost * float(_tree_mods.get("stam_cost_mult", 1.0))
+	if current_stamina < guard_cost:
+		CombatVfx.spawn_popup(get_parent(), global_position, "LOW STAM", Color(1.0, 0.82, 0.35, 1.0))
+		return
+	_consume_stamina(guard_cost)
 	_is_guarding = true
 	_parry_window_timer = parry_window
 	_shield_aura.visible = true
@@ -1307,11 +1320,12 @@ func _apply_skill_hit_to_enemy(enemy: Node2D, damage: int, knock_dir: Vector2, k
 
 
 func _get_light_attack_stamina_cost() -> float:
+	var base_cost: float = 14.0
 	if weapon_style == "greatsword" or weapon_style == "melee_2h" or weapon_two_handed:
-		return 16.0
-	if weapon_style in ["daggers", "dual_swords", "wand"]:
-		return 10.0
-	return 12.0
+		base_cost = 19.0
+	elif weapon_style in ["daggers", "dual_swords", "wand"]:
+		base_cost = 11.0
+	return base_cost * float(_tree_mods.get("stam_cost_mult", 1.0))
 
 
 func _try_light_attack() -> bool:
@@ -1987,10 +2001,10 @@ func _update_visuals() -> void:
 		if not _is_rolling:
 			_visual.rotation = 0.0
 			if velocity.length() > 15.0:
-				_visual.position.y = -4.0 - absf(sin(_anim_time)) * 1.4
+				_visual.position.y = -11.0 - absf(sin(_anim_time)) * 1.4
 				_visual.scale = _squash_scale
 			else:
-				_visual.position.y = -4.0
+				_visual.position.y = -11.0
 				var breath := sin(_anim_time) * 0.03
 				_visual.scale = Vector2((1.0 - breath * 0.5) * _squash_scale.x, (1.0 + breath) * _squash_scale.y)
 
@@ -2165,7 +2179,7 @@ func apply_skill_tree_passives(mods: Dictionary) -> void:
 	parry_window = 0.22 + float(mods.get("parry_bonus", 0.0))
 	heavy_max_charge_time = 0.80 * float(mods.get("heavy_charge_mult", 1.0))
 	block_stamina_multiplier = 0.85 * float(mods.get("block_mult", 1.0))
-	stamina_regen_rate = 58.0 * float(mods.get("stam_regen_mult", 1.0))
+	stamina_regen_rate = 36.0 * float(mods.get("stam_regen_mult", 1.0))
 	mana_regen_rate = 12.0 * float(mods.get("mana_regen_mult", 1.0))
 
 	var new_max_mana := 100.0 + float(mods.get("bonus_mana", 0.0))

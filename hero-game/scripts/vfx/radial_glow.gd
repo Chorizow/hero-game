@@ -1,11 +1,17 @@
 extends Node2D
 
+# Compact pulsing pixelized core circle layered on top of smooth gradient PointLight2D.
 const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
 
-var base_radius: float = 42.0
-var glow_color: Color = Color(1.0, 0.56, 0.22, 0.24)
-var pulse_speed: float = 4.2
+var base_radius: float = 11.0
+var glow_color: Color = Color(1.0, 0.62, 0.24, 0.34)
+var pulse_speed: float = 4.6
 var _t: float = 0.0
+var _pulse_alpha_override: float = -1.0
+
+
+func set_pulse(alpha_val: float) -> void:
+	_pulse_alpha_override = clampf(alpha_val, 0.05, 0.65)
 
 
 func _process(delta: float) -> void:
@@ -14,11 +20,12 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	var pulse: float = 1.0 + sin(_t) * 0.07
+	var pulse: float = 1.0 + sin(_t) * 0.12
 	var r: float = base_radius * pulse
-	var outer_col := Color(glow_color.r, glow_color.g, glow_color.b, glow_color.a * 0.32)
-	var mid_col := Color(glow_color.r, glow_color.g, glow_color.b, glow_color.a * 0.58)
-	var inner_col := Color(glow_color.r, glow_color.g, glow_color.b, glow_color.a * 0.92)
-	PixelDraw.draw_pixel_disc(self, Vector2.ZERO, r, outer_col, 4.0)
-	PixelDraw.draw_pixel_disc(self, Vector2.ZERO, r * 0.62, mid_col, 3.0)
-	PixelDraw.draw_pixel_disc(self, Vector2.ZERO, r * 0.32, inner_col, 2.0)
+	var a: float = _pulse_alpha_override if _pulse_alpha_override >= 0.0 else glow_color.a
+	var outer_col := Color(glow_color.r, glow_color.g, glow_color.b, a * 0.36)
+	var mid_col := Color(glow_color.r, glow_color.g, glow_color.b, a * 0.66)
+	var inner_col := Color(1.0, 0.94, 0.72, a * 0.92)
+	PixelDraw.draw_pixel_disc(self, Vector2.ZERO, r, outer_col, 2.0)
+	PixelDraw.draw_pixel_disc(self, Vector2.ZERO, r * 0.58, mid_col, 2.0)
+	PixelDraw.draw_pixel_disc(self, Vector2.ZERO, maxf(2.0, r * 0.28), inner_col, 1.0)
