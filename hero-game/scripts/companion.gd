@@ -159,20 +159,11 @@ func _setup_overhead_ui() -> void:
 	_chatter_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_chatter_panel.z_index = 28
 	_chatter_panel.visible = false
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.08, 0.10, 0.14, 0.88)
-	sb.border_color = Color(0.86, 0.78, 0.56, 0.90)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(0)
-	sb.content_margin_left = 4
-	sb.content_margin_right = 4
-	sb.content_margin_top = 2
-	sb.content_margin_bottom = 2
-	_chatter_panel.add_theme_stylebox_override("panel", sb)
+	_chatter_panel.add_theme_stylebox_override("panel", UiTheme.get_parchment_dialog_style())
 	_chatter_lbl = Label.new()
 	_chatter_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_chatter_lbl.add_theme_font_size_override("font_size", 5)
-	_chatter_lbl.add_theme_color_override("font_color", Color(0.98, 0.95, 0.86, 1.0))
+	_chatter_lbl.add_theme_color_override("font_color", Color(0.18, 0.11, 0.08, 1.0))
 	_chatter_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_to_control(_chatter_lbl)
 	_chatter_panel.add_child(_chatter_lbl)

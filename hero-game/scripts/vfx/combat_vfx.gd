@@ -335,7 +335,7 @@ static func spawn_impact_frame(tree: SceneTree, flash_color: Color = Color(1.0, 
 static var _smooth_light_tex: ImageTexture = null
 
 
-static func get_smooth_light_texture() -> ImageTexture:
+static func get_smooth_light_texture(_sz: int = 128) -> ImageTexture:
 	if _smooth_light_tex != null:
 		return _smooth_light_tex
 	var sz: int = 128

@@ -24,6 +24,7 @@ static func _make_9slice(tex_path: String, tex_margin: float, pad_x: float, pad_
 	if tex != null:
 		var sb := StyleBoxTexture.new()
 		sb.texture = tex
+		sb.draw_center = true
 		sb.texture_margin_left = tex_margin
 		sb.texture_margin_top = tex_margin
 		sb.texture_margin_right = tex_margin
@@ -124,28 +125,28 @@ static func get_rpg_theme() -> Theme:
 	theme.default_font = font
 	theme.default_font_size = 5
 
-	# 9-slice Fantasy Iron & Hammered Brass Panel
+	# 9-slice Fantasy Iron & Hammered Brass Panel (36x36, 10px ornate clasps)
 	var panel_sb: StyleBox = _make_9slice(
-		"res://assets/textures/ui/ui_frame_ornate.png", 6.0, 6.0, 5.0,
+		"res://assets/textures/ui/ui_frame_ornate.png", 10.0, 8.0, 7.0,
 		Color(0.15, 0.13, 0.17, 0.97), Color(0.76, 0.62, 0.36, 1.0)
 	)
 	theme.set_stylebox("panel", "PanelContainer", panel_sb)
 
-	# 9-slice Pixel-Beveled Fantasy Buttons
+	# 9-slice Sculpted Fantasy Wood & Brass Buttons (24x24, 6px corners)
 	var btn_normal: StyleBox = _make_9slice(
-		"res://assets/textures/ui/ui_btn_normal.png", 4.0, 6.0, 4.0,
+		"res://assets/textures/ui/ui_btn_normal.png", 6.0, 7.0, 5.0,
 		Color(0.22, 0.18, 0.20, 0.98), Color(0.64, 0.52, 0.34, 1.0)
 	)
 	var btn_hover: StyleBox = _make_9slice(
-		"res://assets/textures/ui/ui_btn_hover.png", 4.0, 6.0, 4.0,
+		"res://assets/textures/ui/ui_btn_hover.png", 6.0, 7.0, 5.0,
 		Color(0.32, 0.25, 0.22, 1.0), Color(0.98, 0.84, 0.42, 1.0)
 	)
 	var btn_pressed: StyleBox = _make_9slice(
-		"res://assets/textures/ui/ui_btn_pressed.png", 4.0, 6.0, 4.0,
+		"res://assets/textures/ui/ui_btn_pressed.png", 6.0, 7.0, 5.0,
 		Color(0.40, 0.29, 0.17, 1.0), Color(1.0, 0.92, 0.52, 1.0)
 	)
 	var btn_disabled: StyleBox = _make_9slice(
-		"res://assets/textures/ui/ui_btn_disabled.png", 4.0, 6.0, 4.0,
+		"res://assets/textures/ui/ui_btn_disabled.png", 6.0, 7.0, 5.0,
 		Color(0.11, 0.10, 0.12, 0.82), Color(0.28, 0.26, 0.28, 0.78)
 	)
 	theme.set_stylebox("normal", "Button", btn_normal)
@@ -156,7 +157,7 @@ static func get_rpg_theme() -> Theme:
 
 	# LineEdit pixel parchment-ink box
 	var le_sb: StyleBox = _make_9slice(
-		"res://assets/textures/ui/ui_parchment_scroll.png", 5.0, 5.0, 3.0,
+		"res://assets/textures/ui/ui_parchment_scroll.png", 10.0, 7.0, 5.0,
 		Color(0.92, 0.86, 0.72, 1.0), Color(0.34, 0.24, 0.16, 1.0)
 	)
 	theme.set_stylebox("normal", "LineEdit", le_sb)
@@ -179,7 +180,7 @@ static func get_tome_cover_style() -> StyleBox:
 	if _cached_tome_cover != null:
 		return _cached_tome_cover
 	_cached_tome_cover = _make_9slice(
-		"res://assets/textures/ui/ui_tome_cover.png", 6.0, 5.0, 5.0,
+		"res://assets/textures/ui/ui_tome_cover.png", 10.0, 7.0, 7.0,
 		Color(0.32, 0.15, 0.16, 1.0), Color(0.12, 0.06, 0.08, 1.0)
 	)
 	return _cached_tome_cover
@@ -189,7 +190,7 @@ static func get_tome_page_style() -> StyleBox:
 	if _cached_tome_page != null:
 		return _cached_tome_page
 	_cached_tome_page = _make_9slice(
-		"res://assets/textures/ui/ui_tome_page.png", 6.0, 7.0, 6.0,
+		"res://assets/textures/ui/ui_tome_page.png", 10.0, 9.0, 8.0,
 		Color(0.22, 0.19, 0.18, 0.98), Color(0.84, 0.72, 0.48, 1.0)
 	)
 	return _cached_tome_page
@@ -199,7 +200,7 @@ static func get_parchment_dialog_style() -> StyleBox:
 	if _cached_parchment_box != null:
 		return _cached_parchment_box
 	_cached_parchment_box = _make_9slice(
-		"res://assets/textures/ui/ui_parchment_scroll.png", 6.0, 8.0, 6.0,
+		"res://assets/textures/ui/ui_parchment_scroll.png", 10.0, 10.0, 8.0,
 		Color(0.91, 0.85, 0.71, 0.99), Color(0.28, 0.18, 0.12, 1.0)
 	)
 	return _cached_parchment_box
@@ -209,7 +210,7 @@ static func get_slate_frame_style() -> StyleBox:
 	if _cached_slate_frame != null:
 		return _cached_slate_frame
 	_cached_slate_frame = _make_9slice(
-		"res://assets/textures/ui/ui_frame_ornate.png", 6.0, 5.0, 4.0,
+		"res://assets/textures/ui/ui_frame_ornate.png", 10.0, 7.0, 6.0,
 		Color(0.14, 0.12, 0.15, 0.97), Color(0.68, 0.56, 0.36, 1.0)
 	)
 	return _cached_slate_frame
@@ -219,26 +220,18 @@ static func get_parchment_tag_style() -> StyleBox:
 	if _cached_parchment_tag != null:
 		return _cached_parchment_tag
 	_cached_parchment_tag = _make_9slice(
-		"res://assets/textures/ui/ui_parchment_scroll.png", 5.0, 5.0, 3.0,
+		"res://assets/textures/ui/ui_parchment_scroll.png", 8.0, 6.0, 4.0,
 		Color(0.90, 0.84, 0.68, 1.0), Color(0.42, 0.30, 0.18, 1.0)
 	)
 	return _cached_parchment_tag
 
 
-static func get_bookmark_tab_style(active: bool, accent: Color) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = accent if active else accent.darkened(0.46)
-	sb.border_color = Color(0.98, 0.90, 0.58, 1.0) if active else Color(0.16, 0.12, 0.12, 1.0)
-	sb.border_width_left = 2
-	sb.border_width_top = 1
-	sb.border_width_right = 0 if active else 1
-	sb.border_width_bottom = 2
-	sb.set_corner_radius_all(0)
-	sb.anti_aliasing = false
-	sb.content_margin_left = 5
-	sb.content_margin_right = 4
-	sb.content_margin_top = 3
-	sb.content_margin_bottom = 3
+static func get_bookmark_tab_style(active: bool, accent: Color) -> StyleBox:
+	var path: String = "res://assets/textures/ui/ui_btn_hover.png" if active else "res://assets/textures/ui/ui_btn_normal.png"
+	var sb: StyleBox = _make_9slice(path, 6.0, 6.0, 4.0, accent if active else accent.darkened(0.46), Color(0.98, 0.90, 0.58, 1.0))
+	if sb is StyleBoxTexture:
+		var sbt := sb as StyleBoxTexture
+		sbt.modulate_color = accent.lightened(0.22) if active else accent.darkened(0.18)
 	return sb
 
 
@@ -246,7 +239,7 @@ static func get_active_tab_style() -> StyleBox:
 	if _cached_active_btn != null:
 		return _cached_active_btn
 	_cached_active_btn = _make_9slice(
-		"res://assets/textures/ui/ui_btn_pressed.png", 4.0, 6.0, 4.0,
+		"res://assets/textures/ui/ui_btn_pressed.png", 6.0, 7.0, 5.0,
 		Color(0.38, 0.27, 0.15, 1.0), Color(1.0, 0.88, 0.42, 1.0)
 	)
 	return _cached_active_btn
@@ -256,7 +249,7 @@ static func get_slot_box_style() -> StyleBox:
 	if _cached_slot_box != null:
 		return _cached_slot_box
 	_cached_slot_box = _make_9slice(
-		"res://assets/textures/ui/ui_slot_socket.png", 4.0, 3.0, 3.0,
+		"res://assets/textures/ui/ui_slot_socket.png", 6.0, 4.0, 4.0,
 		Color(0.13, 0.11, 0.14, 0.98), Color(0.68, 0.56, 0.34, 1.0)
 	)
 	return _cached_slot_box
@@ -266,7 +259,7 @@ static func get_ornate_hud_frame_style() -> StyleBox:
 	if _cached_hud_frame != null:
 		return _cached_hud_frame
 	_cached_hud_frame = _make_9slice(
-		"res://assets/textures/ui/ui_hud_bar_frame.png", 5.0, 5.0, 4.0,
+		"res://assets/textures/ui/ui_hud_bar_frame.png", 8.0, 7.0, 5.0,
 		Color(0.11, 0.10, 0.13, 0.94), Color(0.82, 0.66, 0.34, 1.0)
 	)
 	return _cached_hud_frame

@@ -272,7 +272,7 @@ func add_exit_door(side: String, next_room_index: int, preview_kind: String) -> 
 
 	# Soft smooth gradient door glow when unlocked
 	var dlight := PointLight2D.new()
-	dlight.texture = CombatVfx.get_smooth_light_texture(96)
+	dlight.texture = CombatVfx.get_smooth_light_texture()
 	dlight.color = PREVIEW_COLORS.get(preview_kind, Color.WHITE)
 	dlight.energy = 0.0 if doors_locked else 1.1
 	dlight.texture_scale = 1.05

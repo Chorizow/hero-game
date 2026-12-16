@@ -23,7 +23,7 @@ func _ready() -> void:
 
 	# Smooth radial emerald portal glow (smooth gradients approved for lights)
 	_portal_light = PointLight2D.new()
-	_portal_light.texture = CombatVfx.get_smooth_light_texture(128)
+	_portal_light.texture = CombatVfx.get_smooth_light_texture()
 	_portal_light.color = Color(0.32, 0.96, 0.72, 1.0)
 	_portal_light.energy = 1.25
 	_portal_light.texture_scale = 1.35
