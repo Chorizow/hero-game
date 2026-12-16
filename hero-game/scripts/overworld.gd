@@ -45,12 +45,6 @@ func _ready() -> void:
 	y_sort_enabled = true
 	get_tree().set_auto_accept_quit(false)
 
-
-func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		SaveManager.save_world_state(self)
-		get_tree().quit()
-
 	# Keep only Haven's verdant ground; hide old sprawling overworld biomes & distant campfires
 	var vg := get_node_or_null("VerdantGround") as CanvasItem
 	if vg != null:
@@ -82,6 +76,17 @@ func _notification(what: int) -> void:
 	add_child(_ambient)
 
 	call_deferred("_populate_world")
+
+
+func _exit_tree() -> void:
+	if get_tree() != null:
+		get_tree().set_auto_accept_quit(true)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		SaveManager.save_world_state(self)
+		get_tree().quit()
 
 
 func _upgrade_roads_to_textured() -> void:
