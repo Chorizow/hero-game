@@ -1,10 +1,12 @@
 extends Node2D
 
 # Crisp 32-Bit Pixel-Art Overhead Parry / Unblockable Indicator (Ashbound):
-# Pre-baked 24x24 pixel-art ImageTextures drawn with TEXTURE_FILTER_NEAREST
-# so the indicator matches the game's pixel art at every viewport scale.
+# Pre-baked 24x24 pixel-art ImageTextures drawn with TEXTURE_FILTER_NEAREST.
+# Parryable attacks display a bold crimson '!' directly over the attacking enemy's head
+# at the exact parry timing window.
 
 var _pulse_t: float = 0.0
+var _pop_t: float = 0.0
 var _active: bool = false
 var _unblockable: bool = false
 
@@ -14,29 +16,38 @@ static var _unblockable_tex: ImageTexture = null
 
 func _ready() -> void:
 	z_index = 48
-	position = Vector2(0.0, -30.0)
+	top_level = true
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	visible = false
 	_ensure_textures()
 
 
 func show_parry_prompt() -> void:
+	var was_inactive: bool = not _active or _unblockable
 	_active = true
 	_unblockable = false
 	visible = true
+	if was_inactive:
+		_pop_t = 0.14
+		_pulse_t = 0.0
 	queue_redraw()
 
 
 func show_unblockable_prompt() -> void:
+	var was_inactive: bool = not _active or not _unblockable
 	_active = true
 	_unblockable = true
 	visible = true
+	if was_inactive:
+		_pop_t = 0.14
+		_pulse_t = 0.0
 	queue_redraw()
 
 
 func hide_prompt() -> void:
 	_active = false
 	_unblockable = false
+	_pop_t = 0.0
 	visible = false
 
 
@@ -52,7 +63,9 @@ func set_active(active: bool, mode: String = "parry") -> void:
 func _process(delta: float) -> void:
 	if not _active:
 		return
-	_pulse_t += delta * 14.0
+	_pulse_t += delta * 16.0
+	if _pop_t > 0.0:
+		_pop_t = maxf(0.0, _pop_t - delta)
 	queue_redraw()
 
 
@@ -63,11 +76,13 @@ func _draw() -> void:
 	var tex: ImageTexture = _unblockable_tex if _unblockable else _parry_tex
 	if tex == null:
 		return
-	# Pixel-snapped 3-step pulse (22px, 24px, 26px) so texels stay razor-crisp
+	# Crisp pop-in bounce + pixel-snapped pulse so texels stay razor-sharp
+	var pop_boost: float = 4.0 * (_pop_t / 0.14) if _pop_t > 0.0 else 0.0
 	var step: int = int(roundf(sin(_pulse_t)))
-	var sz: float = 24.0 + float(step) * 2.0
+	var sz: float = roundf(24.0 + pop_boost + float(step) * 1.5)
 	var half: float = sz * 0.5
-	draw_texture_rect(tex, Rect2(-half, -half, sz, sz), false)
+	var y_hop: float = -roundf(pop_boost * 0.75)
+	draw_texture_rect(tex, Rect2(-half, -half + y_hop, sz, sz), false)
 
 
 static func _ensure_textures() -> void:
@@ -78,40 +93,43 @@ static func _ensure_textures() -> void:
 
 
 static func _build_parry_texture() -> ImageTexture:
-	# 24x24 Sekiro-style white-gold 4-point pixel blade glint with 1px dark outline
+	# 24x24 bold crimson pixel-art '!' exclamation mark with subtle highlight & 1px dark outline
 	var sz: int = 24
 	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.0, 0.0, 0.0, 0.0))
-	var cx: float = 11.5
-	var cy: float = 11.5
-	var ink := Color(0.06, 0.04, 0.08, 0.96)
-	var warm := Color(0.96, 0.46, 0.14, 0.96)
-	var gold := Color(1.0, 0.80, 0.24, 1.0)
-	var core := Color(1.0, 0.99, 0.90, 1.0)
+	var ink := Color(0.07, 0.02, 0.04, 0.98)
+	var red_dk := Color(0.72, 0.08, 0.12, 1.0)
+	var red_mid := Color(0.96, 0.16, 0.20, 1.0)
+	var red_hi := Color(1.0, 0.48, 0.44, 1.0)
+	var core := Color(1.0, 0.88, 0.84, 1.0)
 
-	# First pass: draw star body & diagonal sparks
-	for y in range(sz):
-		for x in range(sz):
-			var dx: float = absf(float(x) - cx)
-			var dy: float = absf(float(y) - cy)
-			# 4-point concave diamond metric (sharp horizontal + vertical blades)
-			var star_d: float = (dx / 10.5) + (dy / 9.2)
-			var pinch: float = minf(dx, dy)
-			var inside_star: bool = (dx <= 10.5 and dy <= 9.5 and (star_d <= 1.0 or (pinch <= 1.5 and (dx <= 10.5 and dy <= 9.5))))
-			# Better crisp 4-point star equation: |x|^0.65 + |y|^0.65
-			var s_val: float = pow(dx / 10.2, 0.62) + pow(dy / 9.2, 0.62)
-			var c_val: float = pow(dx / 6.4, 0.62) + pow(dy / 5.8, 0.62)
-			var is_diag: bool = absf(dx - dy) <= 0.6 and dx >= 2.5 and dx <= 5.5
-			if c_val <= 1.0:
-				img.set_pixel(x, y, core)
-			elif s_val <= 1.0:
-				img.set_pixel(x, y, gold)
-			elif is_diag:
-				img.set_pixel(x, y, warm)
-			elif inside_star and false:
-				pass
+	# Upper tapered stem of '!' (y = 2..14, slightly wider at top x=9..14, narrower at bottom x=10..13)
+	for y in range(2, 15):
+		var x0: int = 9 if y <= 9 else 10
+		var x1: int = 14 if y <= 9 else 13
+		for x in range(x0, x1 + 1):
+			var col: Color = red_mid
+			if x == x0 and y <= 11:
+				col = red_hi
+			elif x == x0 + 1 and y >= 3 and y <= 7:
+				col = core
+			elif x == x1 or y == 14:
+				col = red_dk
+			img.set_pixel(x, y, col)
 
-	# Second pass: 1px dark pixel outline around all filled pixels
+	# Lower dot of '!' (y = 17..21, x = 10..13)
+	for y in range(17, 22):
+		for x in range(10, 14):
+			var col: Color = red_mid
+			if x == 10 and y <= 19:
+				col = red_hi
+			elif x == 11 and y == 18:
+				col = core
+			elif x == 13 or y == 21:
+				col = red_dk
+			img.set_pixel(x, y, col)
+
+	# 1px dark ink outline around all filled pixels
 	var out_img: Image = img.duplicate()
 	for y in range(sz):
 		for x in range(sz):

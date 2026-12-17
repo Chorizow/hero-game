@@ -6,6 +6,7 @@ const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const ProjectileScene = preload("res://scenes/projectiles/enemy_projectile.tscn")
 const TelegraphOverlayScript = preload("res://scripts/vfx/telegraph_overlay.gd")
+const EnemyTargeting = preload("res://scripts/components/enemy_targeting.gd")
 
 enum State {
 	IDLE,
@@ -16,17 +17,17 @@ enum State {
 }
 
 @export_group("Movement")
-@export var move_speed: float = 52.0
+@export var move_speed: float = 44.0
 @export var preferred_range: float = 95.0
 @export var retreat_range: float = 54.0
 @export var aggro_range: float = 240.0
 @export var knockback_decay: float = 680.0
 
 @export_group("Combat")
-@export var telegraph_duration: float = 0.72
-@export var recover_duration: float = 0.75
-@export var projectile_speed: float = 158.0
-@export var projectile_damage: int = 14
+@export var telegraph_duration: float = 0.82
+@export var recover_duration: float = 0.84
+@export var projectile_speed: float = 128.0
+@export var projectile_damage: int = 18
 
 const COLOR_NORMAL := Color(1.0, 1.0, 1.0, 1.0)
 const COLOR_TELEGRAPH := Color(1.35, 0.85, 1.4, 1.0)
@@ -76,6 +77,15 @@ func is_telegraphing() -> bool:
 
 func get_telegraph_direction() -> Vector2:
 	return _aim_direction
+
+
+func apply_difficulty_scale(hp_mult: float, dmg_mult: float, _posture_mult: float = 1.0) -> void:
+	if _health != null and "max_hp" in _health:
+		var nhp: int = maxi(18, int(roundf(float(_health.max_hp) * hp_mult)))
+		_health.max_hp = nhp
+		_health.current_hp = nhp
+		_on_health_changed(nhp, nhp)
+	projectile_damage = maxi(8, int(roundf(float(projectile_damage) * dmg_mult)))
 
 
 func apply_stun(duration: float, source: Node2D = null) -> void:
@@ -188,23 +198,7 @@ func _fire_projectile() -> void:
 
 
 func _find_nearest_target() -> Node2D:
-	var candidates := get_tree().get_nodes_in_group("party")
-	if candidates.is_empty():
-		candidates = get_tree().get_nodes_in_group("player")
-	var nearest: Node2D = null
-	var nearest_dist_sq := INF
-	for node in candidates:
-		var body := node as Node2D
-		if body == null or not is_instance_valid(body):
-			continue
-		var hc := body.get_node_or_null("HealthComponent")
-		if hc != null and hc.has_method("is_dead") and hc.is_dead():
-			continue
-		var dist_sq := global_position.distance_squared_to(body.global_position)
-		if dist_sq < nearest_dist_sq:
-			nearest_dist_sq = dist_sq
-			nearest = body
-	return nearest
+	return EnemyTargeting.select_target(global_position, get_tree())
 
 
 func _is_entry_grace_active() -> bool:

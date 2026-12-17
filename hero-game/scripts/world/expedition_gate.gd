@@ -10,6 +10,7 @@ const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const QuestMarkerScript = preload("res://scripts/vfx/quest_marker.gd")
+const SaveManager = preload("res://scripts/data/save_manager.gd")
 
 var interact_radius: float = 58.0
 var _prompt: Control = null
@@ -55,6 +56,7 @@ func _ready() -> void:
 	_portal_light.position = Vector2(0.0, -16.0)
 	add_child(_portal_light)
 
+	_interacted_once = SaveManager.is_hub_discovered("expedition_gate")
 	_marker = Node2D.new()
 	_marker.set_script(QuestMarkerScript)
 	_marker.position = Vector2(0.0, -40.0)
@@ -104,6 +106,7 @@ func _process(delta: float) -> void:
 
 func interact() -> void:
 	_interacted_once = true
+	SaveManager.mark_hub_discovered("expedition_gate")
 	if _marker != null:
 		_marker.visible = false
 	if can_interact():

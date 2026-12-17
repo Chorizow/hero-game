@@ -189,6 +189,45 @@ static func spawn_popup(scene_root: Node, world_pos: Vector2, text: String, colo
 	tween.finished.connect(label.queue_free)
 
 
+static func spawn_icon_popup(scene_root: Node, world_pos: Vector2, icon_tex: Texture2D, text: String, color: Color = Color.WHITE) -> void:
+	if scene_root == null:
+		return
+	var holder := Node2D.new()
+	holder.z_index = 50
+	holder.global_position = world_pos + Vector2(randf_range(-5.0, 5.0), -14.0)
+	scene_root.add_child(holder)
+
+	var x_off: float = 0.0
+	if icon_tex != null:
+		var spr := Sprite2D.new()
+		spr.texture = icon_tex
+		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		spr.material = UiTheme.get_unshaded_material()
+		spr.position = Vector2(3.0, 3.5)
+		holder.add_child(spr)
+		x_off = 9.0
+
+	var label := Label.new()
+	label.text = text
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.material = UiTheme.get_unshaded_material()
+	label.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	label.add_theme_font_override("font", UiTheme.get_pixel_font())
+	label.add_theme_font_size_override("font_size", 6)
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_color_override("font_shadow_color", Color(0.02, 0.02, 0.04, 1.0))
+	label.add_theme_constant_override("shadow_offset_x", 1)
+	label.add_theme_constant_override("shadow_offset_y", 1)
+	label.position = Vector2(x_off, 0.0)
+	holder.add_child(label)
+
+	var tween := holder.create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(holder, "global_position:y", holder.global_position.y - 16.0, 0.58).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tween.tween_property(holder, "modulate:a", 0.0, 0.55).set_delay(0.18)
+	tween.finished.connect(holder.queue_free)
+
+
 static func spawn_sparks(scene_root: Node, world_pos: Vector2, base_dir: Vector2, color: Color, count: int = 8, spread: float = 1.4, speed_min: float = 28.0, speed_max: float = 68.0) -> void:
 	if scene_root == null:
 		return
@@ -217,7 +256,7 @@ static func spawn_ring(scene_root: Node, world_pos: Vector2, color: Color, start
 		return
 	var ring := _PixelRingVfx.new()
 	ring.global_position = world_pos
-	ring.z_index = 38
+	ring.z_index = -1
 	ring.ring_radius = maxf(4.0, start_size * 0.5)
 	ring.ring_color = color
 	ring.ring_width = 2.0
@@ -281,7 +320,7 @@ static func spawn_ground_fissure(scene_root: Node, origin: Vector2, dir: Vector2
 	fis.length = length
 	fis.width = width
 	fis.fissure_color = color
-	fis.z_index = 35
+	fis.z_index = -1
 	scene_root.add_child(fis)
 
 	var tw := fis.create_tween()
@@ -295,7 +334,7 @@ static func spawn_cone_telegraph(scene_root: Node, origin: Vector2, dir: Vector2
 	var cone: Node2D = TelegraphOverlayScript.new()
 	cone.global_position = origin
 	cone.rotation = dir.angle()
-	cone.z_index = 22
+	cone.z_index = -1
 	scene_root.add_child(cone)
 	cone.call("show_cone", radius, half_angle, color)
 
@@ -330,7 +369,7 @@ static func spawn_sanctuary_zone(scene_root: Node, center: Vector2, radius: floa
 	z.global_position = center
 	z.zone_radius = radius
 	z.zone_color = color
-	z.z_index = 20
+	z.z_index = -1
 	scene_root.add_child(z)
 	var tw := z.create_tween()
 	tw.tween_property(z, "modulate:a", 0.0, 0.45).set_delay(maxf(0.1, duration - 0.45))

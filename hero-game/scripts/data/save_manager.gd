@@ -88,6 +88,7 @@ static func create_default_data(slot_idx: int) -> Dictionary:
 			"runs_attempted": 0,
 			"runs_completed": 0,
 			"permanent_quests_done": [],
+			"hub_discovered": {},
 		},
 	}
 
@@ -176,6 +177,35 @@ static func delete_slot(slot_idx: int) -> void:
 		DirAccess.remove_absolute(path)
 
 
+static func is_hub_discovered(key: String) -> bool:
+	if key == "" or current_data.is_empty():
+		return false
+	var flags_v: Variant = current_data.get("story_flags", {})
+	if typeof(flags_v) != TYPE_DICTIONARY:
+		return false
+	var disc_v: Variant = (flags_v as Dictionary).get("hub_discovered", {})
+	if typeof(disc_v) != TYPE_DICTIONARY:
+		return false
+	return bool((disc_v as Dictionary).get(key, false))
+
+
+static func mark_hub_discovered(key: String) -> void:
+	if key == "":
+		return
+	if current_data.is_empty():
+		current_data = create_default_data(active_slot)
+	var flags_v: Variant = current_data.get("story_flags", {})
+	var flags: Dictionary = flags_v if typeof(flags_v) == TYPE_DICTIONARY else {}
+	var disc_v: Variant = flags.get("hub_discovered", {})
+	var disc: Dictionary = disc_v if typeof(disc_v) == TYPE_DICTIONARY else {}
+	if bool(disc.get(key, false)):
+		return
+	disc[key] = true
+	flags["hub_discovered"] = disc
+	current_data["story_flags"] = flags
+	write_current_data()
+
+
 static func write_current_data() -> bool:
 	_ensure_save_dir()
 	if current_data.is_empty():
@@ -251,6 +281,16 @@ static func save_world_state(world: Node, slot_idx: int = -1) -> bool:
 					q_state[qid] = {
 						"status": String(q.get("status", "available")),
 						"progress": int(q.get("progress", 0)),
+						"unlocked": bool(q.get("unlocked", true)),
+						"title": String(q.get("title", "")),
+						"region": String(q.get("region", "")),
+						"target_tag": String(q.get("target_tag", "")),
+						"goal": int(q.get("goal", 1)),
+						"xp": int(q.get("xp", 50)),
+						"gold": int(q.get("gold", 30)),
+						"ore": int(q.get("ore", 1)),
+						"ember": int(q.get("ember", 0)),
+						"giver": String(q.get("giver", "")),
 					}
 			current_data["quests"] = q_state
 
@@ -357,12 +397,41 @@ static func apply_to_world(world: Node) -> void:
 	var q_v: Variant = current_data.get("quests", {})
 	if qm != null and typeof(q_v) == TYPE_DICTIONARY and not (q_v as Dictionary).is_empty():
 		var qdict: Dictionary = q_v
+		var seen_ids: Dictionary = {}
 		for q in qm.quests:
 			var qid := String(q.get("id", ""))
+			seen_ids[qid] = true
 			if qdict.has(qid) and typeof(qdict[qid]) == TYPE_DICTIONARY:
 				var entry: Dictionary = qdict[qid]
 				q["status"] = String(entry.get("status", "available"))
 				q["progress"] = int(entry.get("progress", 0))
+				if entry.has("unlocked"):
+					q["unlocked"] = bool(entry.get("unlocked", true))
+				if entry.has("giver") and String(entry.get("giver", "")) != "":
+					q["giver"] = String(entry.get("giver", ""))
+		for saved_qid in qdict.keys():
+			var sqid: String = String(saved_qid)
+			if seen_ids.has(sqid) or typeof(qdict[saved_qid]) != TYPE_DICTIONARY:
+				continue
+			var se: Dictionary = qdict[saved_qid]
+			if String(se.get("title", "")) == "":
+				continue
+			qm.quests.append({
+				"id": sqid,
+				"title": String(se.get("title", "NPC CONTRACT")),
+				"region": String(se.get("region", "Ashbound Wilds")),
+				"target_tag": String(se.get("target_tag", "room_clear")),
+				"marker_pos": Vector2(0, -130),
+				"goal": int(se.get("goal", 3)),
+				"progress": int(se.get("progress", 0)),
+				"xp": int(se.get("xp", 90)),
+				"gold": int(se.get("gold", 55)),
+				"ore": int(se.get("ore", 2)),
+				"ember": int(se.get("ember", 1)),
+				"status": String(se.get("status", "available")),
+				"unlocked": bool(se.get("unlocked", true)),
+				"giver": String(se.get("giver", "")),
+			})
 		qm.quests_changed.emit()
 
 

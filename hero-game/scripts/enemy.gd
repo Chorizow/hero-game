@@ -6,6 +6,7 @@ const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const PostureScript = preload("res://scripts/components/posture_component.gd")
 const TelegraphOverlayScript = preload("res://scripts/vfx/telegraph_overlay.gd")
+const EnemyTargeting = preload("res://scripts/components/enemy_targeting.gd")
 
 enum State {
 	IDLE,
@@ -17,17 +18,17 @@ enum State {
 }
 
 @export_group("Movement")
-@export var move_speed: float = 56.0
+@export var move_speed: float = 46.0
 @export var aggro_range: float = 220.0
 @export var leash_range: float = 340.0
 @export var knockback_decay: float = 650.0
 
 @export_group("Combat")
 @export var attack_range: float = 34.0
-@export var telegraph_duration: float = 0.65
-@export var attack_duration: float = 0.16
-@export var recover_duration: float = 0.55
-@export var lunge_speed: float = 85.0
+@export var telegraph_duration: float = 0.76
+@export var attack_duration: float = 0.18
+@export var recover_duration: float = 0.66
+@export var lunge_speed: float = 72.0
 @export var auto_respawn: bool = false
 @export var respawn_delay: float = 2.5
 
@@ -113,15 +114,40 @@ func get_telegraph_direction() -> Vector2:
 	return _attack_direction
 
 
+func apply_difficulty_scale(hp_mult: float, dmg_mult: float, posture_mult: float = 1.0) -> void:
+	if _health != null and "max_hp" in _health:
+		var nhp: int = maxi(20, int(roundf(float(_health.max_hp) * hp_mult)))
+		_health.max_hp = nhp
+		_health.current_hp = nhp
+		_on_health_changed(nhp, nhp)
+	if _attack_hitbox != null and "damage" in _attack_hitbox:
+		_attack_hitbox.damage = maxi(6, int(roundf(float(_attack_hitbox.damage) * dmg_mult * 1.25)))
+	var p := get_node_or_null("PostureComponent")
+	if p != null and "max_posture" in p:
+		p.max_posture = float(p.max_posture) * posture_mult
+
+
 func on_parried(parrier: Node2D) -> void:
 	if state == State.DEAD:
 		return
 	var away := (global_position - parrier.global_position).normalized() if parrier != null else -facing_direction
-	_knockback_velocity = away * 175.0
-	_hit_flash_timer = 0.16
+	_knockback_velocity = away * 185.0
+	_hit_flash_timer = 0.22
 	_enter_state(State.RECOVER)
-	_state_timer = 1.35
-	CombatVfx.spawn_popup(get_parent(), global_position, "STAGGERED!", Color(1.0, 0.85, 0.3, 1.0))
+	_state_timer = 1.45
+	# Visible weapon-parried recoil animation: axe snaps back wide & body staggers
+	if _weapon_tween != null and _weapon_tween.is_running():
+		_weapon_tween.kill()
+	_weapon_tween = create_tween()
+	_weapon_tween.set_parallel(true)
+	if _weapon_visual != null:
+		_weapon_tween.tween_property(_weapon_visual, "rotation", -2.55, 0.14).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+		_weapon_tween.tween_property(_weapon_visual, "position", Vector2(2.0, -9.0), 0.14).set_ease(Tween.EASE_OUT)
+	if _visual != null:
+		var recoil_tilt: float = 0.32 if away.x >= 0.0 else -0.32
+		_weapon_tween.tween_property(_visual, "rotation", recoil_tilt, 0.12).set_ease(Tween.EASE_OUT)
+		_weapon_tween.tween_property(_visual, "rotation", 0.0, 0.42).set_delay(0.18).set_ease(Tween.EASE_IN_OUT)
+	CombatVfx.spawn_popup(get_parent(), global_position, "PARRIED!", Color(1.0, 0.88, 0.35, 1.0))
 
 
 func apply_stun(duration: float, source: Node2D = null) -> void:
@@ -254,24 +280,7 @@ func _play_axe_swing() -> void:
 
 
 func _find_nearest_target() -> Node2D:
-	var candidates := get_tree().get_nodes_in_group("party")
-	if candidates.is_empty():
-		candidates = get_tree().get_nodes_in_group("player")
-
-	var nearest: Node2D = null
-	var nearest_dist_sq := INF
-	for node in candidates:
-		var body := node as Node2D
-		if body == null or not is_instance_valid(body):
-			continue
-		var hc := body.get_node_or_null("HealthComponent")
-		if hc != null and hc.has_method("is_dead") and hc.is_dead():
-			continue
-		var dist_sq := global_position.distance_squared_to(body.global_position)
-		if dist_sq < nearest_dist_sq:
-			nearest_dist_sq = dist_sq
-			nearest = body
-	return nearest
+	return EnemyTargeting.select_target(global_position, get_tree())
 
 
 func _is_entry_grace_active() -> bool:

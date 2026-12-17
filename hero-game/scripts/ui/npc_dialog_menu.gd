@@ -18,6 +18,7 @@ var _portrait_rect: TextureRect = null
 var _title_lbl: Label = null
 var _subtitle_lbl: Label = null
 var _coin_lbl: Label = null
+var _res_bar: HBoxContainer = null
 var _content_box: VBoxContainer = null
 var _status_lbl: Label = null
 
@@ -109,10 +110,12 @@ func _build_ui() -> void:
 	_subtitle_lbl.add_theme_color_override("font_color", Color(0.34, 0.23, 0.14, 0.96))
 	title_col.add_child(_subtitle_lbl)
 
+	_res_bar = HBoxContainer.new()
+	_res_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_res_bar.add_theme_constant_override("separation", 6)
+	top.add_child(_res_bar)
 	_coin_lbl = Label.new()
-	_coin_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_coin_lbl.add_theme_font_size_override("font_size", 6)
-	_coin_lbl.add_theme_color_override("font_color", Color(0.46, 0.26, 0.04, 1.0))
+	_coin_lbl.visible = false
 	top.add_child(_coin_lbl)
 
 	var close_btn := Button.new()
@@ -180,7 +183,16 @@ func _rebuild() -> void:
 		_portrait_rect.texture = PortraitData.get_portrait(pid, "warm")
 		if _subtitle_lbl != null:
 			_subtitle_lbl.text = sub_line
-	_coin_lbl.text = "%s  ·  %d XP" % [coins_str, xp_val]
+	if _res_bar != null:
+		for rch in _res_bar.get_children():
+			rch.queue_free()
+		var gold_num: int = int(inv.get_total_coins()) if (inv != null and inv.has_method("get_total_coins")) else (int(prog.gold) if (prog != null and "gold" in prog) else 0)
+		var ore_num: int = int(prog.resources.get("iron_ore", 0)) if (prog != null and "resources" in prog) else 0
+		var emb_num: int = int(prog.resources.get("ember_shard", 0)) if (prog != null and "resources" in prog) else 0
+		_res_bar.add_child(UiTheme.make_resource_badge("gold", str(gold_num), 5, Color(0.48, 0.28, 0.04, 1.0), 8.0))
+		_res_bar.add_child(UiTheme.make_resource_badge("xp", str(xp_val), 5, Color(0.14, 0.40, 0.22, 1.0), 8.0))
+		_res_bar.add_child(UiTheme.make_resource_badge("ore", str(ore_num), 5, Color(0.28, 0.30, 0.36, 1.0), 8.0))
+		_res_bar.add_child(UiTheme.make_resource_badge("ember", str(emb_num), 5, Color(0.16, 0.38, 0.56, 1.0), 8.0))
 	_status_lbl.text = _status_msg
 	_status_lbl.visible = (_status_msg != "")
 
@@ -643,11 +655,12 @@ func _build_blacksmith(prog: Node, _inv: Node) -> void:
 	intro_lbl.add_theme_color_override("font_color", Color(0.32, 0.22, 0.13, 0.96))
 	_content_box.add_child(intro_lbl)
 
-	var mat_lbl := Label.new()
-	mat_lbl.text = "XP: %d   |   ORE: %d   |   AETHER: %d" % [int(prog.xp), ore, emb]
-	mat_lbl.add_theme_font_size_override("font_size", 5)
-	mat_lbl.add_theme_color_override("font_color", Color(0.42, 0.20, 0.05, 1.0))
-	_content_box.add_child(mat_lbl)
+	var mat_row := HBoxContainer.new()
+	mat_row.add_theme_constant_override("separation", 8)
+	mat_row.add_child(UiTheme.make_resource_badge("xp", str(int(prog.xp)), 5, Color(0.14, 0.40, 0.22, 1.0), 8.0))
+	mat_row.add_child(UiTheme.make_resource_badge("ore", str(ore), 5, Color(0.28, 0.30, 0.36, 1.0), 8.0))
+	mat_row.add_child(UiTheme.make_resource_badge("ember", str(emb), 5, Color(0.16, 0.38, 0.56, 1.0), 8.0))
+	_content_box.add_child(mat_row)
 
 	# Permanent Weapon Blueprints use XP (+ Ore / Aether) instead of Run Gold
 	var blueprint_catalog: Array = ItemData.get_blacksmith_blueprints()

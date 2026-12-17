@@ -8,6 +8,7 @@ const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 const RadialGlowScript = preload("res://scripts/vfx/radial_glow.gd")
 const AmbientPropsScript = preload("res://scripts/vfx/ambient_props.gd")
 const QuestMarkerScript = preload("res://scripts/vfx/quest_marker.gd")
+const SaveManager = preload("res://scripts/data/save_manager.gd")
 
 @export var interact_radius: float = 36.0
 @export var bonfire_name: String = "Haven Hamlet"
@@ -54,6 +55,8 @@ func _ready() -> void:
 		_prompt.visible = false
 	_prompt_key = UiTheme.create_keycap_prompt(self, -24.0, "E", 48)
 	_prompt_key.visible = false
+	if not _is_in_dungeon_room():
+		_has_interacted = SaveManager.is_hub_discovered("campfire_haven")
 	_quest_marker = QuestMarkerScript.new()
 	_quest_marker.position = Vector2(0.0, -28.0)
 	add_child(_quest_marker)
@@ -67,8 +70,15 @@ func get_interact_radius() -> float:
 	return interact_radius
 
 
+func _is_in_dungeon_room() -> bool:
+	var p: Node = get_parent()
+	return p != null and p.name == "DungeonActors"
+
+
 func interact() -> void:
 	_has_interacted = true
+	if not _is_in_dungeon_room():
+		SaveManager.mark_hub_discovered("campfire_haven")
 	if _quest_marker != null:
 		_quest_marker.visible = false
 	var cur: Node = get_parent()

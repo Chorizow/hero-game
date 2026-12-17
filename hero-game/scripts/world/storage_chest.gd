@@ -6,6 +6,7 @@ const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 const QuestMarkerScript = preload("res://scripts/vfx/quest_marker.gd")
+const SaveManager = preload("res://scripts/data/save_manager.gd")
 
 var chest_title: String = "HAVEN STORAGE CHEST"
 var use_hub_chest: bool = true
@@ -28,6 +29,8 @@ func _ready() -> void:
 	_sprite.position = Vector2(0, -4)
 	add_child(_sprite)
 
+	if use_hub_chest:
+		_interacted_once = SaveManager.is_hub_discovered("storage_chest")
 	_marker = Node2D.new()
 	_marker.set_script(QuestMarkerScript)
 	_marker.position = Vector2(0.0, -8.0)
@@ -53,6 +56,8 @@ func get_interact_radius() -> float:
 
 func interact() -> void:
 	_interacted_once = true
+	if use_hub_chest:
+		SaveManager.mark_hub_discovered("storage_chest")
 	if _marker != null:
 		_marker.visible = false
 	var world := get_parent()

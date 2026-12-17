@@ -22,23 +22,23 @@ const AppearanceData = preload("res://scripts/data/appearance_data.gd")
 const MenuCameraParallaxScript = preload("res://scripts/vfx/menu_camera_parallax.gd")
 
 @export_group("Movement & Sprint")
-@export var move_speed: float = 74.0
-@export var sprint_speed_multiplier: float = 1.42
+@export var move_speed: float = 62.0
+@export var sprint_speed_multiplier: float = 1.35
 @export var sprint_stamina_cost_per_sec: float = 18.0
-@export var attack_move_multiplier: float = 0.45
-@export var charge_move_multiplier: float = 0.32
-@export var guard_move_multiplier: float = 0.42
+@export var attack_move_multiplier: float = 0.40
+@export var charge_move_multiplier: float = 0.28
+@export var guard_move_multiplier: float = 0.38
 
 @export_group("Stamina & Dodge Roll")
 @export var max_stamina: float = 100.0
-@export var stamina_regen_rate: float = 36.0
+@export var stamina_regen_rate: float = 34.0
 @export var guard_stamina_regen_multiplier: float = 0.25
-@export var stamina_regen_delay: float = 0.58
+@export var stamina_regen_delay: float = 0.62
 @export var roll_stamina_cost: float = 24.0
 @export var guard_raise_stamina_cost: float = 8.0
-@export var roll_speed: float = 192.0
-@export var roll_duration: float = 0.30
-@export var roll_cooldown: float = 0.46
+@export var roll_speed: float = 162.0
+@export var roll_duration: float = 0.34
+@export var roll_cooldown: float = 0.56
 
 @export_group("Mana")
 @export var max_mana: float = 100.0
@@ -217,6 +217,11 @@ var _counter_target: Node2D = null
 var _counter_projectile: Node2D = null
 var _unblockable_threat: Node2D = null
 var _parry_dash_timer: float = 0.0
+var _parry_pose_timer: float = 0.0
+var _parry_zoom_bonus: float = 0.0
+var _parry_zoom_tween: Tween = null
+var _stand_sheet_tex: Texture2D = null
+var _roll_sheet_tex: ImageTexture = null
 var _empowered_strike_timer: float = 0.0
 var _slowmo_active: bool = false
 var _active_posture_dmg: float = 16.0
@@ -247,12 +252,15 @@ var _torch_base_scale: float = 1.75
 func _ready() -> void:
 	var hero_sheet := TextureLoader.load_tex("res://assets/textures/hero_sheet.png")
 	if hero_sheet != null:
+		_stand_sheet_tex = hero_sheet
 		_visual.texture = hero_sheet
 		_visual.hframes = 4
 		_visual.vframes = 3
 		_visual.frame_coords = Vector2i(0, 0)
 	else:
 		TextureLoader.ensure_texture(_visual, "res://assets/textures/hero.png")
+		_stand_sheet_tex = _visual.texture
+	_roll_sheet_tex = AppearanceData.build_roll_sheet({})
 	# Keep Hero & all layered armor/gear at z_index = 0 with feet grounded at y = 0
 	# so Y-sorting behind houses, lampposts, trees, and pillars never clips!
 	z_index = 0
@@ -467,6 +475,8 @@ func _physics_process(delta: float) -> void:
 		_phantom_timer = maxf(0.0, _phantom_timer - delta)
 	if _empowered_strike_timer > 0.0:
 		_empowered_strike_timer = maxf(0.0, _empowered_strike_timer - delta)
+	if _parry_pose_timer > 0.0:
+		_parry_pose_timer = maxf(0.0, _parry_pose_timer - delta)
 
 	for i in range(skill_cooldowns.size()):
 		if skill_cooldowns[i] > 0.0:
@@ -568,7 +578,7 @@ func _physics_process(delta: float) -> void:
 			_lmb_hold_time = 0.0
 			_release_heavy_thrust()
 		else:
-			var max_ct := 1.05 if weapon_style == "greatsword" else heavy_max_charge_time
+			var max_ct := 1.60 if weapon_style == "greatsword" else heavy_max_charge_time
 			_heavy_charge_time = minf(max_ct, _heavy_charge_time + delta)
 			var to_mouse_ch := get_global_mouse_position() - global_position
 			if to_mouse_ch.length() > 3.0:
@@ -656,6 +666,7 @@ func _physics_process(delta: float) -> void:
 		velocity = _roll_direction * roll_speed
 		_roll_timer -= delta
 		_roll_ghost_timer += delta
+		_break_destructibles_on_roll()
 		if _roll_ghost_timer >= 0.07:
 			_roll_ghost_timer = 0.0
 			_spawn_roll_ghost()
@@ -682,6 +693,24 @@ func _physics_process(delta: float) -> void:
 			status_spd = float(se_node.get_speed_multiplier())
 		velocity = (input_dir * move_speed * mult * _armor_move_mult * buff_spd * status_spd) + _thrust_lunge_velocity + _knockback_velocity
 
+	# Soft separation from enemies when not rolling/dashing so Hero never gets stuck inside monsters
+	if not _is_rolling and not _is_dash_stabbing:
+		var sep_push: Vector2 = Vector2.ZERO
+		for enode in get_tree().get_nodes_in_group("enemy"):
+			var e2d := enode as Node2D
+			if e2d == null or not is_instance_valid(e2d):
+				continue
+			var ehc := e2d.get_node_or_null("HealthComponent")
+			if ehc != null and ehc.has_method("is_dead") and ehc.is_dead():
+				continue
+			var min_sep: float = 22.0 if e2d.is_in_group("boss") else 13.0
+			var diff: Vector2 = global_position - e2d.global_position
+			var dist: float = diff.length()
+			if dist < min_sep:
+				var push_dir: Vector2 = (diff / dist) if dist > 0.01 else Vector2.DOWN
+				sep_push += push_dir * ((min_sep - dist) * 7.5)
+		if sep_push.length_squared() > 0.01:
+			velocity += sep_push.limit_length(110.0)
 	move_and_slide()
 	_consume_buffered_input(input_dir)
 	var speed := velocity.length()
@@ -745,6 +774,16 @@ func _is_ranged_weapon() -> bool:
 	return weapon_style in ["bow", "staff", "wand", "crossbow", "book"]
 
 
+func _get_parry_archetype() -> String:
+	if weapon_style in ["staff", "wand", "book"]:
+		return "mage"
+	if weapon_style in ["bow", "crossbow"]:
+		return "ranger_bow"
+	if weapon_style == "daggers":
+		return "ranger_dagger"
+	return "knight"
+
+
 func _is_free_sprint_zone() -> bool:
 	var world := get_parent()
 	if world == null:
@@ -763,13 +802,13 @@ func _get_combo_sweet_params() -> Vector2:
 	# Strict timing windows: Vector2(lead_delay, strict_sweet_window)
 	match weapon_style:
 		"greatsword", "melee_2h":
-			return Vector2(0.11, 0.14)
+			return Vector2(0.13, 0.15)
 		"daggers", "dual_swords", "unarmed":
-			return Vector2(0.05, 0.11)
+			return Vector2(0.06, 0.12)
 		"bow", "staff", "book", "wand", "crossbow":
-			return Vector2(0.07, 0.12)
+			return Vector2(0.08, 0.13)
 		_:
-			return Vector2(0.07, 0.12)
+			return Vector2(0.08, 0.13)
 
 
 func _arm_combo_sweet_spot() -> void:
@@ -787,6 +826,85 @@ func _arm_combo_sweet_spot() -> void:
 	_combo_sweet_timer = 0.0
 
 
+func _spawn_mage_forcefield(dir: Vector2) -> void:
+	if get_parent() == null:
+		return
+	var norm: Vector2 = dir.normalized() if dir.length() > 0.01 else facing_direction
+	var ff := Node2D.new()
+	ff.name = "MageForceField"
+	ff.global_position = global_position + norm * 14.0
+	ff.rotation = norm.angle()
+	ff.z_index = 18
+	# Crisp 32-bit pixel-art curved arcane barrier (24x32)
+	var img := Image.create(24, 32, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var col_core := Color(0.88, 0.96, 1.0, 0.96)
+	var col_mid := Color(0.45, 0.78, 1.0, 0.88)
+	var col_rim := Color(0.62, 0.42, 1.0, 0.85)
+	var col_ink := Color(0.14, 0.10, 0.28, 0.92)
+	for y in range(32):
+		var ny: float = (float(y) - 15.5) / 14.5
+		if absf(ny) > 1.0:
+			continue
+		var arc_x: int = int(roundf(16.0 - ny * ny * 7.5))
+		for dx in range(-3, 4):
+			var px: int = arc_x + dx
+			if px < 0 or px >= 24:
+				continue
+			var c: Color = col_ink
+			if abs(dx) == 0:
+				c = col_core
+			elif abs(dx) == 1:
+				c = col_mid if (y % 2 == 0) else col_core
+			elif abs(dx) == 2:
+				c = col_rim
+			img.set_pixel(px, y, c)
+	var sp := Sprite2D.new()
+	sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sp.texture = ImageTexture.create_from_image(img)
+	ff.add_child(sp)
+	get_parent().add_child(ff)
+	ff.scale = Vector2(0.4, 0.4)
+	var tw := ff.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(ff, "scale", Vector2(1.18, 1.18), 0.10).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	tw.tween_property(ff, "modulate:a", 0.0, 0.34).set_delay(0.18)
+	tw.finished.connect(ff.queue_free)
+
+
+func _play_hero_parry_pose(dir: Vector2, arch: String) -> void:
+	_parry_pose_timer = 0.34
+	_weapon_show_timer = maxf(_weapon_show_timer, 0.40)
+	_weapon_vis_alpha = 1.0
+	_attack_pivot.rotation = dir.angle()
+	if _sword_tween != null and _sword_tween.is_running():
+		_sword_tween.kill()
+	if _offhand_tween != null and _offhand_tween.is_running():
+		_offhand_tween.kill()
+	_sword_tween = create_tween()
+	_sword_tween.set_parallel(true)
+	if arch == "mage":
+		_sword_visual.position = Vector2(8.0, -2.0)
+		_sword_visual.rotation = -0.75
+		_sword_tween.tween_property(_sword_visual, "position", Vector2(14.0, 0.0), 0.14).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+		_sword_tween.tween_property(_sword_visual, "rotation", -0.20, 0.14).set_ease(Tween.EASE_OUT)
+	elif arch == "ranger_bow":
+		_sword_visual.position = Vector2(14.0, 0.0)
+		_sword_visual.rotation = 0.0
+		_sword_tween.tween_property(_sword_visual, "position", Vector2(7.0, 0.0), 0.16).set_ease(Tween.EASE_OUT)
+	elif arch == "ranger_dagger" and _is_dual_wield():
+		_sword_visual.position = Vector2(12.0, 4.0)
+		_sword_visual.rotation = -1.10
+		_offhand_sword_visual.position = Vector2(12.0, -4.0)
+		_offhand_sword_visual.rotation = 1.10
+		_sword_tween.tween_property(_sword_visual, "rotation", 1.35, 0.16).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+		_sword_tween.tween_property(_offhand_sword_visual, "rotation", -1.35, 0.16).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+	else:
+		_sword_visual.position = Vector2(12.0, -3.0)
+		_sword_visual.rotation = -1.55
+		_sword_tween.tween_property(_sword_visual, "rotation", 1.45, 0.18).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_EXPO)
+
+
 func _start_guard() -> void:
 	if _is_rolling or _is_dash_stabbing or _guard_break_timer > 0.0 or _is_dying_drag:
 		return
@@ -797,13 +915,15 @@ func _start_guard() -> void:
 	if _is_charging_heavy:
 		_cancel_heavy_charge()
 
-	# Active Parry 1: Incoming enemy attack within relative distance/cone -> decisive counter-dash!
-	if not _is_ranged_weapon() and _counter_target != null and is_instance_valid(_counter_target):
+	var arch: String = _get_parry_archetype()
+
+	# Active Parry 1 (Knight ONLY): Incoming melee / smash / radial attack -> counter-dash!
+	if arch == "knight" and _counter_target != null and is_instance_valid(_counter_target):
 		if _counter_target.has_method("is_parryable_now") and _counter_target.is_parryable_now():
 			_execute_active_counter(_counter_target)
 			return
 
-	# Active Parry 2: Incoming enemy projectile/arrow -> deflect + stamina-free forward dash!
+	# Active Parry 2 (Incoming projectile): class-specific ranged parry / perfect block
 	if _counter_projectile != null and is_instance_valid(_counter_projectile):
 		_execute_projectile_parry(_counter_projectile)
 		return
@@ -817,8 +937,19 @@ func _start_guard() -> void:
 	_is_guarding = true
 	_parry_window_timer = parry_window
 	_shield_aura.visible = true
+	SfxPlayer.play(self, "guard_raise", 0.07, -2.5)
 	var shield_pos := global_position + guard_direction * 9.0
 	CombatVfx.spawn_ring(get_parent(), shield_pos, Color(0.55, 0.96, 1.0, 0.55), 5.0, 16.0, 0.14)
+
+
+func _break_destructibles_on_roll() -> void:
+	var probe_pos: Vector2 = global_position + _roll_direction * 4.0
+	for node in get_tree().get_nodes_in_group("destructible_prop"):
+		var prop := node as Node2D
+		if prop == null or not is_instance_valid(prop):
+			continue
+		if prop.global_position.distance_to(probe_pos) <= 19.0 and prop.has_method("break_prop"):
+			prop.call("break_prop", _roll_direction * 145.0)
 
 
 func _execute_projectile_parry(proj: Node2D) -> void:
@@ -828,37 +959,87 @@ func _execute_projectile_parry(proj: Node2D) -> void:
 	_is_guarding = false
 	_parry_window_timer = 0.0
 	_shield_aura.visible = false
-	_shield_recoil = 2.0
-	_hurtbox.set_invincible_for(0.36)
-	# Stamina-free parry + small stamina boost while closing distance forward!
-	current_stamina = minf(max_stamina, current_stamina + parry_stamina_refund * 0.5)
-	stamina_changed.emit(current_stamina, max_stamina)
-	_hit_flash_timer = 0.12
-	SfxPlayer.play(self, "parry", 0.05)
-	add_screen_shake(3.8)
-	_apply_parry_slowmo(0.18)
-	CombatVfx.spawn_impact_frame(get_tree(), Color(0.75, 0.96, 1.0, 0.32), 0.045)
+	_shield_recoil = 2.2
+	_hurtbox.set_invincible_for(0.42)
+	_hit_flash_timer = 0.14
 
+	var arch: String = _get_parry_archetype()
 	var to_proj: Vector2 = proj.global_position - global_position
-	var dash_dir: Vector2 = to_proj.normalized() if to_proj.length() > 0.01 else facing_direction
-	facing_direction = dash_dir
-	guard_direction = dash_dir
-	# Dash forward smoothly without consuming stamina (never teleporting all the way to a distant archer)
-	_thrust_lunge_velocity = dash_dir * 255.0
-	_parry_dash_timer = 0.22
-	_spawn_roll_ghost()
-	_attack_pivot.rotation = dash_dir.angle()
-	_squash_scale = Vector2(1.20, 0.82)
+	var dir_to_proj: Vector2 = to_proj.normalized() if to_proj.length() > 0.01 else facing_direction
+	var shooter_node: Node2D = proj.shooter if ("shooter" in proj and proj.shooter is Node2D and is_instance_valid(proj.shooter)) else null
+	facing_direction = dir_to_proj
+	guard_direction = dir_to_proj
+	_attack_pivot.rotation = dir_to_proj.angle()
+	var shield_pos := global_position + dir_to_proj * 12.0
 
-	if proj.has_method("deflect_by_parry"):
-		proj.deflect_by_parry(self)
-	if not _is_ranged_weapon():
-		_play_sword_swing(-1.15, 1.15, 0.13, Color(0.55, 0.96, 1.0, 1.0))
+	if arch == "knight":
+		# Knight Perfect Block vs Ranged: cleanly stops projectile, no dash, no reflect, no attacker stun
+		current_stamina = minf(max_stamina, current_stamina + _guard_raise_stamina_spent)
+		_guard_raise_stamina_spent = 0.0
+		stamina_changed.emit(current_stamina, max_stamina)
+		SfxPlayer.play(self, "block", 0.04)
+		add_screen_shake(2.6)
+		_apply_hitstop(0.05)
+		_squash_scale = Vector2(0.88, 1.12)
+		_shield_vis_alpha = 1.0
+		if proj.has_method("stop_cleanly"):
+			proj.stop_cleanly(Color(0.85, 0.94, 1.0, 1.0))
+		else:
+			proj.queue_free()
+		CombatVfx.spawn_ring(get_parent(), shield_pos, Color(0.82, 0.94, 1.0, 0.90), 5.0, 24.0, 0.18)
+		CombatVfx.spawn_popup(get_parent(), global_position, "PERFECT BLOCK", Color(0.82, 0.94, 1.0, 1.0))
+		return
 
-	var shield_pos := global_position + dash_dir * 10.0
-	CombatVfx.spawn_ring(get_parent(), shield_pos, Color(0.45, 0.96, 1.0, 0.95), 6.0, 38.0, 0.20)
-	CombatVfx.spawn_sparks(get_parent(), shield_pos, dash_dir, Color(1.0, 0.92, 0.45, 1.0), 12, 1.8, 36.0, 82.0)
-	CombatVfx.spawn_popup(get_parent(), global_position, "DEFLECT!", Color(0.55, 0.98, 1.0, 1.0))
+	# Full Parry (Mage / Ranger Bow / Ranger Daggers): longer slow-mo + subtle zoom + stance
+	current_stamina = minf(max_stamina, current_stamina + parry_stamina_refund * 0.65)
+	stamina_changed.emit(current_stamina, max_stamina)
+	SfxPlayer.play(self, "parry", 0.04)
+	add_screen_shake(4.4)
+	_apply_parry_slowmo(0.38)
+	CombatVfx.spawn_impact_frame(get_tree(), Color(0.75, 0.96, 1.0, 0.36), 0.055)
+	_play_hero_parry_pose(dir_to_proj, arch)
+
+	if arch == "mage":
+		# Mage Parry: small arcane force field stops ranged attack cleanly, NO dash
+		_squash_scale = Vector2(0.90, 1.14)
+		_spawn_mage_forcefield(dir_to_proj)
+		if proj.has_method("stop_cleanly"):
+			proj.stop_cleanly(Color(0.65, 0.88, 1.0, 1.0))
+		else:
+			proj.queue_free()
+		CombatVfx.spawn_ring(get_parent(), shield_pos, Color(0.58, 0.82, 1.0, 0.95), 6.0, 34.0, 0.24)
+		CombatVfx.spawn_sparks(get_parent(), shield_pos, dir_to_proj, Color(0.76, 0.62, 1.0, 1.0), 14, 1.8, 30.0, 74.0)
+		CombatVfx.spawn_popup(get_parent(), global_position, "ARCANE WARD!", Color(0.68, 0.90, 1.0, 1.0))
+	elif arch == "ranger_bow":
+		# Ranger Bow/Crossbow Parry: stops incoming shot and fires a counter-attack shot at the attacker!
+		_squash_scale = Vector2(0.84, 1.18)
+		if proj.has_method("stop_cleanly"):
+			proj.stop_cleanly(Color(1.0, 0.92, 0.45, 1.0))
+		else:
+			proj.queue_free()
+		var aim_dir: Vector2 = (shooter_node.global_position - global_position).normalized() if shooter_node != null else dir_to_proj
+		facing_direction = aim_dir
+		guard_direction = aim_dir
+		var counter_dmg: int = maxi(18, int(roundf(float(attack_power) * 1.15 * float(_tree_mods.get("atk_mult", 1.0)))))
+		_fire_hero_projectile(aim_dir, counter_dmg, weapon_knockback * 1.35, Color(1.0, 0.94, 0.48, 1.0))
+		CombatVfx.spawn_thrust_beam(get_parent(), global_position + aim_dir * 8.0, aim_dir, 92.0, 7.0, Color(1.0, 0.92, 0.45, 0.92), 0.22)
+		CombatVfx.spawn_ring(get_parent(), shield_pos, Color(1.0, 0.92, 0.45, 0.95), 6.0, 36.0, 0.22)
+		CombatVfx.spawn_popup(get_parent(), global_position, "COUNTER SHOT!", Color(1.0, 0.94, 0.48, 1.0))
+	else:
+		# Ranger Daggers Parry: deflects shot and dashes aggressively toward the attacker!
+		var dash_dir: Vector2 = (shooter_node.global_position - global_position).normalized() if shooter_node != null else dir_to_proj
+		var dash_dist: float = global_position.distance_to(shooter_node.global_position) if shooter_node != null else 90.0
+		facing_direction = dash_dir
+		guard_direction = dash_dir
+		_thrust_lunge_velocity = dash_dir * clampf(dash_dist * 4.2, 240.0, 360.0)
+		_parry_dash_timer = 0.25
+		_spawn_roll_ghost()
+		_squash_scale = Vector2(1.24, 0.78)
+		if proj.has_method("deflect_by_parry"):
+			proj.deflect_by_parry(self)
+		CombatVfx.spawn_ring(get_parent(), shield_pos, Color(0.55, 0.96, 1.0, 0.95), 6.0, 38.0, 0.22)
+		CombatVfx.spawn_sparks(get_parent(), shield_pos, dash_dir, Color(1.0, 0.92, 0.45, 1.0), 14, 1.8, 36.0, 82.0)
+		CombatVfx.spawn_popup(get_parent(), global_position, "SHADOW PARRY!", Color(0.62, 0.98, 1.0, 1.0))
 
 	for comp_node in get_tree().get_nodes_in_group("companion"):
 		if comp_node != null and is_instance_valid(comp_node) and comp_node.has_method("on_hero_parry"):
@@ -872,50 +1053,48 @@ func _execute_active_counter(target: Node2D) -> void:
 	_is_guarding = false
 	_parry_window_timer = 0.0
 	_shield_aura.visible = false
-	_shield_recoil = 2.0
-	_hurtbox.set_invincible_for(0.42)
+	_shield_recoil = 2.4
+	_hurtbox.set_invincible_for(0.48)
 	current_stamina = minf(max_stamina, current_stamina + parry_stamina_refund)
 	stamina_changed.emit(current_stamina, max_stamina)
-	_hit_flash_timer = 0.14
+	_hit_flash_timer = 0.16
 	SfxPlayer.play(self, "parry", 0.04)
-	add_screen_shake(5.0)
-	_apply_parry_slowmo(0.24)
-	CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.88, 0.82, 0.36), 0.055)
+	add_screen_shake(5.2)
+	_apply_parry_slowmo(0.42)
+	CombatVfx.spawn_impact_frame(get_tree(), Color(1.0, 0.88, 0.82, 0.40), 0.06)
 
 	var rel := target.global_position - global_position
 	var dist := rel.length()
 	var to_atk := rel.normalized() if dist > 0.01 else facing_direction
 	facing_direction = to_atk
 	guard_direction = to_atk
-	# Decisive counter-dash toward enemies within relative distance/cone (zero stamina cost)
-	var snap_speed := clampf(dist * 7.2, 260.0, 420.0) if dist > 16.0 else 155.0
+	# Decisive counter-dash toward melee/smash/radial attacker
+	var snap_speed := clampf(dist * 6.4, 230.0, 370.0) if dist > 16.0 else 145.0
 	_thrust_lunge_velocity = to_atk * snap_speed
-	_parry_dash_timer = 0.24
+	_parry_dash_timer = 0.26
 	_spawn_roll_ghost()
 	_attack_pivot.rotation = to_atk.angle()
 	_squash_scale = Vector2(1.24, 0.78)
+	_play_hero_parry_pose(to_atk, "knight")
 
-	# Interrupt the enemy's windup/attack immediately
+	# Interrupt the enemy's windup/attack & trigger enemy weapon-parried recoil animation
 	if target.has_method("on_parried"):
 		target.on_parried(self)
 
-	# Animate our actual equipped weapon slashing through the counter
-	_play_sword_swing(-1.35, 1.35, 0.14, Color(1.0, 0.45, 0.38, 1.0))
-
-	var riposte_dmg := maxi(16, int(roundf(float(attack_power) * 1.15 * float(_tree_mods.get("atk_mult", 1.0)))))
+	var riposte_dmg := maxi(14, int(roundf(float(attack_power) * 0.95 * float(_tree_mods.get("atk_mult", 1.0)))))
 	var riposte_landed := false
 	var enemy_hb := target.get_node_or_null("HurtboxComponent")
 	if enemy_hb != null and enemy_hb.has_method("receive_hit"):
 		riposte_landed = enemy_hb.receive_hit(riposte_dmg, to_atk * 185.0, self)
 
 	var mid_pos := global_position + to_atk * minf(16.0, dist * 0.5)
-	CombatVfx.spawn_ring(get_parent(), mid_pos, Color(1.0, 0.42, 0.34, 0.92), 7.0, 40.0, 0.22)
-	CombatVfx.spawn_sparks(get_parent(), target.global_position, to_atk, Color(1.0, 0.92, 0.48, 1.0), 14, 2.0, 38.0, 88.0)
+	CombatVfx.spawn_ring(get_parent(), mid_pos, Color(1.0, 0.88, 0.42, 0.95), 7.0, 44.0, 0.26)
+	CombatVfx.spawn_sparks(get_parent(), target.global_position, to_atk, Color(1.0, 0.92, 0.48, 1.0), 16, 2.0, 38.0, 88.0)
 	if riposte_landed:
-		CombatVfx.spawn_popup(get_parent(), global_position, "COUNTER! -%d" % riposte_dmg, Color(1.0, 0.92, 0.42, 1.0))
+		CombatVfx.spawn_popup(get_parent(), global_position, "PARRY! -%d" % riposte_dmg, Color(1.0, 0.92, 0.42, 1.0))
 		_apply_posture_and_execution(target, riposte_dmg, 55.0)
 	else:
-		CombatVfx.spawn_popup(get_parent(), global_position, "COUNTER!", Color(1.0, 0.92, 0.42, 1.0))
+		CombatVfx.spawn_popup(get_parent(), global_position, "PARRY!", Color(1.0, 0.92, 0.42, 1.0))
 
 	for comp_node in get_tree().get_nodes_in_group("companion"):
 		if comp_node != null and is_instance_valid(comp_node) and comp_node.has_method("on_hero_parry"):
@@ -942,15 +1121,32 @@ func evaluate_incoming_hit(amount: int, knockback: Vector2, source: Node2D) -> S
 		return "hit"
 
 	var shield_world_pos := global_position + (guard_direction * 10.0)
-
+	var arch: String = _get_parry_archetype()
 	var is_ranged_hit: bool = false
 	if source != null and is_instance_valid(source):
 		if source.is_in_group("enemy_projectile") or source.global_position.distance_to(global_position) > 125.0:
 			is_ranged_hit = true
 
-	# Ranged weapons can still parry incoming projectiles with a forward dash, otherwise they partially ward!
-	if _is_ranged_weapon() and not (_parry_window_timer > 0.0 and is_ranged_hit):
-		var ward_stam: float = 14.0
+	# Ranger (Bow / Daggers) can PERFECT BLOCK melee attacks (zero damage, stamina refund), but CANNOT parry them.
+	if (arch == "ranger_bow" or arch == "ranger_dagger") and not is_ranged_hit and _parry_window_timer > 0.0:
+		_parry_window_timer = 0.0
+		_shield_recoil = 2.2
+		_hurtbox.set_invincible_for(0.32)
+		if _guard_raise_stamina_spent > 0.0:
+			current_stamina = minf(max_stamina, current_stamina + _guard_raise_stamina_spent)
+			_guard_raise_stamina_spent = 0.0
+			stamina_changed.emit(current_stamina, max_stamina)
+		SfxPlayer.play(self, "block", 0.04)
+		add_screen_shake(2.4)
+		_apply_hitstop(0.05)
+		_squash_scale = Vector2(0.88, 1.12)
+		CombatVfx.spawn_ring(get_parent(), shield_world_pos, Color(0.80, 0.94, 1.0, 0.95), 5.0, 22.0, 0.18)
+		CombatVfx.spawn_popup(get_parent(), global_position, "PERFECT BLOCK", Color(0.82, 0.94, 1.0, 1.0))
+		return "blocked"
+
+	# Mage & Ranger (Bow / Daggers) can ONLY parry ranged attacks; melee hits are partially warded.
+	if arch != "knight" and not (_parry_window_timer > 0.0 and is_ranged_hit):
+		var ward_stam: float = 16.0
 		_stamina_regen_timer = stamina_regen_delay
 		if current_stamina >= ward_stam:
 			current_stamina = maxf(0.0, current_stamina - ward_stam)
@@ -967,43 +1163,83 @@ func evaluate_incoming_hit(amount: int, knockback: Vector2, source: Node2D) -> S
 
 	if _parry_window_timer > 0.0:
 		_parry_window_timer = 0.0
-		_shield_recoil = 2.0
-		_hurtbox.set_invincible_for(0.38)
-		var parry_refund_total: float = _guard_raise_stamina_spent + parry_stamina_refund
-		_guard_raise_stamina_spent = 0.0
-		current_stamina = minf(max_stamina, current_stamina + parry_refund_total)
-		stamina_changed.emit(current_stamina, max_stamina)
-		_hit_flash_timer = 0.14
-		SfxPlayer.play(self, "parry", 0.04)
-		add_screen_shake(4.8)
-		_apply_parry_slowmo(0.22 if is_ranged_hit else 0.26)
-		CombatVfx.spawn_impact_frame(get_tree(), Color(0.75, 0.96, 1.0, 0.42), 0.055)
-
-		CombatVfx.spawn_ring(get_parent(), shield_world_pos, Color(0.42, 0.92, 1.0, 0.95), 8.0, 46.0, 0.24)
-		CombatVfx.spawn_sparks(get_parent(), shield_world_pos, guard_direction, Color(1.0, 0.92, 0.45, 1.0), 14, 2.2, 42.0, 92.0)
-		CombatVfx.spawn_sparks(get_parent(), shield_world_pos, guard_direction, Color(0.45, 0.96, 1.0, 1.0), 10, 1.8, 34.0, 78.0)
-
-		var riposte_landed := false
-		var riposte_dmg := maxi(16, int(roundf(float(attack_power) * 1.15 * float(_tree_mods.get("atk_mult", 1.0)))))
+		_shield_recoil = 2.2
+		_hurtbox.set_invincible_for(0.42)
 		var dash_dir := incoming_from if incoming_from != Vector2.ZERO else guard_direction
 		if dash_dir != Vector2.ZERO:
 			facing_direction = dash_dir
 			guard_direction = dash_dir
 			_attack_pivot.rotation = dash_dir.angle()
-			_squash_scale = Vector2(1.22, 0.80)
-			_spawn_roll_ghost()
 
 		if is_ranged_hit:
-			# Ranged / distant parry: deflect & dash forward cleanly without consuming stamina
-			_thrust_lunge_velocity = dash_dir * 250.0
-			_parry_dash_timer = 0.22
-			if source != null and is_instance_valid(source) and source.has_method("deflect_by_parry"):
-				source.deflect_by_parry(self)
-			if not _is_ranged_weapon():
-				_play_sword_swing(-1.15, 1.15, 0.13, Color(0.55, 0.96, 1.0, 1.0))
-			CombatVfx.spawn_popup(get_parent(), global_position, "DEFLECT!", Color(0.55, 0.98, 1.0, 1.0))
+			if arch == "knight":
+				# Knight Perfect Block vs Ranged: stops projectile cleanly, no dash, no reflect, no stun
+				current_stamina = minf(max_stamina, current_stamina + _guard_raise_stamina_spent)
+				_guard_raise_stamina_spent = 0.0
+				stamina_changed.emit(current_stamina, max_stamina)
+				SfxPlayer.play(self, "block", 0.04)
+				add_screen_shake(2.4)
+				_apply_hitstop(0.05)
+				CombatVfx.spawn_ring(get_parent(), shield_world_pos, Color(0.82, 0.94, 1.0, 0.92), 5.0, 24.0, 0.18)
+				CombatVfx.spawn_popup(get_parent(), global_position, "PERFECT BLOCK", Color(0.82, 0.94, 1.0, 1.0))
+				return "blocked"
+			# Mage / Ranger Bow / Ranger Daggers ranged parry
+			var parry_refund_r: float = _guard_raise_stamina_spent + parry_stamina_refund * 0.65
+			_guard_raise_stamina_spent = 0.0
+			current_stamina = minf(max_stamina, current_stamina + parry_refund_r)
+			stamina_changed.emit(current_stamina, max_stamina)
+			_hit_flash_timer = 0.14
+			SfxPlayer.play(self, "parry", 0.04)
+			add_screen_shake(4.4)
+			_apply_parry_slowmo(0.38)
+			CombatVfx.spawn_impact_frame(get_tree(), Color(0.75, 0.96, 1.0, 0.38), 0.055)
+			_play_hero_parry_pose(dash_dir, arch)
+			var shooter_n: Node2D = source.shooter if (source != null and is_instance_valid(source) and "shooter" in source and source.shooter is Node2D and is_instance_valid(source.shooter)) else null
+			if arch == "mage":
+				_spawn_mage_forcefield(dash_dir)
+				CombatVfx.spawn_popup(get_parent(), global_position, "ARCANE WARD!", Color(0.68, 0.90, 1.0, 1.0))
+				for comp_node in get_tree().get_nodes_in_group("companion"):
+					if comp_node != null and is_instance_valid(comp_node) and comp_node.has_method("on_hero_parry"):
+						comp_node.on_hero_parry()
+				return "blocked"
+			elif arch == "ranger_bow":
+				var aim_d: Vector2 = (shooter_n.global_position - global_position).normalized() if shooter_n != null else dash_dir
+				var c_dmg: int = maxi(18, int(roundf(float(attack_power) * 1.15 * float(_tree_mods.get("atk_mult", 1.0)))))
+				_fire_hero_projectile(aim_d, c_dmg, weapon_knockback * 1.35, Color(1.0, 0.94, 0.48, 1.0))
+				CombatVfx.spawn_thrust_beam(get_parent(), global_position + aim_d * 8.0, aim_d, 92.0, 7.0, Color(1.0, 0.92, 0.45, 0.92), 0.22)
+				CombatVfx.spawn_popup(get_parent(), global_position, "COUNTER SHOT!", Color(1.0, 0.94, 0.48, 1.0))
+				for comp_node in get_tree().get_nodes_in_group("companion"):
+					if comp_node != null and is_instance_valid(comp_node) and comp_node.has_method("on_hero_parry"):
+						comp_node.on_hero_parry()
+				return "blocked"
+			else:
+				var d_dir: Vector2 = (shooter_n.global_position - global_position).normalized() if shooter_n != null else dash_dir
+				_thrust_lunge_velocity = d_dir * 280.0
+				_parry_dash_timer = 0.24
+				_spawn_roll_ghost()
+				CombatVfx.spawn_popup(get_parent(), global_position, "SHADOW PARRY!", Color(0.62, 0.98, 1.0, 1.0))
+				for comp_node in get_tree().get_nodes_in_group("companion"):
+					if comp_node != null and is_instance_valid(comp_node) and comp_node.has_method("on_hero_parry"):
+						comp_node.on_hero_parry()
+				return "parried"
 		else:
-			# Close / cone melee parry: decisive counter-dash + riposte!
+			# Knight Melee / Smash / Radial Parry: counter-dash + riposte + enemy weapon recoil!
+			var parry_refund_total: float = _guard_raise_stamina_spent + parry_stamina_refund
+			_guard_raise_stamina_spent = 0.0
+			current_stamina = minf(max_stamina, current_stamina + parry_refund_total)
+			stamina_changed.emit(current_stamina, max_stamina)
+			_hit_flash_timer = 0.16
+			SfxPlayer.play(self, "parry", 0.04)
+			add_screen_shake(5.2)
+			_apply_parry_slowmo(0.42)
+			CombatVfx.spawn_impact_frame(get_tree(), Color(0.75, 0.96, 1.0, 0.42), 0.06)
+			CombatVfx.spawn_ring(get_parent(), shield_world_pos, Color(0.42, 0.92, 1.0, 0.95), 8.0, 46.0, 0.24)
+			CombatVfx.spawn_sparks(get_parent(), shield_world_pos, guard_direction, Color(1.0, 0.92, 0.45, 1.0), 16, 2.2, 42.0, 92.0)
+			_squash_scale = Vector2(1.22, 0.80)
+			_spawn_roll_ghost()
+			_play_hero_parry_pose(dash_dir, "knight")
+			var riposte_landed := false
+			var riposte_dmg := maxi(14, int(roundf(float(attack_power) * 0.95 * float(_tree_mods.get("atk_mult", 1.0)))))
 			if source != null and is_instance_valid(source):
 				var src_dist := source.global_position.distance_to(global_position)
 				if source.has_method("on_parried"):
@@ -1012,10 +1248,9 @@ func evaluate_incoming_hit(amount: int, knockback: Vector2, source: Node2D) -> S
 				if to_atk != Vector2.ZERO:
 					facing_direction = to_atk
 					guard_direction = to_atk
-					_thrust_lunge_velocity = to_atk * clampf(src_dist * 7.0, 255.0, 410.0)
-					_parry_dash_timer = 0.24
+					_thrust_lunge_velocity = to_atk * clampf(src_dist * 6.4, 230.0, 370.0)
+					_parry_dash_timer = 0.26
 					_attack_pivot.rotation = to_atk.angle()
-					_play_sword_swing(-1.25, 1.25, 0.14, Color(0.55, 0.96, 1.0, 1.0))
 				var enemy_hb := source.get_node_or_null("HurtboxComponent")
 				if enemy_hb != null and enemy_hb.has_method("receive_hit"):
 					riposte_landed = enemy_hb.receive_hit(riposte_dmg, to_atk * 180.0, self)
@@ -1023,14 +1258,13 @@ func evaluate_incoming_hit(amount: int, knockback: Vector2, source: Node2D) -> S
 						CombatVfx.spawn_ring(get_parent(), source.global_position, Color(1.0, 0.92, 0.42, 0.92), 6.0, 32.0, 0.20)
 						CombatVfx.spawn_sparks(get_parent(), source.global_position, to_atk, Color(0.55, 0.96, 1.0, 1.0), 10, 1.6, 36.0, 82.0)
 			if riposte_landed:
-				CombatVfx.spawn_popup(get_parent(), global_position, "COUNTER! -%d" % riposte_dmg, Color(0.52, 0.98, 1.0, 1.0))
+				CombatVfx.spawn_popup(get_parent(), global_position, "PARRY! -%d" % riposte_dmg, Color(0.52, 0.98, 1.0, 1.0))
 			else:
 				CombatVfx.spawn_popup(get_parent(), global_position, "PARRY!", Color(1.0, 0.92, 0.35, 1.0))
-
-		for comp_node in get_tree().get_nodes_in_group("companion"):
-			if comp_node != null and is_instance_valid(comp_node) and comp_node.has_method("on_hero_parry"):
-				comp_node.on_hero_parry()
-		return "parried"
+			for comp_node in get_tree().get_nodes_in_group("companion"):
+				if comp_node != null and is_instance_valid(comp_node) and comp_node.has_method("on_hero_parry"):
+					comp_node.on_hero_parry()
+			return "parried"
 
 	var stamina_cost := float(amount) * block_stamina_multiplier
 	_stamina_regen_timer = stamina_regen_delay
@@ -1106,10 +1340,14 @@ func _start_roll(input_dir: Vector2) -> void:
 func _end_roll() -> void:
 	_is_rolling = false
 	_hurtbox.is_invincible = false
-	_squash_scale = Vector2(1.22, 0.78)
+	_squash_scale = Vector2(1.18, 0.82)
 	CombatVfx.spawn_sparks(get_parent(), global_position + Vector2(0, 6), Vector2.UP, Color(0.84, 0.88, 0.82, 0.65), 4, 1.4, 10.0, 22.0)
 	if _visual != null:
 		_visual.rotation = 0.0
+		if _stand_sheet_tex != null:
+			_visual.texture = _stand_sheet_tex
+			_visual.hframes = 4
+			_visual.vframes = 3
 
 
 func _buffer_input(action_name: String) -> void:
@@ -1190,7 +1428,25 @@ func _try_cast_skill(slot_idx: int) -> bool:
 	if _is_guarding:
 		_end_guard()
 	_aim_at_mouse_for_skill()
-	SfxPlayer.play(self, "skill", 0.05)
+	var _skill_sfx_map: Dictionary = {
+		"aegis_rush": "shield_bash",
+		"radiant_bastion": "sanctuary",
+		"cleaving_arc": "holy_smite",
+		"titans_sunder": "earth_fissure",
+		"tempest_flurry": "whirlwind",
+		"blade_dance": "shadow_blink",
+		"viper_fang": "venom_hiss",
+		"smoke_step": "shadow_blink",
+		"spellfire_beam": "magic_beam",
+		"sanctuary_sigil": "sanctuary",
+		"arrow_rain": "arrow_rain",
+		"vault_shot": "arrow_shoot",
+		"grimoire_barrage": "magic_orb",
+		"void_sigil": "magic_nova",
+		"armor_buff": "aura_buff",
+	}
+	var _sfx_id: String = String(_skill_sfx_map.get(skill_id, "skill"))
+	SfxPlayer.play_at(self, global_position, _sfx_id, 0.05)
 
 	var is_unarmed_cast: bool = (weapon_style == "unarmed")
 	var range_scale: float = 0.62 if is_unarmed_cast else 1.0
@@ -1198,7 +1454,7 @@ func _try_cast_skill(slot_idx: int) -> bool:
 	var col: Color = cfg.get("color", Color(1.5, 1.35, 0.72, 1.0))
 	var tree_skl_mult := float(_tree_mods.get("skill_dmg_mult", 1.0))
 	var unarmed_mult: float = 0.38 if is_unarmed_cast else 1.0
-	var dmg := maxi(3, int(roundf(float(cfg.get("damage", 18)) * skill_damage_mult * tree_skl_mult * unarmed_mult)))
+	var dmg := maxi(3, int(roundf(float(cfg.get("damage", 18)) * 0.80 * skill_damage_mult * tree_skl_mult * unarmed_mult)))
 	var kb := float(cfg.get("knockback", 180.0))
 	var stun := float(cfg.get("stun", 0.0))
 	var sname: String = String(cfg.get("name", "SKILL")).to_upper()
@@ -1690,10 +1946,11 @@ func _try_light_attack() -> bool:
 			p_col = Color(1.85, 0.95, 0.42, 1.0)
 		elif weapon_style == "crossbow":
 			p_col = Color(1.35, 1.55, 1.75, 1.0)
-		_fire_hero_projectile(facing_direction, attack_power + ammo_bonus, weapon_knockback, p_col)
+		var ranged_dmg: int = maxi(2, int(roundf(float(attack_power + ammo_bonus) * 0.84)))
+		_fire_hero_projectile(facing_direction, ranged_dmg, weapon_knockback, p_col)
 		_thrust_lunge_velocity = -facing_direction * (55.0 if weapon_style == "crossbow" else 24.0)
 		_squash_scale = Vector2(0.88, 1.12)
-		SfxPlayer.play(self, "skill" if weapon_style in ["staff", "wand", "book"] else "slash", 0.09)
+		SfxPlayer.play_at(self, global_position, "magic_orb" if weapon_style in ["staff", "wand", "book"] else "arrow_shoot", 0.08)
 		add_screen_shake(2.2 if weapon_style == "crossbow" else 1.1)
 		return true
 
@@ -1706,14 +1963,14 @@ func _try_light_attack() -> bool:
 	_swing_combo_idx = idx
 	_swing_is_spear = (weapon_style == "spear")
 
-	var base_windup := (0.15 if weapon_two_handed else 0.10) + (0.04 if idx == 2 else 0.0)
-	var base_active := (0.17 if weapon_two_handed else 0.13) + (0.02 if idx == 2 else 0.0)
-	var base_recov := (0.24 if weapon_two_handed else 0.16) + (0.06 if idx == 2 else 0.0)
+	var base_windup := (0.17 if weapon_two_handed else 0.12) + (0.04 if idx == 2 else 0.0)
+	var base_active := (0.18 if weapon_two_handed else 0.14) + (0.02 if idx == 2 else 0.0)
+	var base_recov := (0.27 if weapon_two_handed else 0.19) + (0.06 if idx == 2 else 0.0)
 	_swing_windup_timer = base_windup / spd_m
 	_swing_active_dur = base_active / spd_m
 	_swing_active_timer = 0.0
 	_swing_recovery_timer = base_recov / spd_m
-	_attack_cooldown_timer = 0.05 / spd_m
+	_attack_cooldown_timer = 0.07 / spd_m
 
 	_active_hitstop = COMBO_HITSTOPS[idx] * (1.45 if weapon_two_handed else 1.05)
 	_active_shake = COMBO_SHAKES[idx] * (1.4 if weapon_two_handed else 1.0)
@@ -1733,11 +1990,11 @@ func _try_light_attack() -> bool:
 	var emp_mult := 1.0
 	if _empowered_strike_timer > 0.0:
 		_empowered_strike_timer = 0.0
-		emp_mult = 1.55
+		emp_mult = 1.45
 		CombatVfx.spawn_popup(get_parent(), global_position, "COUNTER STRIKE!", Color(0.55, 0.98, 1.0, 1.0))
 		CombatVfx.spawn_sparks(get_parent(), global_position, facing_direction, Color(0.55, 0.98, 1.0, 1.0), 10, 1.2, 28.0, 64.0)
 
-	var combo_mult := 1.0 if idx == 0 else (1.18 if idx == 1 else 1.65)
+	var combo_mult := 0.82 if idx == 0 else (0.96 if idx == 1 else 1.30)
 	var atk_mult := float(_tree_mods.get("atk_mult", 1.0))
 	var kb_mult := float(_tree_mods.get("kb_mult", 1.0))
 	_sword_hitbox.damage = int(roundf(float(attack_power) * combo_mult * atk_mult * emp_mult))
@@ -1878,7 +2135,7 @@ func _cancel_heavy_charge() -> void:
 
 
 func _release_heavy_thrust() -> void:
-	var max_ct := 1.05 if weapon_style == "greatsword" else heavy_max_charge_time
+	var max_ct := 1.60 if weapon_style == "greatsword" else heavy_max_charge_time
 	var charge_ratio := clampf(_heavy_charge_time / max_ct, 0.0, 1.0)
 	var stage := _heavy_charge_stage
 	var is_full := charge_ratio >= 0.88 or stage >= 3
@@ -1897,8 +2154,9 @@ func _release_heavy_thrust() -> void:
 
 	var atk_mult := float(_tree_mods.get("atk_mult", 1.0)) * float(_tree_mods.get("heavy_dmg_mult", 1.0))
 	var kb_mult := float(_tree_mods.get("kb_mult", 1.0))
-	var max_mult := 3.85 if weapon_style == "greatsword" else 3.15
-	var dmg := int(roundf(float(attack_power) * lerpf(1.75, max_mult, charge_ratio) * atk_mult))
+	var min_mult: float = 1.12 if weapon_style == "greatsword" else 1.40
+	var max_mult: float = 2.05 if weapon_style == "greatsword" else 2.45
+	var dmg := int(roundf(float(attack_power) * lerpf(min_mult, max_mult, charge_ratio) * atk_mult))
 	var kb := lerpf(175.0, 275.0, charge_ratio) * kb_mult
 	_active_hitstop = 0.11 if (is_full and weapon_style == "greatsword") else (0.085 if is_full else 0.055)
 	_active_shake = 6.8 if (is_full and weapon_style == "greatsword") else (5.0 if is_full else 3.2)
@@ -1906,7 +2164,20 @@ func _release_heavy_thrust() -> void:
 	_active_slash_color = Color(1.0, 0.90, 0.36, 1.0) if is_full else Color(1.0, 0.60, 0.25, 0.95)
 	_active_posture_dmg = lerpf(32.0, 62.0, charge_ratio)
 	_attack_pivot.rotation = facing_direction.angle()
-	SfxPlayer.play(self, "heavy", 0.04)
+	var _heavy_sfx: String = "heavy"
+	if weapon_style == "greatsword":
+		_heavy_sfx = "earth_fissure"
+	elif weapon_style == "dual_swords":
+		_heavy_sfx = "whirlwind"
+	elif weapon_style == "daggers":
+		_heavy_sfx = "shadow_blink"
+	elif weapon_style in ["staff", "wand"]:
+		_heavy_sfx = "magic_nova"
+	elif weapon_style == "book":
+		_heavy_sfx = "magic_orb"
+	elif weapon_style in ["bow", "crossbow"]:
+		_heavy_sfx = "arrow_shoot"
+	SfxPlayer.play_at(self, global_position, _heavy_sfx, 0.04)
 
 	match weapon_style:
 		"greatsword", "melee_2h":
@@ -2161,7 +2432,7 @@ func modify_incoming_damage(amount: int) -> int:
 	if _ranged_partial_block_active:
 		_ranged_partial_block_active = false
 		ward_mult = 0.60
-	var hardcore_mult: float = 3.25
+	var hardcore_mult: float = 3.65
 	return maxi(1, int(roundf(float(amount) * hardcore_mult * (1.0 - reduction) * status_mult * ward_mult)))
 
 
@@ -2173,7 +2444,7 @@ func _apply_crit_and_legendary_on_hit(enemy_node: Node2D, base_dmg: int) -> void
 		return
 	var is_crit: bool = randf() < clampf(weapon_crit_chance, 0.0, 0.90)
 	if is_crit:
-		var crit_mult: float = 0.75 if _equipped_legendary_trait == "soul_crit" else 0.50
+		var crit_mult: float = 0.55 if _equipped_legendary_trait == "soul_crit" else 0.38
 		var crit_extra: int = maxi(4, int(roundf(float(base_dmg) * crit_mult)))
 		hc.take_damage(crit_extra)
 		CombatVfx.spawn_popup(get_parent(), enemy_node.global_position + Vector2(0.0, -14.0), "CRIT +%d!" % crit_extra, Color(1.0, 0.88, 0.25, 1.0))
@@ -2194,8 +2465,10 @@ func _trigger_legendary_weapon_trait(enemy_node: Node2D, base_dmg: int) -> void:
 			if _health != null and _health.has_method("heal"):
 				var heal_amt: int = maxi(3, int(roundf(float(base_dmg) * 0.22)))
 				_health.heal(heal_amt)
+				SfxPlayer.play_at(self, global_position, "heal", 0.08, -2.5)
 				CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0.0, -14.0), "+%d HP" % heal_amt, Color(0.95, 0.35, 0.45, 1.0))
 		"ignite":
+			SfxPlayer.play_at(self, enemy_node.global_position, "fire_ignite", 0.07, -1.5)
 			var burn_dmg: int = maxi(6, int(roundf(float(base_dmg) * 0.25)))
 			if hc != null and hc.has_method("take_damage"):
 				hc.take_damage(burn_dmg)
@@ -2204,6 +2477,7 @@ func _trigger_legendary_weapon_trait(enemy_node: Node2D, base_dmg: int) -> void:
 			CombatVfx.spawn_sparks(get_parent(), enemy_node.global_position, Vector2.UP, Color(1.0, 0.48, 0.14, 1.0), 8, 1.8, 28.0, 66.0)
 			CombatVfx.spawn_popup(get_parent(), enemy_node.global_position + Vector2(0.0, -20.0), "IGNITE!", Color(1.0, 0.52, 0.16, 1.0))
 		"frostbite":
+			SfxPlayer.play_at(self, enemy_node.global_position, "frost_shatter", 0.07, -1.5)
 			var frost_dmg: int = maxi(5, int(roundf(float(base_dmg) * 0.20)))
 			if hc != null and hc.has_method("take_damage"):
 				hc.take_damage(frost_dmg)
@@ -2225,6 +2499,7 @@ func _trigger_legendary_weapon_trait(enemy_node: Node2D, base_dmg: int) -> void:
 					if ohc != null and ohc.has_method("take_damage"):
 						ohc.take_damage(arc_dmg)
 						CombatVfx.spawn_ring(get_parent(), o2.global_position, Color(0.45, 0.92, 1.0, 1.0), 4.0, 20.0, 0.15)
+						SfxPlayer.play_at(self, o2.global_position, "lightning_arc", 0.08, -1.5)
 						CombatVfx.spawn_popup(get_parent(), o2.global_position + Vector2(0.0, -14.0), "CHAIN -%d" % arc_dmg, Color(0.55, 0.95, 1.0, 1.0))
 						hits += 1
 						if hits >= 2:
@@ -2236,8 +2511,10 @@ func _trigger_legendary_weapon_trait(enemy_node: Node2D, base_dmg: int) -> void:
 					var exec_dmg: int = maxi(10, int(roundf(float(base_dmg) * 0.45)))
 					hc.take_damage(exec_dmg)
 					CombatVfx.spawn_ring(get_parent(), enemy_node.global_position, Color(1.0, 0.22, 0.26, 1.0), 6.0, 28.0, 0.18)
+					SfxPlayer.play_at(self, enemy_node.global_position, "holy_smite", 0.05)
 					CombatVfx.spawn_popup(get_parent(), enemy_node.global_position + Vector2(0.0, -22.0), "EXECUTE +%d!" % exec_dmg, Color(1.0, 0.28, 0.28, 1.0))
 		"venom":
+			SfxPlayer.play_at(self, enemy_node.global_position, "venom_hiss", 0.07, -1.5)
 			if hc != null and hc.has_method("take_damage"):
 				hc.take_damage(6)
 			if se != null and se.has_method("apply_effect"):
@@ -2246,6 +2523,7 @@ func _trigger_legendary_weapon_trait(enemy_node: Node2D, base_dmg: int) -> void:
 			CombatVfx.spawn_sparks(get_parent(), enemy_node.global_position, Vector2.UP, Color(0.68, 0.30, 0.96, 1.0), 7, 1.5, 22.0, 56.0)
 			CombatVfx.spawn_popup(get_parent(), enemy_node.global_position + Vector2(0.0, -20.0), "VENOM!", Color(0.74, 0.38, 1.0, 1.0))
 		"mana_surge":
+			SfxPlayer.play_at(self, global_position, "aura_buff", 0.08, -2.5)
 			current_mana = minf(max_mana, current_mana + 14.0)
 			mana_changed.emit(current_mana, max_mana)
 			var surge_dmg: int = maxi(5, int(roundf(float(base_dmg) * 0.18)))
@@ -2431,9 +2709,11 @@ func apply_custom_appearance(app: Dictionary) -> void:
 		return
 	var custom_tex := AppearanceData.build_character_sheet(app)
 	if custom_tex != null:
+		_stand_sheet_tex = custom_tex
 		_visual.texture = custom_tex
 		_visual.hframes = 4
 		_visual.vframes = 3
+	_roll_sheet_tex = AppearanceData.build_roll_sheet(app)
 	var skin_idx: int = int(app.get("skin", 0))
 	var tunic_idx: int = int(app.get("tunic_color", 0))
 	if skin_idx >= 0 and skin_idx < AppearanceData.SKIN_TONES.size():
@@ -2670,6 +2950,8 @@ func _update_camera_shake(delta: float) -> void:
 	else:
 		_shake_strength = 0.0
 	_camera.offset = _camera.offset.lerp(look_offset, minf(1.0, delta * 8.0)) + shake_offset
+	var target_z: float = clampf(GameSettings.camera_zoom, GameSettings.ZOOM_MIN, GameSettings.ZOOM_MAX) + _parry_zoom_bonus
+	_camera.zoom = Vector2(target_z, target_z)
 
 
 func _apply_hitstop(duration: float) -> void:
@@ -2692,8 +2974,17 @@ func _update_visuals() -> void:
 		elif _is_rolling:
 			_visual.self_modulate = COLOR_ROLL
 			var roll_progress := 1.0 - clampf(_roll_timer / maxf(0.01, roll_duration), 0.0, 1.0)
-			var spin_dir := 1.0 if _roll_direction.x >= 0.0 else -1.0
-			_visual.rotation = roll_progress * TAU * spin_dir
+			_visual.rotation = 0.0
+			if _roll_sheet_tex != null:
+				if _visual.texture != _roll_sheet_tex:
+					_visual.texture = _roll_sheet_tex
+					_visual.hframes = 4
+					_visual.vframes = 1
+				var rframe: int = clampi(int(floorf(roll_progress * 4.0)), 0, 3)
+				_visual.frame_coords = Vector2i(rframe, 0)
+				_visual.flip_h = _roll_direction.x < 0.0
+				_visual.position = Vector2(0.0, -13.0 - sin(roll_progress * PI) * 2.5)
+				_visual.scale = Vector2(1.04, 0.96)
 		elif _is_guarding and _parry_window_timer > 0.0:
 			_visual.self_modulate = COLOR_PARRY_READY
 		elif _is_charging_heavy:
@@ -2724,17 +3015,26 @@ func _update_visuals() -> void:
 			dir_row = 0
 			face_flip = false
 
-		if _visual.hframes == 4 and _visual.vframes == 3:
-			_visual.frame_coords = Vector2i(anim_frame, dir_row)
-			_visual.flip_h = face_flip
-		elif _visual.hframes == 4:
-			_visual.frame = anim_frame
-			if absf(look_dir.x) > 0.1:
-				_visual.flip_h = look_dir.x < 0.0
-
 		if not _is_rolling:
+			if _stand_sheet_tex != null and _visual.texture != _stand_sheet_tex:
+				_visual.texture = _stand_sheet_tex
+				_visual.hframes = 4
+				_visual.vframes = 3
+			if _visual.hframes == 4 and _visual.vframes == 3:
+				_visual.frame_coords = Vector2i(anim_frame, dir_row)
+				_visual.flip_h = face_flip
+			elif _visual.hframes == 4:
+				_visual.frame = anim_frame
+				if absf(look_dir.x) > 0.1:
+					_visual.flip_h = look_dir.x < 0.0
+
 			var lunge_off := (facing_direction * 2.6) if (_is_attacking or _is_dash_stabbing) else Vector2.ZERO
-			if _is_attacking or _is_dash_stabbing:
+			if _parry_pose_timer > 0.0:
+				var brace_dir: float = 1.0 if look_dir.x >= 0.0 else -1.0
+				_visual.rotation = -0.14 * brace_dir
+				_visual.position = Vector2(-look_dir.x * 2.0, -15.0)
+				_visual.scale = _squash_scale
+			elif _is_attacking or _is_dash_stabbing:
 				_visual.rotation = clampf(facing_direction.x * 0.14, -0.14, 0.14)
 				_visual.position = Vector2(lunge_off.x, -15.0 + lunge_off.y * 0.45)
 				_visual.scale = _squash_scale
@@ -2995,7 +3295,7 @@ func apply_equipment_from_inventory(inv: Node) -> void:
 	_weapon_buff_descs.clear()
 	for bd in arm.get("weapon_buff_descs", []):
 		_weapon_buff_descs.append(String(bd))
-	_armor_damage_reduction = clampf(float(arm.get("armor", 0)) * 0.012, 0.0, 0.55)
+	_armor_damage_reduction = clampf(float(arm.get("armor", 0)) * 0.010, 0.0, 0.46)
 	var active_set: String = String(arm.get("active_set", ""))
 	var sb: Dictionary = ItemData.get_set_bonus(active_set) if active_set != "" else {}
 	_armor_move_mult = float(sb.get("move_mult", 1.0))
@@ -3034,15 +3334,15 @@ func apply_equipment_from_inventory(inv: Node) -> void:
 
 func apply_skill_tree_passives(mods: Dictionary) -> void:
 	_tree_mods = mods.duplicate()
-	move_speed = 74.0 * float(mods.get("move_mult", 1.0))
+	move_speed = 62.0 * float(mods.get("move_mult", 1.0))
 	sprint_stamina_cost_per_sec = 18.0 * float(mods.get("sprint_cost_mult", 1.0))
 	roll_stamina_cost = 24.0 * float(mods.get("roll_cost_mult", 1.0))
-	roll_cooldown = maxf(0.24, 0.46 - float(mods.get("roll_cd_sub", 0.0)))
-	roll_duration = 0.30 + float(mods.get("roll_dur_add", 0.0))
+	roll_cooldown = maxf(0.32, 0.56 - float(mods.get("roll_cd_sub", 0.0)))
+	roll_duration = 0.34 + float(mods.get("roll_dur_add", 0.0))
 	parry_window = 0.28 + float(mods.get("parry_bonus", 0.0))
-	heavy_max_charge_time = 0.80 * float(mods.get("heavy_charge_mult", 1.0))
+	heavy_max_charge_time = 0.88 * float(mods.get("heavy_charge_mult", 1.0))
 	block_stamina_multiplier = 0.85 * float(mods.get("block_mult", 1.0))
-	stamina_regen_rate = 36.0 * float(mods.get("stam_regen_mult", 1.0))
+	stamina_regen_rate = 34.0 * float(mods.get("stam_regen_mult", 1.0))
 	mana_regen_rate = 12.0 * float(mods.get("mana_regen_mult", 1.0))
 
 	var new_max_mana := 100.0 + float(mods.get("bonus_mana", 0.0))
@@ -3121,26 +3421,37 @@ func _update_parry_indicator() -> void:
 				best_parry_dist = dist
 				best_parry = enemy
 
-	# Also check ALL incoming enemy projectiles / arrows / bolts about to hit the Hero!
+	# Class-specific projectile parry windows:
+	# Mage: medium arcane barrier range; Ranger (bow/daggers): tight last-moment window; Knight: perfect-block range.
+	var arch: String = _get_parry_archetype()
+	var proj_max_dist: float = 115.0 if arch == "mage" else (56.0 if (arch == "ranger_bow" or arch == "ranger_dagger") else 110.0)
+	var proj_max_tti: float = 0.75 if arch == "mage" else (0.36 if (arch == "ranger_bow" or arch == "ranger_dagger") else 0.72)
 	var best_proj: Node2D = null
 	var best_proj_dist := INF
 	for pnode in get_tree().get_nodes_in_group("enemy_projectile"):
 		var proj := pnode as Node2D
 		if proj == null or not is_instance_valid(proj):
 			continue
-		if proj.has_method("is_threatening") and bool(proj.is_threatening(global_position, 136.0)):
+		if proj.has_method("is_threatening") and bool(proj.is_threatening(global_position, proj_max_dist, proj_max_tti)):
 			var pdist := global_position.distance_to(proj.global_position)
 			if pdist < best_proj_dist:
 				best_proj_dist = pdist
 				best_proj = proj
 
-	_counter_target = null if _is_ranged_weapon() else best_parry
+	_counter_target = best_parry if arch == "knight" else null
 	_counter_projectile = best_proj
 	_unblockable_threat = best_unblock
 
 	if _unblockable_threat != null and (_counter_target == null or best_unblock_dist <= best_parry_dist) and _counter_projectile == null:
+		var u_off: float = -42.0 if _unblockable_threat.is_in_group("boss") else -26.0
+		_parry_indicator.global_position = _unblockable_threat.global_position + Vector2(0.0, u_off)
 		_parry_indicator.set_active(true, "unblockable")
-	elif _counter_target != null or _counter_projectile != null:
+	elif _counter_target != null:
+		var p_off: float = -42.0 if _counter_target.is_in_group("boss") else -26.0
+		_parry_indicator.global_position = _counter_target.global_position + Vector2(0.0, p_off)
+		_parry_indicator.set_active(true, "parry")
+	elif _counter_projectile != null:
+		_parry_indicator.global_position = _counter_projectile.global_position + Vector2(0.0, -18.0)
 		_parry_indicator.set_active(true, "parry")
 	else:
 		_parry_indicator.set_active(false)
@@ -3205,11 +3516,18 @@ func _apply_perfect_dodge_slowmo(duration: float) -> void:
 	_slowmo_active = false
 
 
-func _apply_parry_slowmo(duration: float = 0.28) -> void:
+func _apply_parry_slowmo(duration: float = 0.40) -> void:
 	if _slowmo_active:
 		return
 	_slowmo_active = true
-	Engine.time_scale = 0.22
+	Engine.time_scale = 0.16
+	if _parry_zoom_tween != null and _parry_zoom_tween.is_running():
+		_parry_zoom_tween.kill()
+	_parry_zoom_tween = create_tween()
+	_parry_zoom_tween.set_ignore_time_scale(true)
+	_parry_zoom_tween.tween_property(self, "_parry_zoom_bonus", 0.16, 0.10).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	_parry_zoom_tween.tween_interval(maxf(0.08, duration - 0.14))
+	_parry_zoom_tween.tween_property(self, "_parry_zoom_bonus", 0.0, 0.22).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_SINE)
 	await get_tree().create_timer(duration, true, false, true).timeout
 	if not _hitstop_active:
 		Engine.time_scale = 1.0
@@ -3313,72 +3631,118 @@ func play_dig_out_revive() -> void:
 	if _hurtbox != null:
 		_hurtbox.is_invincible = true
 
-	# Earthen mound & cracked soil pit in Haven as Hero claws back out of the ground
+	# Slow, dramatic curse-revival: crisp pixel-art cracked rift & disturbed earth in Haven
+	SfxPlayer.play_at(self, global_position, "curse_revive", 0.03)
 	var mound := Node2D.new()
 	mound.name = "ReviveSoilMound"
 	mound.z_index = -1
-	mound.position = Vector2(0.0, 2.0)
+	mound.position = Vector2(0.0, 3.0)
 	add_child(mound)
 
-	var pit := Polygon2D.new()
-	pit.color = Color(0.14, 0.10, 0.07, 0.94)
-	pit.polygon = PackedVector2Array([
-		Vector2(-11.0, -1.0), Vector2(-6.0, -5.0), Vector2(6.0, -5.0), Vector2(11.0, -1.0),
-		Vector2(11.0, 3.0), Vector2(5.0, 6.0), Vector2(-5.0, 6.0), Vector2(-11.0, 3.0),
-	])
-	mound.add_child(pit)
+	var pit_img := Image.create(32, 16, false, Image.FORMAT_RGBA8)
+	pit_img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var col_rim_dark := Color(0.14, 0.09, 0.08, 1.0)
+	var col_rim := Color(0.26, 0.17, 0.14, 1.0)
+	var col_rim_hi := Color(0.36, 0.25, 0.19, 1.0)
+	var col_pit := Color(0.07, 0.04, 0.11, 1.0)
+	for py in range(16):
+		for px in range(32):
+			var dx: float = (float(px) - 15.5) / 14.5
+			var dy: float = (float(py) - 8.0) / 6.2
+			var d2: float = dx * dx + dy * dy
+			if d2 <= 0.56:
+				pit_img.set_pixel(px, py, col_pit)
+			elif d2 <= 0.92:
+				var c_r: Color = col_rim_hi if (py < 7 and (px + py) % 3 == 0) else (col_rim_dark if py >= 11 else col_rim)
+				pit_img.set_pixel(px, py, c_r)
+			elif d2 <= 1.06 and ((px * 5 + py * 3) % 4 != 0):
+				pit_img.set_pixel(px, py, col_rim_dark)
+	var pit_spr := Sprite2D.new()
+	pit_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	pit_spr.texture = ImageTexture.create_from_image(pit_img)
+	mound.add_child(pit_spr)
 
-	var rim := Polygon2D.new()
-	rim.color = Color(0.32, 0.22, 0.14, 0.92)
-	rim.polygon = PackedVector2Array([
-		Vector2(-13.0, 1.0), Vector2(-8.0, -2.0), Vector2(8.0, -2.0), Vector2(13.0, 1.0),
-		Vector2(10.0, 5.0), Vector2(-10.0, 5.0),
-	])
-	mound.add_child(rim)
+	var rune_img := Image.create(24, 12, false, Image.FORMAT_RGBA8)
+	rune_img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	for ry in range(12):
+		for rx in range(24):
+			var rdx: float = (float(rx) - 11.5) / 9.5
+			var rdy: float = (float(ry) - 5.5) / 4.2
+			var rd2: float = rdx * rdx + rdy * rdy
+			if rd2 <= 0.72 and ((rx + ry) % 2 == 0 or rd2 <= 0.30):
+				rune_img.set_pixel(rx, ry, Color(1.0, 1.0, 1.0, 1.0))
+	var rune_glow := Sprite2D.new()
+	rune_glow.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	rune_glow.texture = ImageTexture.create_from_image(rune_img)
+	rune_glow.modulate = Color(0.58, 0.24, 0.88, 0.78)
+	mound.add_child(rune_glow)
 
 	var orig_vis_pos: Vector2 = _visual.position if _visual != null else Vector2(0.0, -11.0)
 	var orig_vis_scale: Vector2 = _visual.scale if _visual != null else Vector2.ONE
 	var orig_vis_mod: Color = _visual.modulate if _visual != null else Color.WHITE
 
 	if _visual != null:
-		_visual.position = Vector2(orig_vis_pos.x, orig_vis_pos.y + 15.0)
-		_visual.scale = Vector2(0.76, 0.14)
-		_visual.modulate = Color(0.46, 0.36, 0.28, 0.85)
+		_visual.position = Vector2(orig_vis_pos.x, orig_vis_pos.y + 16.0)
+		_visual.scale = Vector2(orig_vis_scale.x * 1.12, orig_vis_scale.y * 0.12)
+		_visual.modulate = Color(0.56, 0.36, 0.84, 0.86)
 
-	# Phase 1: Hands break through the dirt (first heave)
-	SfxPlayer.play(self, "step_grass", 0.06)
-	add_screen_shake(2.4)
-	CombatVfx.spawn_sparks(get_parent(), global_position + Vector2(0.0, 2.0), Vector2.UP, Color(0.42, 0.28, 0.16, 0.96), 10, 1.4, 22.0, 54.0)
+	# Phase 1 (0.52s): Ground cracks open & cursed violet aura pulses beneath
+	SfxPlayer.play(self, "step_grass", 0.05)
+	add_screen_shake(2.2)
+	CombatVfx.spawn_attack_light(get_parent(), global_position + Vector2(0.0, 3.0), Color(0.64, 0.28, 0.96, 1.0), 1.4, 2.1, 1.85)
+	CombatVfx.spawn_ring(get_parent(), global_position + Vector2(0.0, 3.0), Color(0.62, 0.28, 0.95, 0.85), 4.0, 30.0, 0.56)
+	CombatVfx.spawn_sparks(get_parent(), global_position + Vector2(0.0, 3.0), Vector2.UP, Color(0.64, 0.34, 0.94, 0.95), 10, 1.5, 14.0, 38.0)
+	var tw0 := create_tween()
+	tw0.tween_property(rune_glow, "modulate", Color(0.84, 0.46, 1.0, 0.96), 0.52).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	await tw0.finished
+	if not is_instance_valid(self):
+		return
+
+	# Phase 2 (0.90s): Slow, heavy first heave halfway out of the cursed earth
+	add_screen_shake(2.6)
+	CombatVfx.spawn_sparks(get_parent(), global_position + Vector2(0.0, 2.0), Vector2.UP, Color(0.46, 0.32, 0.24, 0.96), 10, 1.4, 18.0, 48.0)
 	var tw1 := create_tween()
 	tw1.set_parallel(true)
 	if _visual != null:
-		tw1.tween_property(_visual, "position:y", orig_vis_pos.y + 6.5, 0.30).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-		tw1.tween_property(_visual, "scale", Vector2(0.92, 0.62), 0.30).set_ease(Tween.EASE_OUT)
-		tw1.tween_property(_visual, "modulate", Color(0.78, 0.72, 0.66, 1.0), 0.30)
+		tw1.tween_property(_visual, "position:y", orig_vis_pos.y + 6.5, 0.90).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw1.tween_property(_visual, "scale", Vector2(orig_vis_scale.x * 1.04, orig_vis_scale.y * 0.60), 0.90).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw1.tween_property(_visual, "modulate", Color(0.76, 0.60, 0.92, 0.96), 0.90)
+		var tw_sh := create_tween()
+		tw_sh.tween_property(_visual, "position:x", orig_vis_pos.x - 1.2, 0.16)
+		tw_sh.tween_property(_visual, "position:x", orig_vis_pos.x + 1.2, 0.18)
+		tw_sh.tween_property(_visual, "position:x", orig_vis_pos.x - 0.8, 0.18)
+		tw_sh.tween_property(_visual, "position:x", orig_vis_pos.x, 0.18)
 	await tw1.finished
+	if not is_instance_valid(self):
+		return
 
-	# Phase 2: Second heave — pull fully out of the earth & shake off soil
-	SfxPlayer.play(self, "roll", 0.06)
-	add_screen_shake(3.2)
-	CombatVfx.spawn_sparks(get_parent(), global_position, Vector2.UP, Color(0.50, 0.34, 0.20, 0.96), 14, PI, 26.0, 66.0)
-	CombatVfx.spawn_ring(get_parent(), global_position, Color(0.76, 0.92, 0.62, 0.85), 5.0, 28.0, 0.28)
-	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0.0, -14.0), "RISEN AGAIN", Color(0.90, 0.86, 0.62, 1.0))
+	# Phase 3 (0.82s): Slow final rise to full stature as curse embers lift off
+	SfxPlayer.play(self, "roll", 0.05)
+	add_screen_shake(3.4)
+	CombatVfx.spawn_sparks(get_parent(), global_position, Vector2.UP, Color(0.78, 0.52, 1.0, 1.0), 16, PI, 22.0, 58.0)
+	CombatVfx.spawn_ring(get_parent(), global_position, Color(0.76, 0.42, 1.0, 0.90), 6.0, 38.0, 0.54)
+	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0.0, -16.0), "REVIVED BY THE CURSE", Color(0.84, 0.64, 1.0, 1.0))
 	var tw2 := create_tween()
 	tw2.set_parallel(true)
 	if _visual != null:
-		tw2.tween_property(_visual, "position:y", orig_vis_pos.y - 2.0, 0.26).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-		tw2.tween_property(_visual, "scale", Vector2(1.12, 0.88), 0.22).set_ease(Tween.EASE_OUT)
-		tw2.tween_property(_visual, "modulate", orig_vis_mod, 0.26)
+		tw2.tween_property(_visual, "position:y", orig_vis_pos.y - 1.5, 0.82).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw2.tween_property(_visual, "scale", Vector2(orig_vis_scale.x * 0.96, orig_vis_scale.y * 1.06), 0.82).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		tw2.tween_property(_visual, "modulate", orig_vis_mod, 0.78)
 	await tw2.finished
+	if not is_instance_valid(self):
+		return
 
-	# Phase 3: Land cleanly in stance & settle dirt mound
+	# Phase 4 (0.38s): Settle into stance while cursed rift slowly fades closed
 	var tw3 := create_tween()
 	tw3.set_parallel(true)
 	if _visual != null:
-		tw3.tween_property(_visual, "position:y", orig_vis_pos.y, 0.14).set_ease(Tween.EASE_OUT)
-		tw3.tween_property(_visual, "scale", orig_vis_scale, 0.16).set_ease(Tween.EASE_OUT)
-	tw3.tween_property(mound, "modulate:a", 0.0, 0.36)
+		tw3.tween_property(_visual, "position", orig_vis_pos, 0.38).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw3.tween_property(_visual, "scale", orig_vis_scale, 0.38).set_ease(Tween.EASE_OUT)
+	if is_instance_valid(mound):
+		tw3.tween_property(mound, "modulate:a", 0.0, 0.76)
 	await tw3.finished
+	if not is_instance_valid(self):
+		return
 
 	if is_instance_valid(mound):
 		mound.queue_free()

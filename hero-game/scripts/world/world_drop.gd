@@ -234,7 +234,7 @@ func _refresh_tooltip_text() -> void:
 	if _tooltip_lbl == null:
 		return
 	if drop_kind == "coin":
-		_tooltip_lbl.text = "+%dC" % amount
+		_tooltip_lbl.text = "+%d" % amount
 		return
 	if drop_kind == "xp":
 		_tooltip_lbl.text = "+%d XP" % amount
@@ -343,7 +343,7 @@ func _collect(hero: Node2D) -> void:
 				prog.gold += amount
 				prog.progression_changed.emit()
 			SfxPlayer.play(self, "coin", 0.10, -2.0)
-			CombatVfx.spawn_popup(world, hero.global_position, "+%dC" % amount, Color(1.0, 0.9, 0.38, 1.0))
+			CombatVfx.spawn_icon_popup(world, hero.global_position, UiTheme.get_resource_icon("gold"), "+%d" % amount, Color(1.0, 0.9, 0.38, 1.0))
 		elif drop_kind == "xp":
 			if prog != null and prog.has_method("grant_rewards"):
 				prog.grant_rewards(amount, 0, 0, 0, hero.global_position)

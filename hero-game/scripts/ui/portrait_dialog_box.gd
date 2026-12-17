@@ -26,6 +26,8 @@ var _portrait_anim_t: float = 0.0
 var _talk_bounce: float = 0.0
 var _bust_base_pos: Vector2 = Vector2(-196.0, -154.0)
 
+var _frame: PanelContainer = null
+var _name_pill: PanelContainer = null
 var _name_icon_rect: TextureRect = null
 var _name_lbl: Label = null
 var _hearts_pill: PanelContainer = null
@@ -40,6 +42,7 @@ var _status_lbl: Label = null
 var _btn_row: HBoxContainer = null
 var _advance_badge: PanelContainer = null
 var _advance_lbl: Label = null
+var _box_height: float = 52.0
 
 var _beats: Array = []
 var _beat_idx: int = 0
@@ -68,15 +71,16 @@ func _process(delta: float) -> void:
 	# Subtle alive breathing & gentle hop on new dialogue beat
 	var breath: float = sin(_portrait_anim_t * 2.4)
 	var talk_hop: float = sin(_talk_bounce * PI) * 3.0
-	_bust_rect.pivot_offset = Vector2(36.0, 72.0)
-	_bust_rect.offset_top = -164.0 - breath * 1.0 - talk_hop
-	_bust_rect.offset_bottom = -92.0 - breath * 1.0 - talk_hop
+	var bust_base_bot: float = -(_box_height + 24.0)
+	_bust_rect.pivot_offset = Vector2(34.0, 68.0)
+	_bust_rect.offset_top = bust_base_bot - 68.0 - breath * 1.0 - talk_hop
+	_bust_rect.offset_bottom = bust_base_bot - breath * 1.0 - talk_hop
 	_bust_rect.scale = Vector2(1.0 - breath * 0.008, 1.0 + breath * 0.012)
 
 	if _advance_badge != null and _advance_badge.visible:
-		var pulse: float = sin(_portrait_anim_t * 6.0) * 1.2
-		_advance_badge.offset_bottom = -18.0 + pulse
-		_advance_badge.offset_top = -31.0 + pulse
+		var pulse: float = sin(_portrait_anim_t * 6.0) * 1.0
+		_advance_badge.offset_bottom = -14.0 + pulse
+		_advance_badge.offset_top = -25.0 + pulse
 
 
 func _input(event: InputEvent) -> void:
@@ -118,6 +122,8 @@ func open_for_npc(p_name: String, p_role: String, p_title: String, explicit_id: 
 	_role_title = p_title
 	if explicit_id != "":
 		_npc_id = explicit_id.to_lower()
+	elif p_name.to_lower().strip_edges() in ["orin", "tamsin", "bramwell", "sera", "doran"]:
+		_npc_id = p_name.to_lower().strip_edges()
 	elif p_role == "firekeeper":
 		_npc_id = "lyraen"
 	elif p_role == "blacksmith":
@@ -269,6 +275,7 @@ func _apply_beat_display(speaker: String, expr: String, text: String) -> void:
 
 	_set_dialog_text(text)
 	_refresh_beat_footer()
+	_fit_compact_layout(text)
 
 
 func _refresh_beat_footer() -> void:
@@ -358,16 +365,19 @@ func _offer_npc_quest() -> void:
 	if qm == null:
 		return
 	var lore: Dictionary = RelationshipManager.NPC_LORE.get(_npc_id, RelationshipManager.NPC_LORE["lyraen"])
-	var hearts: int = RelationshipManager.get_hearts(_npc_id)
-	var use_perm: bool = (hearts >= 2)
-	var qdef: Dictionary = lore["perm_quest"] if use_perm else lore["run_favor"]
-	if qm.has_method("register_and_accept_quest"):
-		var msg: String = String(qm.call("register_and_accept_quest", qdef, use_perm))
-		_status_override = msg
-		SfxPlayer.play(self, "quest", 0.02)
+	var bq_v: Variant = lore.get("board_quests", [])
+	var board_quests: Array = bq_v as Array if typeof(bq_v) == TYPE_ARRAY else []
+	if qm.has_method("unlock_quest_from_npc"):
+		var res_v: Variant = qm.call("unlock_quest_from_npc", _npc_id, _npc_name, board_quests)
+		var res: Dictionary = res_v as Dictionary if typeof(res_v) == TYPE_DICTIONARY else {}
+		var did_unlock: bool = bool(res.get("unlocked", false))
+		_status_override = String(res.get("msg", ""))
+		SfxPlayer.play(self, "quest" if did_unlock else "click", 0.02)
+		var npc_line: String = String(res.get("desc", "Check Haven's Quest Board when you're ready!"))
+		var hero_line: String = "Got it! I'll check the Quest Board back in Haven and take that contract." if did_unlock else "Understood—I'll check the Quest Board in Haven."
 		_start_beats([
-			{"speaker": "npc", "expr": "warm" if use_perm else "serious", "text": String(qdef["desc"])},
-			{"speaker": "hero", "expr": "happy", "text": "Leave it to me! I'll get it done and make it back before the embers cool."},
+			{"speaker": "npc", "expr": "warm" if did_unlock else "neutral", "text": npc_line},
+			{"speaker": "hero", "expr": "happy" if did_unlock else "neutral", "text": hero_line},
 		])
 
 
@@ -525,53 +535,57 @@ func _build_ui() -> void:
 	_bust_rect.anchor_right = 0.5
 	_bust_rect.anchor_top = 1.0
 	_bust_rect.anchor_bottom = 1.0
-	_bust_rect.offset_left = -196.0
-	_bust_rect.offset_right = -124.0
-	_bust_rect.offset_top = -164.0
-	_bust_rect.offset_bottom = -92.0
+	_bust_rect.offset_left = -180.0
+	_bust_rect.offset_right = -112.0
+	_bust_rect.offset_top = -144.0
+	_bust_rect.offset_bottom = -76.0
 	_bust_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_bust_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_bust_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_bust_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_bust_rect)
 
-	# 2) Compact Bottom-Middle Parchment Dialogue Box (384x76 centered on 640x360)
-	var frame := PanelContainer.new()
-	frame.anchor_left = 0.5
-	frame.anchor_right = 0.5
-	frame.anchor_top = 1.0
-	frame.anchor_bottom = 1.0
-	frame.offset_left = -192.0
-	frame.offset_right = 192.0
-	frame.offset_top = -86.0
-	frame.offset_bottom = -10.0
-	UiTheme.apply_to_control(frame)
-	frame.add_theme_stylebox_override("panel", _make_mistria_box_style())
-	frame.gui_input.connect(func(ev: InputEvent) -> void:
+	# 2) Bottom-Middle Parchment Dialogue Box (376px wide, generous margins clear of torn borders)
+	_frame = PanelContainer.new()
+	_frame.anchor_left = 0.5
+	_frame.anchor_right = 0.5
+	_frame.anchor_top = 1.0
+	_frame.anchor_bottom = 1.0
+	_frame.offset_left = -188.0
+	_frame.offset_right = 188.0
+	_frame.offset_top = -76.0
+	_frame.offset_bottom = -8.0
+	UiTheme.apply_to_control(_frame)
+	var dlg_box_sb: StyleBox = _make_mistria_box_style().duplicate()
+	dlg_box_sb.content_margin_left = 20.0
+	dlg_box_sb.content_margin_right = 20.0
+	dlg_box_sb.content_margin_top = 15.0
+	dlg_box_sb.content_margin_bottom = 13.0
+	_frame.add_theme_stylebox_override("panel", dlg_box_sb)
+	_frame.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 			_handle_advance_input()
 	)
-	add_child(frame)
+	add_child(_frame)
 
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 3)
-	frame.add_child(col)
+	col.add_theme_constant_override("separation", 5)
+	_frame.add_child(col)
 
 	_body_lbl = Label.new()
 	_body_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_body_lbl.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_body_lbl.add_theme_font_override("font", UiTheme.get_readable_dialogue_font())
 	_body_lbl.add_theme_font_size_override("font_size", 6)
-	_body_lbl.add_theme_color_override("font_color", Color(0.17, 0.11, 0.07, 1.0))
-	_body_lbl.add_theme_color_override("font_shadow_color", Color(0.98, 0.94, 0.84, 0.45))
-	_body_lbl.add_theme_constant_override("shadow_offset_x", 0)
-	_body_lbl.add_theme_constant_override("shadow_offset_y", 1)
-	_body_lbl.add_theme_constant_override("line_spacing", 2)
+	_body_lbl.add_theme_color_override("font_color", Color(0.20, 0.13, 0.08, 0.96))
+	_body_lbl.add_theme_constant_override("line_spacing", 3)
 	col.add_child(_body_lbl)
 
 	var footer := HBoxContainer.new()
-	footer.add_theme_constant_override("separation", 6)
+	footer.add_theme_constant_override("separation", 5)
 	col.add_child(footer)
 
 	_status_lbl = Label.new()
@@ -581,27 +595,34 @@ func _build_ui() -> void:
 	footer.add_child(_status_lbl)
 
 	_btn_row = HBoxContainer.new()
-	_btn_row.add_theme_constant_override("separation", 4)
+	_btn_row.add_theme_constant_override("separation", 3)
 	footer.add_child(_btn_row)
 
-	# 3) Tucked Top-Left Nameplate Pill Tab ([♥] Name) sitting cleanly above the box top lip
-	var name_pill := PanelContainer.new()
-	name_pill.anchor_left = 0.5
-	name_pill.anchor_right = 0.5
-	name_pill.anchor_top = 1.0
-	name_pill.anchor_bottom = 1.0
-	name_pill.offset_left = -184.0
-	name_pill.offset_top = -102.0
-	name_pill.offset_bottom = -85.0
-	UiTheme.apply_to_control(name_pill)
-	name_pill.add_theme_stylebox_override("panel", _make_name_pill_style())
-	name_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(name_pill)
+	# 3) Snug Top-Left Nameplate Pill Tab ([♥] Name) — auto-fits text width with zero dead space
+	_name_pill = PanelContainer.new()
+	_name_pill.anchor_left = 0.5
+	_name_pill.anchor_right = 0.5
+	_name_pill.anchor_top = 1.0
+	_name_pill.anchor_bottom = 1.0
+	_name_pill.grow_horizontal = Control.GROW_DIRECTION_END
+	_name_pill.offset_left = -168.0
+	_name_pill.offset_right = -168.0
+	_name_pill.offset_top = -74.0
+	_name_pill.offset_bottom = -59.0
+	UiTheme.apply_to_control(_name_pill)
+	var tight_name_sb: StyleBox = _make_name_pill_style().duplicate()
+	tight_name_sb.content_margin_left = 5.0
+	tight_name_sb.content_margin_right = 6.0
+	tight_name_sb.content_margin_top = 2.0
+	tight_name_sb.content_margin_bottom = 2.0
+	_name_pill.add_theme_stylebox_override("panel", tight_name_sb)
+	_name_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_name_pill)
 
 	var np_row := HBoxContainer.new()
 	np_row.add_theme_constant_override("separation", 4)
 	np_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	name_pill.add_child(np_row)
+	_name_pill.add_child(np_row)
 
 	_name_icon_rect = TextureRect.new()
 	_name_icon_rect.texture = _tex_heart_full
@@ -619,16 +640,17 @@ func _build_ui() -> void:
 	_name_lbl.add_theme_color_override("font_color", Color(0.18, 0.11, 0.07, 1.0))
 	np_row.add_child(_name_lbl)
 
-	# 4) Top-Right Affinity / Role Pill sitting cleanly above the box top lip (never overlaps text)
+	# 4) Snug Top-Right Affinity / Role Pill — hugs its text/hearts tightly on the right lip
 	_hearts_pill = PanelContainer.new()
 	_hearts_pill.anchor_left = 0.5
 	_hearts_pill.anchor_right = 0.5
 	_hearts_pill.anchor_top = 1.0
 	_hearts_pill.anchor_bottom = 1.0
-	_hearts_pill.offset_left = 36.0
-	_hearts_pill.offset_right = 184.0
-	_hearts_pill.offset_top = -102.0
-	_hearts_pill.offset_bottom = -85.0
+	_hearts_pill.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_hearts_pill.offset_left = 168.0
+	_hearts_pill.offset_right = 168.0
+	_hearts_pill.offset_top = -74.0
+	_hearts_pill.offset_bottom = -59.0
 	UiTheme.apply_to_control(_hearts_pill)
 	_hearts_pill.add_theme_stylebox_override("panel", _make_hearts_pill_style())
 	_hearts_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -671,10 +693,10 @@ func _build_ui() -> void:
 	_advance_badge.anchor_right = 0.5
 	_advance_badge.anchor_top = 1.0
 	_advance_badge.anchor_bottom = 1.0
-	_advance_badge.offset_left = 166.0
-	_advance_badge.offset_right = 180.0
-	_advance_badge.offset_top = -31.0
-	_advance_badge.offset_bottom = -18.0
+	_advance_badge.offset_left = 152.0
+	_advance_badge.offset_right = 165.0
+	_advance_badge.offset_top = -25.0
+	_advance_badge.offset_bottom = -14.0
 	UiTheme.apply_to_control(_advance_badge)
 	_advance_badge.add_theme_stylebox_override("panel", _make_keycap_style())
 	_advance_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -687,6 +709,32 @@ func _build_ui() -> void:
 	_advance_lbl.add_theme_font_size_override("font_size", 5)
 	_advance_lbl.add_theme_color_override("font_color", Color(0.98, 0.94, 0.82, 1.0))
 	_advance_badge.add_child(_advance_lbl)
+
+
+func _fit_compact_layout(txt: String) -> void:
+	# Compute comfortable box height with generous margins (~54 chars/line at 10px pixel serif in 336px inner width)
+	var est_lines: int = maxi(1, int(ceilf(float(maxi(1, txt.length())) / 54.0)))
+	_box_height = clampf(50.0 + float(est_lines) * 14.0, 66.0, 102.0)
+	var top_y: float = -8.0 - _box_height
+	if _frame != null:
+		_frame.offset_top = top_y
+		_frame.offset_bottom = -8.0
+	if _name_pill != null:
+		_name_pill.size = Vector2.ZERO
+		_name_pill.reset_size()
+		var nw: float = maxf(48.0, _name_pill.get_combined_minimum_size().x)
+		_name_pill.offset_left = -178.0
+		_name_pill.offset_right = -178.0 + nw
+		_name_pill.offset_top = top_y - 14.0
+		_name_pill.offset_bottom = top_y + 1.0
+	if _hearts_pill != null:
+		_hearts_pill.size = Vector2.ZERO
+		_hearts_pill.reset_size()
+		var hw: float = maxf(42.0, _hearts_pill.get_combined_minimum_size().x)
+		_hearts_pill.offset_right = 178.0
+		_hearts_pill.offset_left = 178.0 - hw
+		_hearts_pill.offset_top = top_y - 14.0
+		_hearts_pill.offset_bottom = top_y + 1.0
 
 
 func _set_dialog_text(txt: String) -> void:

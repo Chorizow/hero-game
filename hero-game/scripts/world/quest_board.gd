@@ -5,6 +5,7 @@ const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const QuestMarkerScript = preload("res://scripts/vfx/quest_marker.gd")
 const InteractFocus = preload("res://scripts/world/interact_focus.gd")
+const SaveManager = preload("res://scripts/data/save_manager.gd")
 
 @export var interact_radius: float = 36.0
 
@@ -26,6 +27,7 @@ func _ready() -> void:
 	_key_prompt = UiTheme.create_keycap_prompt(self, -26.0, "E", 48)
 	_key_prompt.visible = false
 
+	_interacted_once = SaveManager.is_hub_discovered("quest_board")
 	_marker = Node2D.new()
 	_marker.set_script(QuestMarkerScript)
 	_marker.position = Vector2(0, -4)
@@ -43,6 +45,8 @@ func get_interact_radius() -> float:
 
 func interact() -> void:
 	_interacted_once = true
+	SaveManager.mark_hub_discovered("quest_board")
+	_refresh_marker()
 	var world := get_parent()
 	if world != null:
 		var menu: Node = world.get_node_or_null("QuestBoardMenu")

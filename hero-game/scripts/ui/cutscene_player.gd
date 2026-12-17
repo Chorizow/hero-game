@@ -269,10 +269,10 @@ func _build_ui() -> void:
 	_title_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	top_bar.add_child(_title_lbl)
 
-	# Compact Bottom Letterbox Bar (crisp high-contrast ivory text)
+	# Compact Bottom Letterbox Bar (crisp high-contrast ivory text, zero dead space)
 	var bot_bar := ColorRect.new()
 	bot_bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	bot_bar.offset_top = -98.0
+	bot_bar.offset_top = -76.0
 	bot_bar.color = Color(0.04, 0.03, 0.06, 0.97)
 	bot_bar.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(bot_bar)
@@ -285,21 +285,21 @@ func _build_ui() -> void:
 
 	var row := HBoxContainer.new()
 	row.set_anchors_preset(Control.PRESET_FULL_RECT)
-	row.offset_left = 34.0
-	row.offset_right = -34.0
-	row.offset_top = 9.0
-	row.offset_bottom = -8.0
-	row.add_theme_constant_override("separation", 12)
+	row.offset_left = 30.0
+	row.offset_right = -30.0
+	row.offset_top = 6.0
+	row.offset_bottom = -6.0
+	row.add_theme_constant_override("separation", 10)
 	bot_bar.add_child(row)
 
 	_portrait_frame = PanelContainer.new()
-	_portrait_frame.custom_minimum_size = Vector2(74, 74)
+	_portrait_frame.custom_minimum_size = Vector2(58, 58)
 	_portrait_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_portrait_frame.add_theme_stylebox_override("panel", UiTheme.get_slot_box_style())
 	row.add_child(_portrait_frame)
 
 	_portrait = TextureRect.new()
-	_portrait.custom_minimum_size = Vector2(68, 68)
+	_portrait.custom_minimum_size = Vector2(52, 52)
 	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST

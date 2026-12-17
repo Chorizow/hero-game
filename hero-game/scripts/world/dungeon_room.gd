@@ -5,7 +5,7 @@ extends Node2D
 # wall-aligned carved archway doors with icon-only badges (zero text!), and
 # pillar placement coordinates for real Y-sorted StaticBody2D pillars.
 
-signal door_entered(next_room_index: int, door_side: String)
+signal door_entered(next_room_index: int, door_side: String, chosen_kind: String)
 
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
@@ -403,6 +403,21 @@ func add_exit_door(side: String, next_room_index: int, preview_kind: String, wal
 	queue_redraw()
 
 
+func get_unlocked_exit_doors() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if doors_locked:
+		return out
+	for d in _doors:
+		var kind: String = String(d.get("preview_kind", "combat"))
+		out.append({
+			"world_pos": global_position + (d["pos"] as Vector2),
+			"side": String(d.get("side", "N")),
+			"preview_kind": kind,
+			"color": PREVIEW_COLORS.get(kind, Color(0.95, 0.85, 0.45, 1.0)),
+		})
+	return out
+
+
 func set_doors_locked(locked: bool) -> void:
 	if doors_locked == locked:
 		return
@@ -510,7 +525,7 @@ func _process(delta: float) -> void:
 			if not _nearby_door.is_empty() and Input.is_action_just_pressed("interact"):
 				_door_triggered = true
 				SfxPlayer.play(self, "click", 0.04)
-				door_entered.emit(int(_nearby_door["next_idx"]), String(_nearby_door["side"]))
+				door_entered.emit(int(_nearby_door["next_idx"]), String(_nearby_door["side"]), String(_nearby_door["preview_kind"]))
 
 	queue_redraw()
 
@@ -724,16 +739,31 @@ func _draw_wall_archway_door(side: String, p: Vector2, col: Color, pulse: float,
 			draw_rect(Rect2(Vector2(p.x - 16.0, p.y), Vector2(32.0, 10.0)), Color(col.r, col.g, col.b, 0.18 * pulse))
 			_draw_pixel_chevron(Vector2(p.x, p.y + 14.0 + bob), "N", col)
 	else:
-		# 32-bit carved stone archway & recessed iron portcullis for E / W / S walls
-		var stone_hi := Color(0.42, 0.40, 0.36, 1.0)
+		# 32-bit carved stone archway, masonry blocks, moss tufts, timber+iron locked door & open sconces for E/W/S walls
+		var stone_hi := Color(0.46, 0.44, 0.39, 1.0)
 		var stone_mid := Color(0.28, 0.27, 0.25, 1.0)
 		var stone_dk := Color(0.14, 0.13, 0.14, 1.0)
-		var iron_hi := Color(0.46, 0.44, 0.42, 1.0)
-		var iron_mid := Color(0.26, 0.25, 0.27, 1.0)
+		var mortar_col := Color(0.08, 0.07, 0.09, 0.85)
+		var moss_a := Color(0.20, 0.33, 0.16, 0.92)
+		var moss_b := Color(0.30, 0.44, 0.22, 0.88)
+		var wood_dk := Color(0.18, 0.11, 0.08, 1.0)
+		var wood_mid := Color(0.27, 0.17, 0.11, 1.0)
+		var wood_hi := Color(0.35, 0.23, 0.15, 1.0)
+		var iron_hi := Color(0.50, 0.48, 0.46, 1.0)
+		var iron_mid := Color(0.27, 0.26, 0.29, 1.0)
 		var iron_dk := Color(0.11, 0.10, 0.12, 1.0)
 
+		# Outer cast shadow on floor adjacent to archway
+		if side == "W":
+			draw_rect(Rect2(Vector2(frame_r.end.x, frame_r.position.y + 2.0), Vector2(6.0, frame_r.size.y - 2.0)), Color(0.03, 0.03, 0.05, 0.42))
+		elif side == "E":
+			draw_rect(Rect2(Vector2(frame_r.position.x - 6.0, frame_r.position.y + 2.0), Vector2(6.0, frame_r.size.y - 2.0)), Color(0.03, 0.03, 0.05, 0.42))
+		elif side == "S":
+			draw_rect(Rect2(Vector2(frame_r.position.x + 2.0, frame_r.position.y - 5.0), Vector2(frame_r.size.x - 4.0, 5.0)), Color(0.03, 0.03, 0.05, 0.38))
+
+		# Carved stone frame base + weathered masonry texture
 		if _wall_tex != null:
-			draw_texture_rect(_wall_tex, frame_r, true, Color(0.76, 0.78, 0.72, 1.0))
+			draw_texture_rect(_wall_tex, frame_r, true, Color(0.78, 0.79, 0.73, 1.0))
 		else:
 			draw_rect(frame_r, stone_mid)
 		# Carved stone lintel/jamb bevels
@@ -741,45 +771,88 @@ func _draw_wall_archway_door(side: String, p: Vector2, col: Color, pulse: float,
 		draw_rect(Rect2(frame_r.position, Vector2(2.0, frame_r.size.y)), stone_hi)
 		draw_rect(Rect2(Vector2(frame_r.position.x, frame_r.end.y - 2.0), Vector2(frame_r.size.x, 2.0)), stone_dk)
 		draw_rect(Rect2(Vector2(frame_r.end.x - 2.0, frame_r.position.y), Vector2(2.0, frame_r.size.y)), stone_dk)
+		# Individual stone block seams along the jambs/lintel
+		if side == "S":
+			for sx in [frame_r.position.x + 12.0, frame_r.end.x - 13.0]:
+				draw_rect(Rect2(Vector2(sx, frame_r.position.y + 2.0), Vector2(1.0, frame_r.size.y - 4.0)), mortar_col)
+			# Moss tufts on corners
+			draw_rect(Rect2(Vector2(frame_r.position.x + 3.0, frame_r.position.y + 2.0), Vector2(4.0, 2.0)), moss_a)
+			draw_rect(Rect2(Vector2(frame_r.end.x - 7.0, frame_r.end.y - 4.0), Vector2(4.0, 2.0)), moss_b)
+		else:
+			for sy in [frame_r.position.y + 10.0, frame_r.position.y + 22.0, frame_r.position.y + 34.0, frame_r.position.y + 44.0]:
+				draw_rect(Rect2(Vector2(frame_r.position.x + 2.0, sy), Vector2(frame_r.size.x - 4.0, 1.0)), mortar_col)
+			# Moss tufts on stone jambs
+			draw_rect(Rect2(Vector2(frame_r.position.x + 2.0, frame_r.position.y + 4.0), Vector2(3.0, 3.0)), moss_a)
+			draw_rect(Rect2(Vector2(frame_r.position.x + 3.0, frame_r.position.y + 5.0), Vector2(2.0, 1.0)), moss_b)
+			draw_rect(Rect2(Vector2(frame_r.end.x - 5.0, frame_r.end.y - 8.0), Vector2(3.0, 4.0)), moss_a)
+			draw_rect(Rect2(Vector2(frame_r.end.x - 4.0, frame_r.end.y - 7.0), Vector2(2.0, 2.0)), moss_b)
 		PixelDraw.draw_pixel_box_outline(self, frame_r, ink, 2.0)
 
 		# Deep stone jamb recess around the doorway
 		var recess_r := inner_r.grow(1.0)
 		draw_rect(recess_r, ink)
 		if doors_locked:
-			# Dark stone passage sealed by riveted forged-iron portcullis bars
-			draw_rect(inner_r, Color(0.07, 0.06, 0.08, 1.0))
+			# Heavy iron-bound timber dungeon door with plank seams, iron straps & rivets
+			draw_rect(inner_r, wood_mid)
 			if side == "S":
-				var bx: float = inner_r.position.x + 4.0
-				while bx < inner_r.end.x - 2.0:
-					draw_rect(Rect2(Vector2(bx, inner_r.position.y), Vector2(3.0, inner_r.size.y)), iron_dk)
-					draw_rect(Rect2(Vector2(bx + 1.0, inner_r.position.y), Vector2(1.0, inner_r.size.y)), iron_hi)
-					bx += 6.0
-				draw_rect(Rect2(Vector2(inner_r.position.x, inner_r.position.y + 4.0), Vector2(inner_r.size.x, 3.0)), iron_mid)
-				draw_rect(Rect2(Vector2(inner_r.position.x, inner_r.position.y + 4.0), Vector2(inner_r.size.x, 1.0)), iron_hi)
+				var px_w: float = inner_r.position.x + 6.0
+				while px_w < inner_r.end.x - 2.0:
+					draw_rect(Rect2(Vector2(px_w, inner_r.position.y), Vector2(1.0, inner_r.size.y)), wood_dk)
+					draw_rect(Rect2(Vector2(px_w + 1.0, inner_r.position.y), Vector2(1.0, inner_r.size.y)), wood_hi)
+					px_w += 6.0
+				# Forged iron cross-bands + rivets
+				for by_i in [inner_r.position.y + 3.0, inner_r.end.y - 5.0]:
+					draw_rect(Rect2(Vector2(inner_r.position.x, by_i), Vector2(inner_r.size.x, 2.0)), iron_dk)
+					draw_rect(Rect2(Vector2(inner_r.position.x, by_i), Vector2(inner_r.size.x, 1.0)), iron_mid)
+					for rx_i in [inner_r.position.x + 4.0, inner_r.position.x + 16.0, inner_r.end.x - 5.0]:
+						draw_rect(Rect2(Vector2(rx_i, by_i), Vector2(1.0, 1.0)), iron_hi)
 			else:
-				var by: float = inner_r.position.y + 4.0
-				while by < inner_r.end.y - 2.0:
-					draw_rect(Rect2(Vector2(inner_r.position.x, by), Vector2(inner_r.size.x, 3.0)), iron_dk)
-					draw_rect(Rect2(Vector2(inner_r.position.x, by + 1.0), Vector2(inner_r.size.x, 1.0)), iron_hi)
-					by += 6.0
+				var py_w: float = inner_r.position.y + 6.0
+				while py_w < inner_r.end.y - 2.0:
+					draw_rect(Rect2(Vector2(inner_r.position.x, py_w), Vector2(inner_r.size.x, 1.0)), wood_dk)
+					draw_rect(Rect2(Vector2(inner_r.position.x, py_w + 1.0), Vector2(inner_r.size.x, 1.0)), wood_hi)
+					py_w += 6.0
+				# Forged iron vertical lock bar + horizontal hinge straps with rivets
 				var mid_x: float = floorf(inner_r.position.x + inner_r.size.x * 0.5) - 1.0
-				draw_rect(Rect2(Vector2(mid_x, inner_r.position.y), Vector2(3.0, inner_r.size.y)), iron_mid)
+				draw_rect(Rect2(Vector2(mid_x, inner_r.position.y), Vector2(2.0, inner_r.size.y)), iron_dk)
 				draw_rect(Rect2(Vector2(mid_x, inner_r.position.y), Vector2(1.0, inner_r.size.y)), iron_hi)
+				for hy_i in [inner_r.position.y + 6.0, inner_r.position.y + 17.0, inner_r.end.y - 8.0]:
+					draw_rect(Rect2(Vector2(inner_r.position.x, hy_i), Vector2(inner_r.size.x, 2.0)), iron_mid)
+					draw_rect(Rect2(Vector2(inner_r.position.x + 2.0, hy_i), Vector2(1.0, 1.0)), iron_hi)
+					draw_rect(Rect2(Vector2(inner_r.end.x - 3.0, hy_i), Vector2(1.0, 1.0)), iron_hi)
 			PixelDraw.draw_pixel_box_outline(self, inner_r, iron_mid, 1.0)
 		else:
-			# Open shadowed stone passage with subtle floor light spill
-			draw_rect(inner_r, Color(0.05, 0.05, 0.07, 0.98))
-			draw_rect(inner_r.grow(-2.0), Color(col.r, col.g, col.b, 0.22 * pulse))
-			PixelDraw.draw_pixel_box_outline(self, inner_r, Color(0.32, 0.30, 0.28, 0.95), 1.0)
-			if side == "E":
-				draw_rect(Rect2(Vector2(p.x - 10.0, p.y - 16.0), Vector2(10.0, 32.0)), Color(col.r, col.g, col.b, 0.16 * pulse))
-				_draw_pixel_chevron(Vector2(p.x - 16.0 - bob, p.y), "E", col)
+			# Open shadowed stone passage with stepped threshold flagstones & light spill
+			draw_rect(inner_r, Color(0.05, 0.04, 0.07, 0.98))
+			if side == "S":
+				draw_rect(Rect2(Vector2(inner_r.position.x + 1.0, inner_r.position.y), Vector2(inner_r.size.x - 2.0, 3.0)), stone_mid)
+				draw_rect(Rect2(Vector2(inner_r.position.x + 1.0, inner_r.position.y), Vector2(inner_r.size.x - 2.0, 1.0)), stone_hi)
 			elif side == "W":
-				draw_rect(Rect2(Vector2(p.x, p.y - 16.0), Vector2(10.0, 32.0)), Color(col.r, col.g, col.b, 0.16 * pulse))
-				_draw_pixel_chevron(Vector2(p.x + 16.0 + bob, p.y), "W", col)
-			elif side == "S":
+				draw_rect(Rect2(Vector2(inner_r.end.x - 3.0, inner_r.position.y + 1.0), Vector2(3.0, inner_r.size.y - 2.0)), stone_mid)
+				draw_rect(Rect2(Vector2(inner_r.end.x - 1.0, inner_r.position.y + 1.0), Vector2(1.0, inner_r.size.y - 2.0)), stone_hi)
+			else:
+				draw_rect(Rect2(Vector2(inner_r.position.x, inner_r.position.y + 1.0), Vector2(3.0, inner_r.size.y - 2.0)), stone_mid)
+				draw_rect(Rect2(Vector2(inner_r.position.x, inner_r.position.y + 1.0), Vector2(1.0, inner_r.size.y - 2.0)), stone_hi)
+			draw_rect(inner_r.grow(-2.0), Color(col.r, col.g, col.b, 0.24 * pulse))
+			PixelDraw.draw_pixel_box_outline(self, inner_r, Color(0.34, 0.31, 0.28, 0.95), 1.0)
+			# Small iron sconces flanking the open doorway
+			var sconce_c := Color(col.r, col.g, col.b, 0.92 * pulse)
+			if side == "S":
+				for sc_x in [frame_r.position.x + 3.0, frame_r.end.x - 6.0]:
+					draw_rect(Rect2(Vector2(sc_x, frame_r.position.y + 4.0), Vector2(3.0, 3.0)), iron_dk)
+					draw_rect(Rect2(Vector2(sc_x + 1.0, frame_r.position.y + 4.0), Vector2(1.0, 2.0)), sconce_c)
 				draw_rect(Rect2(Vector2(p.x - 16.0, p.y - 10.0), Vector2(32.0, 10.0)), Color(col.r, col.g, col.b, 0.16 * pulse))
+			else:
+				var sc_x2: float = frame_r.end.x - 5.0 if side == "W" else frame_r.position.x + 2.0
+				for sc_y in [frame_r.position.y + 3.0, frame_r.end.y - 6.0]:
+					draw_rect(Rect2(Vector2(sc_x2, sc_y), Vector2(3.0, 3.0)), iron_dk)
+					draw_rect(Rect2(Vector2(sc_x2 + 1.0, sc_y + 1.0), Vector2(1.0, 1.0)), sconce_c)
+				if side == "E":
+					draw_rect(Rect2(Vector2(p.x - 10.0, p.y - 16.0), Vector2(10.0, 32.0)), Color(col.r, col.g, col.b, 0.16 * pulse))
+					_draw_pixel_chevron(Vector2(p.x - 16.0 - bob, p.y), "E", col)
+				else:
+					draw_rect(Rect2(Vector2(p.x, p.y - 16.0), Vector2(10.0, 32.0)), Color(col.r, col.g, col.b, 0.16 * pulse))
+					_draw_pixel_chevron(Vector2(p.x + 16.0 + bob, p.y), "W", col)
 
 	# Carved octagonal dark-stone & weathered-iron crest medallion behind the icon badge
 	var cr_x: float = floorf(crest_r.position.x)

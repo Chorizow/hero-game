@@ -50,13 +50,17 @@ func _rebuild() -> void:
 	for child in _list_box.get_children():
 		child.queue_free()
 
-	_status_label.text = _status_msg
 	var world := get_parent()
 	var qm: Node = world.get_node_or_null("QuestManager") if world != null else null
 	if qm == null:
+		_status_label.text = _status_msg
 		return
 
+	var locked_count: int = 0
 	for q in qm.quests:
+		if not bool(q.get("unlocked", true)):
+			locked_count += 1
+			continue
 		var btn := Button.new()
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		UiTheme.apply_button_icon(btn, "res://assets/textures/icons/icon_quest.png")
@@ -82,3 +86,7 @@ func _rebuild() -> void:
 			btn.text = "%s [DONE]" % q["title"]
 			btn.disabled = true
 		_list_box.add_child(btn)
+	if locked_count > 0:
+		_status_label.text = (_status_msg + "  |  " if _status_msg != "" else "") + "Speak with dungeon NPCs (QUEST) to unlock %d more contracts" % locked_count
+	else:
+		_status_label.text = _status_msg

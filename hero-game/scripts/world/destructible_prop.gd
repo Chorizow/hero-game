@@ -12,6 +12,7 @@ var _broken: bool = false
 
 
 func _ready() -> void:
+	add_to_group("destructible_prop")
 	collision_layer = 1
 	collision_mask = 0
 

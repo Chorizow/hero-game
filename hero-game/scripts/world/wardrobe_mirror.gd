@@ -6,6 +6,7 @@ const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const QuestMarkerScript = preload("res://scripts/vfx/quest_marker.gd")
+const SaveManager = preload("res://scripts/data/save_manager.gd")
 
 var interact_radius: float = 36.0
 var _prompt: Control = null
@@ -26,6 +27,7 @@ func _ready() -> void:
 	_sprite.position = Vector2(0.0, -14.0)
 	add_child(_sprite)
 
+	_interacted_once = SaveManager.is_hub_discovered("wardrobe_mirror")
 	_marker = Node2D.new()
 	_marker.set_script(QuestMarkerScript)
 	_marker.position = Vector2(0.0, -24.0)
@@ -53,6 +55,7 @@ func get_interact_radius() -> float:
 
 func interact() -> void:
 	_interacted_once = true
+	SaveManager.mark_hub_discovered("wardrobe_mirror")
 	if _marker != null:
 		_marker.visible = false
 	var world := get_parent()

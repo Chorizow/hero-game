@@ -13,6 +13,7 @@ const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const PartyProjectileScene = preload("res://scenes/projectiles/party_projectile.tscn")
 const AppearanceData = preload("res://scripts/data/appearance_data.gd")
 const SaveManager = preload("res://scripts/data/save_manager.gd")
+const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 
 enum CommandMode {
 	GO,
@@ -42,24 +43,24 @@ enum State {
 @export var knockback_decay: float = 700.0
 
 @export_group("Tactics & Combat")
-@export var go_engage_range: float = 270.0
+@export var go_engage_range: float = 210.0
 @export var help_guard_range: float = 90.0
 @export var attack_range: float = 28.0
 @export var preferred_range: float = 24.0
 @export var attack_duration: float = 0.13
-@export var recover_duration: float = 0.45
+@export var recover_duration: float = 1.85
 @export var revive_range: float = 36.0
 @export var revive_hold_duration: float = 3.0
-@export var heal_amount: int = 28
-@export var heal_cooldown: float = 6.5
+@export var heal_amount: int = 16
+@export var heal_cooldown: float = 11.5
 var _room_clear_regen_active: bool = false
 var _room_clear_regen_acc: float = 0.0
 
 @export_group("Telegraph Dodge")
 @export var dodge_speed: float = 215.0
 @export var dodge_duration: float = 0.16
-@export var dodge_cooldown: float = 1.6
-@export var dodge_threat_range: float = 52.0
+@export var dodge_cooldown: float = 1.8
+@export var dodge_threat_range: float = 64.0
 
 const COLOR_NORMAL := Color(1.0, 1.0, 1.0, 1.0)
 const COLOR_COME := Color(0.75, 0.95, 1.0, 1.0)
@@ -82,14 +83,18 @@ var _vocation_label: String = "FGTR"
 var _state_timer: float = 0.0
 var _dodge_cooldown_timer: float = 0.0
 var _heal_cooldown_timer: float = 0.0
+var _special_cooldown_timer: float = 2.0
+var _shield_brace_timer: float = 0.0
+var _strafe_sign: float = 1.0
+var _strafe_switch_timer: float = 1.8
 var _attack_direction: Vector2 = Vector2.RIGHT
 var _dodge_direction: Vector2 = Vector2.RIGHT
 var _knockback_velocity: Vector2 = Vector2.ZERO
 var _hit_flash_timer: float = 0.0
 var _anim_time: float = 0.0
 var _revive_hold_time: float = 0.0
-var _revive_bar_bg: ColorRect = null
-var _revive_bar_fill: ColorRect = null
+var _revive_progress: float = 0.0
+var _revive_widget: Control = null
 
 var _name_label: Label = null
 var _chatter_panel: PanelContainer = null
@@ -100,6 +105,7 @@ var _explore_target: Vector2 = Vector2.ZERO
 var _has_explore_target: bool = false
 var _explore_pause_timer: float = 0.0
 var _explore_retarget_timer: float = 0.0
+var _is_reviving_curse: bool = false
 
 @onready var _visual: Sprite2D = $Visual
 @onready var _facing_indicator: ColorRect = $FacingIndicator
@@ -116,6 +122,8 @@ var _explore_retarget_timer: float = 0.0
 
 func _ready() -> void:
 	add_to_group("interactable")
+	_strafe_sign = -1.0 if (slot_index % 2 == 1) else 1.0
+	_special_cooldown_timer = randf_range(5.0, 8.0)
 	_slash_visual.visible = false
 	_revive_prompt.visible = false
 	_setup_overhead_ui()
@@ -151,6 +159,9 @@ func _setup_overhead_ui() -> void:
 
 	var name_tag: Dictionary = UiTheme.create_world_tag(self, member_name, -36.0, Color(0.92, 0.96, 1.0, 1.0), false, 44)
 	_name_label = name_tag["label"] as Label
+	var name_root: Control = name_tag.get("root", null) as Control
+	if name_root != null:
+		name_root.visible = false
 
 	_chatter_panel = PanelContainer.new()
 	_chatter_panel.position = Vector2(-58.0, -54.0)
@@ -170,20 +181,16 @@ func _setup_overhead_ui() -> void:
 	_chatter_panel.add_child(_chatter_lbl)
 	add_child(_chatter_panel)
 
-	_revive_bar_bg = ColorRect.new()
-	_revive_bar_bg.position = Vector2(-13.0, -30.0)
-	_revive_bar_bg.size = Vector2(26.0, 4.0)
-	_revive_bar_bg.color = Color(0.06, 0.05, 0.08, 0.94)
-	_revive_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_revive_bar_bg.z_index = 26
-	_revive_bar_bg.visible = false
-	add_child(_revive_bar_bg)
-	_revive_bar_fill = ColorRect.new()
-	_revive_bar_fill.position = Vector2(1.0, 1.0)
-	_revive_bar_fill.size = Vector2(0.0, 2.0)
-	_revive_bar_fill.color = Color(0.42, 0.98, 0.66, 1.0)
-	_revive_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_revive_bar_bg.add_child(_revive_bar_fill)
+	_revive_widget = Control.new()
+	_revive_widget.position = Vector2(-12.0, -40.0)
+	_revive_widget.size = Vector2(24.0, 24.0)
+	_revive_widget.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_revive_widget.z_index = 49
+	_revive_widget.material = unshaded
+	_revive_widget.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_revive_widget.visible = false
+	_revive_widget.draw.connect(_on_revive_widget_draw)
+	add_child(_revive_widget)
 
 
 func configure(p_slot: int, p_name: String, p_vocation: String, p_permanent: bool) -> void:
@@ -210,7 +217,8 @@ func apply_vocation(p_vocation: String) -> void:
 	dodge_cooldown = cfg["dodge_cooldown"]
 	_is_ranged = cfg["is_ranged"]
 	_can_heal = cfg["can_heal"]
-	_attack_damage = cfg["damage"]
+	# Early companions are cautious, defensive, and deal light chip damage
+	_attack_damage = maxi(2, int(roundf(float(cfg["damage"]) * 0.34)))
 	_attack_knockback = cfg["knockback"]
 	_slash_color = cfg["slash_color"]
 	follow_offset = cfg["formation_offset"] + Vector2(0.0, float(slot_index) * 4.0)
@@ -247,7 +255,7 @@ func apply_vocation(p_vocation: String) -> void:
 				TextureLoader.ensure_texture(_visual, cfg["texture"])
 		_visual.position = Vector2(0, -4)
 	if _health != null:
-		_health.max_hp = cfg["max_hp"]
+		_health.max_hp = int(cfg["max_hp"])
 		_health.reset_health()
 		_on_health_changed(_health.current_hp, _health.max_hp)
 
@@ -269,8 +277,9 @@ func is_down() -> bool:
 func force_full_restore() -> void:
 	_knockback_velocity = Vector2.ZERO
 	_revive_hold_time = 0.0
-	if _revive_bar_bg != null:
-		_revive_bar_bg.visible = false
+	_revive_progress = 0.0
+	if _revive_widget != null:
+		_revive_widget.visible = false
 	_body_collision.set_deferred("disabled", false)
 	_revive_prompt.visible = false
 	var was_down := (state == State.DOWN)
@@ -278,6 +287,7 @@ func force_full_restore() -> void:
 	_enter_state(State.FOLLOW)
 	if was_down:
 		downed_state_changed.emit(false)
+	_update_visuals()
 
 
 func can_interact() -> bool:
@@ -288,18 +298,62 @@ func get_interact_radius() -> float:
 	return revive_range
 
 
+func _on_revive_widget_draw() -> void:
+	if _revive_widget == null:
+		return
+	var fill_col: Color = Color(0.42, 0.98, 0.66, 1.0).lerp(Color(1.0, 0.92, 0.48, 1.0), _revive_progress)
+	var bg_col := Color(0.05, 0.04, 0.08, 0.86)
+	var rim_col := Color(0.02, 0.02, 0.04, 0.96)
+	var track_col := Color(0.32, 0.30, 0.38, 0.78)
+	var sweep: float = TAU * _revive_progress
+	for py in range(24):
+		var dy: float = float(py) + 0.5 - 12.0
+		for px in range(24):
+			var dx: float = float(px) + 0.5 - 12.0
+			var d: float = sqrt(dx * dx + dy * dy)
+			if d > 11.4:
+				continue
+			var col: Color = bg_col
+			if d > 10.3:
+				col = rim_col
+			elif d >= 7.8:
+				col = track_col
+				if _revive_progress > 0.001:
+					var ang: float = atan2(dy, dx) + PI * 0.5
+					if ang < 0.0:
+						ang += TAU
+					if ang <= sweep:
+						col = fill_col
+			_revive_widget.draw_rect(Rect2(float(px), float(py), 1.0, 1.0), col)
+	var key_tex: Texture2D = UiTheme.get_keycap_texture("E")
+	if key_tex != null:
+		var ksz: Vector2 = key_tex.get_size()
+		var kpos := Vector2(floorf(12.0 - ksz.x * 0.5), floorf(12.0 - ksz.y * 0.5))
+		_revive_widget.draw_texture_rect(key_tex, Rect2(kpos, ksz), false)
+
+
 func interact() -> void:
-	if state == State.DOWN:
-		CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -10), "HOLD [E] 3s", Color(1.0, 0.90, 0.45, 1.0))
+	pass
 
 
 func _physics_process(delta: float) -> void:
+	if _is_reviving_curse:
+		velocity = Vector2.ZERO
+		return
 	if _hit_flash_timer > 0.0:
 		_hit_flash_timer = maxf(0.0, _hit_flash_timer - delta)
 	if _dodge_cooldown_timer > 0.0:
 		_dodge_cooldown_timer = maxf(0.0, _dodge_cooldown_timer - delta)
 	if _heal_cooldown_timer > 0.0:
 		_heal_cooldown_timer = maxf(0.0, _heal_cooldown_timer - delta)
+	if _special_cooldown_timer > 0.0:
+		_special_cooldown_timer = maxf(0.0, _special_cooldown_timer - delta)
+	if _shield_brace_timer > 0.0:
+		_shield_brace_timer = maxf(0.0, _shield_brace_timer - delta)
+	_strafe_switch_timer -= delta
+	if _strafe_switch_timer <= 0.0:
+		_strafe_switch_timer = randf_range(1.4, 2.8)
+		_strafe_sign = -_strafe_sign
 	if _chatter_cooldown > 0.0:
 		_chatter_cooldown = maxf(0.0, _chatter_cooldown - delta)
 	if _chatter_timer > 0.0:
@@ -307,6 +361,7 @@ func _physics_process(delta: float) -> void:
 		if _chatter_timer <= 0.0 and _chatter_panel != null:
 			_chatter_panel.visible = false
 
+	_process_room_clear_regen(delta)
 	_knockback_velocity = _knockback_velocity.move_toward(Vector2.ZERO, knockback_decay * delta)
 
 	var hero := _find_hero()
@@ -314,39 +369,43 @@ func _physics_process(delta: float) -> void:
 	if state == State.DOWN:
 		velocity = Vector2.ZERO
 		var in_revive_range: bool = hero != null and global_position.distance_to(hero.global_position) <= revive_range + 4.0
+		_revive_prompt.visible = false
 		if in_revive_range and Input.is_action_pressed("interact"):
 			_revive_hold_time += delta
-			var ratio_r: float = clampf(_revive_hold_time / maxf(0.1, revive_hold_duration), 0.0, 1.0)
-			if _revive_bar_bg != null and _revive_bar_fill != null:
-				_revive_bar_bg.visible = true
-				_revive_bar_fill.size.x = 24.0 * ratio_r
-			_revive_prompt.text = "REVIVE %.1fs" % maxf(0.0, revive_hold_duration - _revive_hold_time)
-			_revive_prompt.visible = true
+			_revive_progress = clampf(_revive_hold_time / maxf(0.1, revive_hold_duration), 0.0, 1.0)
+			if _revive_widget != null:
+				_revive_widget.visible = true
+				_revive_widget.queue_redraw()
 			if _revive_hold_time >= revive_hold_duration:
 				_revive(0.65)
 		else:
 			_revive_hold_time = 0.0
-			if _revive_bar_bg != null:
-				_revive_bar_bg.visible = false
-			_revive_prompt.text = "HOLD [E] 3s"
-			_revive_prompt.visible = InteractFocus.is_focused_target(self)
+			_revive_progress = 0.0
+			if _revive_widget != null:
+				_revive_widget.visible = InteractFocus.is_focused_target(self) or in_revive_range
+				if _revive_widget.visible:
+					_revive_widget.queue_redraw()
 		move_and_slide()
 		_update_visuals()
 		return
 
 	_revive_hold_time = 0.0
-	if _revive_bar_bg != null:
-		_revive_bar_bg.visible = false
+	_revive_progress = 0.0
+	if _revive_widget != null:
+		_revive_widget.visible = false
 	_revive_prompt.visible = false
 
-	# Telegraph dodge reflex
+	# Class-flavored telegraph reaction: Fighter braces shield; others evade/vault
 	if state != State.DODGE and _dodge_cooldown_timer <= 0.0:
 		var dodge_dir := _check_telegraph_threat()
 		if dodge_dir != Vector2.ZERO:
-			_dodge_direction = dodge_dir
-			_enter_state(State.DODGE)
+			if vocation_id == "fighter" and _shield_brace_timer <= 0.0 and randf() < 0.85:
+				_trigger_fighter_shield_brace()
+			else:
+				_dodge_direction = dodge_dir
+				_enter_state(State.DODGE)
 
-	# Mage heals party proactively; any companion can emergency-heal in HELP mode
+	# Mage heals party proactively (single or AoE sanctuary); any companion can emergency-heal in HELP mode
 	if _heal_cooldown_timer <= 0.0 and (_can_heal or command_mode == CommandMode.HELP):
 		_try_party_heal()
 
@@ -369,27 +428,7 @@ func _physics_process(delta: float) -> void:
 				_enter_state(State.FOLLOW)
 				velocity = _knockback_velocity
 			else:
-				var to_enemy := enemy.global_position - global_position
-				var dist := to_enemy.length()
-				if dist > 0.001:
-					facing_direction = to_enemy / dist
-
-				if _is_ranged:
-					if dist < 52.0:
-						velocity = (-facing_direction * move_speed) + _knockback_velocity
-					elif dist <= attack_range:
-						_attack_direction = facing_direction
-						_enter_state(State.ATTACK)
-						velocity = _knockback_velocity
-					else:
-						velocity = (facing_direction * move_speed) + _knockback_velocity
-				else:
-					if dist <= attack_range:
-						_attack_direction = facing_direction
-						_enter_state(State.ATTACK)
-						velocity = _knockback_velocity
-					else:
-						velocity = (facing_direction * move_speed) + _knockback_velocity
+				_process_class_engage(enemy, hero)
 
 		State.ATTACK:
 			velocity = _knockback_velocity
@@ -404,7 +443,25 @@ func _physics_process(delta: float) -> void:
 				_enter_state(State.FOLLOW)
 
 		State.RECOVER:
-			velocity = _knockback_velocity
+			# Defensive spacing and circling between attacks for all classes
+			if enemy != null and (vocation_id == "ranger" or vocation_id == "mage"):
+				var away: Vector2 = (global_position - enemy.global_position).normalized()
+				var perp: Vector2 = Vector2(-away.y, away.x) * _strafe_sign
+				var dist_e: float = global_position.distance_to(enemy.global_position)
+				var move_v: Vector2 = (away * 0.65 + perp * 0.75).normalized() if dist_e < 86.0 else perp
+				velocity = (move_v * move_speed * 0.55) + _knockback_velocity
+			elif enemy != null and vocation_id == "rogue":
+				var away_r: Vector2 = (global_position - enemy.global_position).normalized()
+				var perp_r: Vector2 = Vector2(-away_r.y, away_r.x) * _strafe_sign
+				velocity = ((perp_r * 0.65 + away_r * 0.55).normalized() * move_speed * 0.65) + _knockback_velocity
+			elif enemy != null and vocation_id == "fighter":
+				var away_f: Vector2 = (global_position - enemy.global_position).normalized()
+				var perp_f: Vector2 = Vector2(-away_f.y, away_f.x) * _strafe_sign
+				var dist_f: float = global_position.distance_to(enemy.global_position)
+				var guard_dir: Vector2 = (away_f * 0.45 + perp_f * 0.60).normalized() if dist_f < 32.0 else perp_f * 0.45
+				velocity = (guard_dir * move_speed * 0.48) + _knockback_velocity
+			else:
+				velocity = _knockback_velocity
 			_state_timer -= delta
 			if _state_timer <= 0.0:
 				if enemy != null:
@@ -433,9 +490,11 @@ func _enter_state(new_state: State) -> void:
 			_attack_pivot.rotation = _attack_direction.angle()
 			if _is_ranged:
 				_fire_party_projectile()
+				SfxPlayer.play_at(self, global_position, "magic_orb" if vocation_id == "mage" else "arrow_shoot", 0.08, -2.0)
 			else:
 				_slash_visual.visible = true
 				_weapon_hitbox.activate()
+				SfxPlayer.play_at(self, global_position, "slash", 0.09, -2.5)
 				CombatVfx.spawn_sparks(get_parent(), global_position + _attack_direction * 12.0, _attack_direction, _slash_color, 4, 1.0, 18.0, 38.0)
 		State.DODGE:
 			_state_timer = dodge_duration
@@ -443,20 +502,256 @@ func _enter_state(new_state: State) -> void:
 			_hurtbox.is_invincible = true
 			facing_direction = _dodge_direction
 		State.RECOVER:
-			_state_timer = recover_duration
+			_state_timer = recover_duration * randf_range(0.95, 1.35)
 		State.DOWN:
 			_slash_visual.visible = false
 			_weapon_hitbox.deactivate()
 			_hurtbox.is_invincible = false
 
 
+func _process_class_engage(enemy: Node2D, hero: Node2D) -> void:
+	var to_enemy: Vector2 = enemy.global_position - global_position
+	var dist: float = to_enemy.length()
+	if dist > 0.001:
+		facing_direction = to_enemy / dist
+
+	match vocation_id:
+		"fighter":
+			# Vanguard Tank: closes aggressively, uses Shield Bash AoE knockback when enemies cluster
+			if _special_cooldown_timer <= 0.0 and dist <= 44.0:
+				_execute_fighter_shield_bash(enemy)
+				return
+			if dist <= attack_range:
+				_attack_direction = facing_direction
+				_enter_state(State.ATTACK)
+				velocity = _knockback_velocity
+			else:
+				velocity = (facing_direction * move_speed * 0.96) + _knockback_velocity
+
+		"ranger":
+			# Bow Sniper: maintains kiting band, vaults back with a parting shot if rushed, fires Triple Fan Volley
+			if dist < 54.0 and _dodge_cooldown_timer <= 0.0:
+				_attack_direction = facing_direction
+				_fire_party_projectile_dir(facing_direction, maxi(2, int(roundf(float(_attack_damage) * 0.65))))
+				_dodge_direction = (-facing_direction + Vector2(-facing_direction.y, facing_direction.x) * (_strafe_sign * 0.45)).normalized()
+				CombatVfx.spawn_sparks(get_parent(), global_position, -facing_direction, _slash_color, 5, 1.0, 22.0, 48.0)
+				_enter_state(State.DODGE)
+				return
+			if _special_cooldown_timer <= 0.0 and dist >= 52.0 and dist <= attack_range + 16.0:
+				_execute_ranger_fan_volley(facing_direction)
+				return
+			if dist < 64.0:
+				var kite_dir: Vector2 = (-facing_direction * 0.78 + Vector2(-facing_direction.y, facing_direction.x) * (_strafe_sign * 0.62)).normalized()
+				velocity = (kite_dir * move_speed) + _knockback_velocity
+			elif dist <= attack_range:
+				_attack_direction = facing_direction
+				_enter_state(State.ATTACK)
+				velocity = _knockback_velocity
+			else:
+				var strafe_in: Vector2 = (facing_direction * 0.85 + Vector2(-facing_direction.y, facing_direction.x) * (_strafe_sign * 0.35)).normalized()
+				velocity = (strafe_in * move_speed) + _knockback_velocity
+
+		"mage":
+			# Arcanist Support: blasts Arcane Nova if crowded, fires Twin Arcane Orbs at range, stays near backline
+			if _special_cooldown_timer <= 0.0 and dist <= 52.0:
+				_execute_mage_arcane_nova()
+				return
+			if _special_cooldown_timer <= 0.0 and dist >= 64.0 and dist <= attack_range + 10.0:
+				_execute_mage_twin_orb(facing_direction)
+				return
+			if dist < 68.0:
+				var retreat_dir: Vector2 = -facing_direction
+				if hero != null:
+					var to_hero: Vector2 = (hero.global_position - global_position).normalized()
+					retreat_dir = (retreat_dir * 0.7 + to_hero * 0.3).normalized()
+				velocity = (retreat_dir * move_speed) + _knockback_velocity
+			elif dist <= attack_range:
+				_attack_direction = facing_direction
+				_enter_state(State.ATTACK)
+				velocity = _knockback_velocity
+			else:
+				velocity = (facing_direction * move_speed) + _knockback_velocity
+
+		"rogue":
+			# Fast Blade Flanker: curves around enemy flanks and Shadowstep-backstabs isolated/low-HP targets
+			if _special_cooldown_timer <= 0.0 and dist >= 34.0 and dist <= 112.0:
+				_execute_rogue_shadowstep(enemy)
+				return
+			if dist <= attack_range:
+				_attack_direction = facing_direction
+				_enter_state(State.ATTACK)
+				velocity = _knockback_velocity
+			else:
+				# Curved flanking approach rather than running straight into enemy swings
+				var flank_perp: Vector2 = Vector2(-facing_direction.y, facing_direction.x) * _strafe_sign
+				var flank_weight: float = clampf((dist - 22.0) / 70.0, 0.15, 0.58)
+				var move_dir: Vector2 = (facing_direction + flank_perp * flank_weight).normalized()
+				velocity = (move_dir * move_speed) + _knockback_velocity
+
+		_:
+			if _is_ranged:
+				if dist < 52.0:
+					velocity = (-facing_direction * move_speed) + _knockback_velocity
+				elif dist <= attack_range:
+					_attack_direction = facing_direction
+					_enter_state(State.ATTACK)
+					velocity = _knockback_velocity
+				else:
+					velocity = (facing_direction * move_speed) + _knockback_velocity
+			else:
+				if dist <= attack_range:
+					_attack_direction = facing_direction
+					_enter_state(State.ATTACK)
+					velocity = _knockback_velocity
+				else:
+					velocity = (facing_direction * move_speed) + _knockback_velocity
+
+
+func _trigger_fighter_shield_brace() -> void:
+	_shield_brace_timer = 1.25
+	_dodge_cooldown_timer = 2.6
+	SfxPlayer.play_at(self, global_position, "guard_raise", 0.05)
+	CombatVfx.spawn_ring(get_parent(), global_position, Color(1.0, 0.88, 0.42, 0.96), 5.0, 26.0, 0.28)
+	CombatVfx.spawn_sparks(get_parent(), global_position, Vector2.UP, Color(1.0, 0.94, 0.58, 1.0), 10, PI, 16.0, 44.0)
+	CombatVfx.spawn_attack_light(get_parent(), global_position, Color(1.0, 0.86, 0.38, 1.0), 1.1, 0.26, 1.45)
+	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0.0, -8.0), "SHIELD BRACE!", Color(1.0, 0.90, 0.48, 1.0))
+
+
+func _execute_fighter_shield_bash(enemy: Node2D) -> void:
+	_special_cooldown_timer = 11.5
+	var dir: Vector2 = (enemy.global_position - global_position).normalized()
+	if dir == Vector2.ZERO:
+		dir = facing_direction
+	_attack_direction = dir
+	facing_direction = dir
+	_knockback_velocity = dir * 135.0
+	var bash_pos: Vector2 = global_position + dir * 14.0
+	SfxPlayer.play_at(self, bash_pos, "shield_bash", 0.05)
+	CombatVfx.spawn_ring(get_parent(), bash_pos, Color(1.0, 0.86, 0.36, 0.98), 8.0, 48.0, 0.28)
+	CombatVfx.spawn_ring(get_parent(), bash_pos, Color(1.0, 0.96, 0.72, 0.85), 4.0, 28.0, 0.22)
+	CombatVfx.spawn_sparks(get_parent(), bash_pos, dir, Color(1.0, 0.92, 0.52, 1.0), 14, 1.6, 26.0, 68.0)
+	CombatVfx.spawn_attack_light(get_parent(), bash_pos, Color(1.0, 0.84, 0.34, 1.0), 1.25, 0.28, 1.65)
+	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0.0, -8.0), "SHIELD BASH!", Color(1.0, 0.88, 0.42, 1.0))
+	var bash_dmg: int = maxi(3, int(roundf(float(_attack_damage) * 1.05)))
+	for node in get_tree().get_nodes_in_group("enemy"):
+		var e2 := node as Node2D
+		if e2 == null or not is_instance_valid(e2) or e2.is_in_group("training_dummy"):
+			continue
+		if e2.global_position.distance_to(bash_pos) <= 46.0:
+			var hb := e2.get_node_or_null("HurtboxComponent")
+			if hb != null and hb.has_method("receive_hit"):
+				var push: Vector2 = (e2.global_position - global_position).normalized()
+				hb.receive_hit(bash_dmg, push * (_attack_knockback * 1.75), self)
+			if e2.has_method("apply_stun"):
+				e2.call("apply_stun", 0.55)
+	if randf() < 0.38:
+		say_chatter("Hold the line!")
+	_enter_state(State.RECOVER)
+
+
+func _execute_ranger_fan_volley(dir: Vector2) -> void:
+	_special_cooldown_timer = 12.0
+	_attack_direction = dir
+	var volley_dmg: int = maxi(2, int(roundf(float(_attack_damage) * 0.65)))
+	var angles: Array[float] = [-0.22, 0.0, 0.22]
+	for a in angles:
+		_fire_party_projectile_dir(dir.rotated(a), volley_dmg)
+	SfxPlayer.play_at(self, global_position, "arrow_shoot", 0.06, 0.5)
+	CombatVfx.spawn_ring(get_parent(), global_position + dir * 8.0, Color(0.62, 1.0, 0.56, 0.92), 4.0, 24.0, 0.22)
+	CombatVfx.spawn_sparks(get_parent(), global_position + dir * 10.0, dir, Color(0.74, 1.0, 0.62, 1.0), 14, 1.0, 28.0, 66.0)
+	CombatVfx.spawn_attack_light(get_parent(), global_position + dir * 10.0, Color(0.58, 1.0, 0.52, 1.0), 1.1, 0.22, 1.4)
+	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0.0, -8.0), "FAN VOLLEY!", Color(0.68, 1.0, 0.58, 1.0))
+	if randf() < 0.36:
+		say_chatter("Volley loose!")
+	_enter_state(State.RECOVER)
+
+
+func _execute_mage_arcane_nova() -> void:
+	_special_cooldown_timer = 13.0
+	SfxPlayer.play_at(self, global_position, "magic_nova", 0.05)
+	CombatVfx.spawn_ring(get_parent(), global_position, Color(0.55, 0.86, 1.0, 0.98), 8.0, 58.0, 0.30)
+	CombatVfx.spawn_ring(get_parent(), global_position, Color(0.84, 0.72, 1.0, 0.88), 4.0, 36.0, 0.24)
+	CombatVfx.spawn_sparks(get_parent(), global_position, Vector2.RIGHT, Color(0.72, 0.94, 1.0, 1.0), 16, PI, 28.0, 74.0)
+	CombatVfx.spawn_attack_light(get_parent(), global_position, Color(0.54, 0.84, 1.0, 1.0), 1.35, 0.30, 1.8)
+	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0.0, -8.0), "ARCANE NOVA!", Color(0.62, 0.90, 1.0, 1.0))
+	var nova_dmg: int = maxi(3, int(roundf(float(_attack_damage) * 0.95)))
+	for node in get_tree().get_nodes_in_group("enemy"):
+		var e2 := node as Node2D
+		if e2 == null or not is_instance_valid(e2) or e2.is_in_group("training_dummy"):
+			continue
+		if e2.global_position.distance_to(global_position) <= 58.0:
+			var hb := e2.get_node_or_null("HurtboxComponent")
+			if hb != null and hb.has_method("receive_hit"):
+				var push: Vector2 = (e2.global_position - global_position).normalized()
+				hb.receive_hit(nova_dmg, push * 195.0, self)
+	if randf() < 0.35:
+		say_chatter("Stand back!")
+	_enter_state(State.RECOVER)
+
+
+func _execute_mage_twin_orb(dir: Vector2) -> void:
+	_special_cooldown_timer = 11.0
+	_attack_direction = dir
+	var orb_dmg: int = maxi(2, int(roundf(float(_attack_damage) * 0.70)))
+	_fire_party_projectile_dir(dir.rotated(-0.09), orb_dmg)
+	_fire_party_projectile_dir(dir.rotated(0.09), orb_dmg)
+	SfxPlayer.play_at(self, global_position, "magic_orb", 0.06, 0.5)
+	CombatVfx.spawn_ring(get_parent(), global_position + dir * 10.0, Color(0.62, 0.88, 1.0, 0.95), 4.0, 22.0, 0.22)
+	CombatVfx.spawn_sparks(get_parent(), global_position + dir * 10.0, dir, Color(0.74, 0.94, 1.0, 1.0), 10, 0.9, 24.0, 58.0)
+	CombatVfx.spawn_attack_light(get_parent(), global_position + dir * 10.0, Color(0.56, 0.86, 1.0, 1.0), 1.15, 0.22, 1.45)
+	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0.0, -8.0), "TWIN ORB!", Color(0.64, 0.92, 1.0, 1.0))
+	_enter_state(State.RECOVER)
+
+
+func _execute_rogue_shadowstep(enemy: Node2D) -> void:
+	_special_cooldown_timer = 10.5
+	var start_pos: Vector2 = global_position
+	var to_e: Vector2 = (enemy.global_position - global_position).normalized()
+	if to_e == Vector2.ZERO:
+		to_e = facing_direction
+	# Blink to the far side / flank of the target
+	var target_pos: Vector2 = enemy.global_position + to_e * 18.0
+	SfxPlayer.play_at(self, start_pos, "shadow_blink", 0.06)
+	CombatVfx.spawn_ring(get_parent(), start_pos, Color(0.58, 0.36, 1.0, 0.96), 4.0, 24.0, 0.24)
+	CombatVfx.spawn_sparks(get_parent(), start_pos, to_e, Color(0.52, 0.98, 0.96, 1.0), 12, PI, 18.0, 54.0)
+	global_position = target_pos
+	_clamp_inside_hub_walls()
+	var blink_vec: Vector2 = global_position - start_pos
+	var blink_len: float = blink_vec.length()
+	if blink_len > 6.0:
+		CombatVfx.spawn_thrust_beam(get_parent(), start_pos, blink_vec / blink_len, blink_len, 10.0, Color(0.46, 0.92, 1.0, 0.88), 0.24)
+	var back_dir: Vector2 = (enemy.global_position - global_position).normalized()
+	if back_dir == Vector2.ZERO:
+		back_dir = -to_e
+	facing_direction = back_dir
+	_attack_direction = back_dir
+	_hurtbox.set_invincible_for(0.28)
+	CombatVfx.spawn_ring(get_parent(), global_position, Color(0.45, 0.98, 0.92, 0.98), 5.0, 28.0, 0.24)
+	CombatVfx.spawn_slash_crescent(get_parent(), global_position, back_dir.angle(), 24.0, 2.4, 7.0, Color(0.45, 0.98, 0.92, 0.98), 0.22)
+	CombatVfx.spawn_sparks(get_parent(), enemy.global_position, back_dir, Color(0.65, 1.0, 0.95, 1.0), 14, 1.5, 26.0, 68.0)
+	CombatVfx.spawn_attack_light(get_parent(), global_position, Color(0.48, 0.96, 0.94, 1.0), 1.25, 0.24, 1.55)
+	CombatVfx.spawn_popup(get_parent(), start_pos + Vector2(0.0, -8.0), "SHADOWSTEP!", Color(0.56, 0.96, 1.0, 1.0))
+	var stab_dmg: int = maxi(3, int(roundf(float(_attack_damage) * 1.15)))
+	var hb := enemy.get_node_or_null("HurtboxComponent")
+	if hb != null and hb.has_method("receive_hit"):
+		hb.receive_hit(stab_dmg, back_dir * (_attack_knockback * 0.9), self)
+		CombatVfx.spawn_popup(get_parent(), enemy.global_position + Vector2(0.0, -8.0), "BACKSTAB!", Color(0.52, 0.98, 0.92, 1.0))
+	if randf() < 0.38:
+		say_chatter("Too slow!")
+	_enter_state(State.RECOVER)
+
+
 func _fire_party_projectile() -> void:
+	_fire_party_projectile_dir(_attack_direction, _attack_damage)
+
+
+func _fire_party_projectile_dir(dir: Vector2, dmg: int) -> void:
 	if get_parent() == null:
 		return
 	var proj := PartyProjectileScene.instantiate()
-	proj.global_position = global_position + (_attack_direction * 9.0)
-	proj.direction = _attack_direction
-	proj.damage = _attack_damage
+	proj.global_position = global_position + (dir * 9.0)
+	proj.direction = dir
+	proj.damage = dmg
 	proj.knockback_force = _attack_knockback
 	proj.shooter = self
 	proj.tint = _slash_color
@@ -484,6 +779,7 @@ func _check_telegraph_threat() -> Vector2:
 
 
 func _try_party_heal() -> void:
+	var hurt_allies: Array[Dictionary] = []
 	var lowest_node: Node2D = null
 	var lowest_hc: Node = null
 	var lowest_ratio: float = 0.78
@@ -496,17 +792,39 @@ func _try_party_heal() -> void:
 		if hc == null or hc.is_dead() or hc.max_hp <= 0:
 			continue
 		var ratio := float(hc.current_hp) / float(hc.max_hp)
+		if ratio < 0.85:
+			hurt_allies.append({"node": body, "hc": hc, "ratio": ratio})
 		if ratio < lowest_ratio:
 			lowest_ratio = ratio
 			lowest_node = body
 			lowest_hc = hc
 
-	if lowest_node != null and lowest_hc != null:
-		var amount := heal_amount if _can_heal else 20
-		lowest_hc.heal(amount)
-		_heal_cooldown_timer = heal_cooldown if _can_heal else 9.0
-		CombatVfx.spawn_ring(get_parent(), lowest_node.global_position, Color(0.35, 1.0, 0.55, 0.75), 6.0, 26.0, 0.25)
-		CombatVfx.spawn_popup(get_parent(), lowest_node.global_position, "+%d HP" % amount, Color(0.35, 1.0, 0.55, 1.0))
+	if lowest_node == null or lowest_hc == null:
+		return
+
+	# Mage casts an AoE Sanctuary Pulse when multiple allies are hurt or someone is critically low
+	if _can_heal and (hurt_allies.size() >= 2 or lowest_ratio < 0.55):
+		var pulse_center: Vector2 = lowest_node.global_position
+		SfxPlayer.play_at(self, pulse_center, "sanctuary", 0.04)
+		CombatVfx.spawn_sanctuary_zone(get_parent(), pulse_center, 58.0, Color(0.42, 0.98, 0.76, 0.88), 1.6)
+		var aoe_amt: int = maxi(10, int(roundf(float(heal_amount) * 0.85)))
+		for entry in hurt_allies:
+			var ally: Node2D = entry["node"] as Node2D
+			var ahc: Node = entry["hc"] as Node
+			if ally != null and is_instance_valid(ally) and ally.global_position.distance_to(pulse_center) <= 68.0:
+				ahc.heal(aoe_amt)
+				CombatVfx.spawn_popup(get_parent(), ally.global_position, "+%d HP" % aoe_amt, Color(0.42, 1.0, 0.74, 1.0))
+		_heal_cooldown_timer = heal_cooldown + 2.0
+		if randf() < 0.45:
+			say_chatter("Sanctuary light!")
+		return
+
+	var amount: int = heal_amount if _can_heal else 12
+	lowest_hc.heal(amount)
+	_heal_cooldown_timer = heal_cooldown if _can_heal else 13.0
+	SfxPlayer.play_at(self, lowest_node.global_position, "heal", 0.05)
+	CombatVfx.spawn_ring(get_parent(), lowest_node.global_position, Color(0.35, 1.0, 0.55, 0.75), 6.0, 26.0, 0.25)
+	CombatVfx.spawn_popup(get_parent(), lowest_node.global_position, "+%d HP" % amount, Color(0.35, 1.0, 0.55, 1.0))
 
 
 func _select_target_enemy(hero: Node2D) -> Node2D:
@@ -515,7 +833,7 @@ func _select_target_enemy(hero: Node2D) -> Node2D:
 
 	var enemies := get_tree().get_nodes_in_group("enemy")
 	var best: Node2D = null
-	var best_dist_sq := INF
+	var best_score: float = INF
 	var origin := hero.global_position if (command_mode == CommandMode.HELP and hero != null) else global_position
 	var max_range := help_guard_range if command_mode == CommandMode.HELP else go_engage_range
 	var max_range_sq := max_range * max_range
@@ -530,8 +848,35 @@ func _select_target_enemy(hero: Node2D) -> Node2D:
 		if hc != null and hc.has_method("is_dead") and hc.is_dead():
 			continue
 		var dist_sq := origin.distance_squared_to(body.global_position)
-		if dist_sq <= max_range_sq and dist_sq < best_dist_sq:
-			best_dist_sq = dist_sq
+		if dist_sq > max_range_sq:
+			continue
+
+		# Class-specific target priority (lower score = higher priority)
+		var score: float = sqrt(dist_sq)
+		match vocation_id:
+			"fighter":
+				# Peels enemies closest to the Hero or actively telegraphing
+				if hero != null:
+					score = body.global_position.distance_to(hero.global_position) * 0.75 + score * 0.25
+				if body.has_method("is_telegraphing") and bool(body.call("is_telegraphing")):
+					score -= 42.0
+			"ranger":
+				# Prioritizes ranged/caster enemies (archers, pyromancers) to snipe the backline
+				var n_low: String = body.name.to_lower()
+				if "archer" in n_low or "pyro" in n_low or "special" in n_low:
+					score -= 55.0
+			"rogue":
+				# Finisher instinct: hunts wounded/low-HP enemies
+				if hc != null and int(hc.max_hp) > 0:
+					var hp_r: float = float(hc.current_hp) / float(hc.max_hp)
+					score -= (1.0 - hp_r) * 75.0
+			"mage":
+				# Prefers high-HP elites or targets near other enemies
+				if hc != null and int(hc.max_hp) >= 90:
+					score -= 30.0
+
+		if score < best_score:
+			best_score = score
 			best = body
 	return best
 
@@ -548,8 +893,10 @@ func _revive(hp_ratio: float) -> void:
 		return
 	_knockback_velocity = Vector2.ZERO
 	_revive_hold_time = 0.0
-	if _revive_bar_bg != null:
-		_revive_bar_bg.visible = false
+	_revive_progress = 0.0
+	if _revive_widget != null:
+		_revive_widget.visible = false
+	SfxPlayer.play_at(self, global_position, "heal", 0.04)
 	_health.current_hp = maxi(1, int(roundf(float(_health.max_hp) * hp_ratio)))
 	_health.health_changed.emit(_health.current_hp, _health.max_hp)
 	_body_collision.set_deferred("disabled", false)
@@ -568,7 +915,10 @@ func _find_hero() -> Node2D:
 
 
 func modify_incoming_damage(amount: int) -> int:
-	return maxi(1, int(roundf(float(amount) * 0.85)))
+	var mult: float = 0.85
+	if vocation_id == "fighter":
+		mult = 0.35 if _shield_brace_timer > 0.0 else 0.72
+	return maxi(1, int(roundf(float(amount) * mult)))
 
 
 func _on_hurt(amount: int, knockback: Vector2, _source: Node2D) -> void:
@@ -671,16 +1021,16 @@ func apply_custom_equipment(inv: Node) -> void:
 	if not wcfg.is_empty():
 		var st: String = String(wcfg.get("style", "melee_1h"))
 		_is_ranged = st in ["bow", "crossbow", "staff", "wand"]
-		_attack_damage = maxi(10, int(roundf(float(wcfg.get("damage", 20)) * 0.85)))
+		_attack_damage = maxi(2, int(roundf(float(wcfg.get("damage", 16)) * 0.25)))
 		_attack_knockback = float(wcfg.get("knockback", 110.0))
 		attack_range = 135.0 if _is_ranged else clampf(float(wcfg.get("reach", 28.0)) + 4.0, 24.0, 48.0)
-		recover_duration = clampf(0.52 / maxf(0.4, float(wcfg.get("speed_mult", 1.0))), 0.24, 0.95)
+		recover_duration = clampf(1.55 / maxf(0.4, float(wcfg.get("speed_mult", 1.0))), 1.05, 2.40)
 		if _weapon_hitbox != null:
 			_weapon_hitbox.damage = _attack_damage
 			_weapon_hitbox.knockback_force = _attack_knockback
 	var arm: Dictionary = inv.get_armor_totals(false)
 	if _health != null:
-		var base_voc_hp: int = int(VocationData.get_vocation(vocation_id).get("max_hp", 165))
+		var base_voc_hp: int = int(VocationData.get_vocation(vocation_id).get("max_hp", 92))
 		var new_max: int = base_voc_hp + int(arm.get("armor", 0)) * 3
 		var cur_max := int(_health.max_hp)
 		if cur_max != new_max:
@@ -816,13 +1166,22 @@ func on_hero_parry() -> void:
 
 
 func _pick_combat_line() -> String:
-	var lines: Array[String] = [
-		"Foes ahead!",
-		"I've got your flank!",
-		"Watch their swing!",
-		"Let's take them!",
-	]
-	return lines[randi() % lines.size()]
+	match vocation_id:
+		"fighter":
+			var f_lines: Array[String] = ["Stay behind my shield!", "Eyes on me!", "I'll hold the front!"]
+			return f_lines[randi() % f_lines.size()]
+		"ranger":
+			var r_lines: Array[String] = ["Target locked!", "Picking off the backline!", "Watch your head!"]
+			return r_lines[randi() % r_lines.size()]
+		"mage":
+			var m_lines: Array[String] = ["Channeling arcane light!", "I'll keep us standing!", "Weaving a ward!"]
+			return m_lines[randi() % m_lines.size()]
+		"rogue":
+			var g_lines: Array[String] = ["Taking their flank!", "They won't see me coming!", "Finishing the weak ones!"]
+			return g_lines[randi() % g_lines.size()]
+		_:
+			var lines: Array[String] = ["Foes ahead!", "I've got your flank!", "Let's take them!"]
+			return lines[randi() % lines.size()]
 
 
 func _pick_idle_line(hero: Node2D) -> String:
@@ -885,3 +1244,108 @@ func _process_room_clear_regen(delta: float) -> void:
 		_health.heal(heal_now)
 		if _health.current_hp >= _health.max_hp:
 			_room_clear_regen_active = false
+
+
+func play_curse_revive(start_delay: float = 0.0) -> void:
+	# Synchronized slow curse-revival rising out of the earth alongside the Hero
+	if _visual == null:
+		return
+	_is_reviving_curse = true
+	velocity = Vector2.ZERO
+	if _hurtbox != null:
+		_hurtbox.is_invincible = true
+	SfxPlayer.play_at(self, global_position, "curse_revive", 0.04, -2.5)
+
+	var orig_x: float = _visual.position.x
+	var orig_y: float = -4.0
+	var orig_mod: Color = _visual.modulate
+
+	var soil := Node2D.new()
+	soil.name = "CompReviveSoil"
+	soil.z_index = -1
+	soil.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	add_child(soil)
+	var pit_img := Image.create(24, 12, false, Image.FORMAT_RGBA8)
+	pit_img.fill(Color(0, 0, 0, 0))
+	for py in range(12):
+		for px in range(24):
+			var nx: float = (float(px) - 11.5) / 10.5
+			var ny: float = (float(py) - 5.5) / 4.5
+			var d2: float = nx * nx + ny * ny
+			if d2 <= 0.78:
+				pit_img.set_pixel(px, py, Color(0.08, 0.04, 0.11, 0.96))
+			elif d2 <= 1.0:
+				pit_img.set_pixel(px, py, Color(0.24, 0.16, 0.14, 0.94) if py >= 5 else Color(0.16, 0.10, 0.12, 0.92))
+	var pit_sp := Sprite2D.new()
+	pit_sp.texture = ImageTexture.create_from_image(pit_img)
+	pit_sp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	pit_sp.position = Vector2(0.0, 5.0)
+	soil.add_child(pit_sp)
+
+	var rune_img := Image.create(18, 10, false, Image.FORMAT_RGBA8)
+	rune_img.fill(Color(0, 0, 0, 0))
+	for py in range(10):
+		for px in range(18):
+			var nx: float = (float(px) - 8.5) / 7.5
+			var ny: float = (float(py) - 4.5) / 3.5
+			var d2: float = nx * nx + ny * ny
+			if d2 <= 0.95 and d2 >= 0.42:
+				rune_img.set_pixel(px, py, Color(1.0, 1.0, 1.0, 0.92))
+	var glow := Sprite2D.new()
+	glow.texture = ImageTexture.create_from_image(rune_img)
+	glow.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	glow.position = Vector2(0.0, 5.0)
+	glow.modulate = Color(0.56, 0.24, 0.88, 0.78)
+	soil.add_child(glow)
+
+	_visual.position = Vector2(orig_x, orig_y + 15.0)
+	_visual.scale = Vector2(1.16, 0.14)
+	_visual.modulate = Color(0.58, 0.40, 0.82, 0.86)
+
+	if start_delay > 0.0:
+		await get_tree().create_timer(start_delay).timeout
+		if not is_instance_valid(self):
+			return
+
+	CombatVfx.spawn_ring(get_parent(), global_position + Vector2(0.0, 4.0), Color(0.60, 0.28, 0.94, 0.80), 3.0, 22.0, 0.50)
+	CombatVfx.spawn_sparks(get_parent(), global_position + Vector2(0.0, 4.0), Vector2.UP, Color(0.64, 0.34, 0.94, 0.90), 8, 1.4, 12.0, 34.0)
+
+	var tw0 := create_tween()
+	tw0.tween_property(glow, "modulate", Color(0.84, 0.44, 1.0, 0.95), 0.46)
+	await tw0.finished
+	if not is_instance_valid(self):
+		return
+
+	var tw1 := create_tween()
+	tw1.set_parallel(true)
+	tw1.tween_property(_visual, "position:y", orig_y + 6.0, 0.88).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw1.tween_property(_visual, "scale", Vector2(1.05, 0.62), 0.88).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw1.tween_property(_visual, "modulate", Color(0.76, 0.60, 0.92, 0.95), 0.88)
+	await tw1.finished
+	if not is_instance_valid(self):
+		return
+
+	CombatVfx.spawn_sparks(get_parent(), global_position + Vector2(0.0, 2.0), Vector2.UP, Color(0.76, 0.50, 1.0, 0.96), 10, 1.6, 18.0, 48.0)
+	var tw2 := create_tween()
+	tw2.set_parallel(true)
+	tw2.tween_property(_visual, "position:y", orig_y - 1.0, 0.80).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw2.tween_property(_visual, "scale", Vector2(0.96, 1.05), 0.80).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw2.tween_property(_visual, "modulate", orig_mod, 0.76)
+	await tw2.finished
+	if not is_instance_valid(self):
+		return
+
+	var tw3 := create_tween()
+	tw3.set_parallel(true)
+	tw3.tween_property(_visual, "position", Vector2(orig_x, orig_y), 0.36)
+	tw3.tween_property(_visual, "scale", Vector2.ONE, 0.36)
+	if is_instance_valid(soil):
+		tw3.tween_property(soil, "modulate:a", 0.0, 0.68)
+	await tw3.finished
+	if not is_instance_valid(self):
+		return
+	if is_instance_valid(soil):
+		soil.queue_free()
+	if _hurtbox != null:
+		_hurtbox.is_invincible = false
+	_is_reviving_curse = false

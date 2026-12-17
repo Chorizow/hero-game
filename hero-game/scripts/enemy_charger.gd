@@ -6,6 +6,7 @@ const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const PostureScript = preload("res://scripts/components/posture_component.gd")
 const TelegraphOverlayScript = preload("res://scripts/vfx/telegraph_overlay.gd")
+const EnemyTargeting = preload("res://scripts/components/enemy_targeting.gd")
 
 enum State {
 	IDLE,
@@ -17,16 +18,16 @@ enum State {
 }
 
 @export_group("Movement")
-@export var move_speed: float = 42.0
+@export var move_speed: float = 36.0
 @export var aggro_range: float = 250.0
 @export var knockback_decay: float = 750.0
 
 @export_group("Charge Attack")
 @export var charge_trigger_range: float = 105.0
-@export var telegraph_duration: float = 0.85
-@export var charge_duration: float = 0.46
-@export var charge_speed: float = 215.0
-@export var recover_duration: float = 0.95
+@export var telegraph_duration: float = 0.96
+@export var charge_duration: float = 0.50
+@export var charge_speed: float = 178.0
+@export var recover_duration: float = 1.05
 
 const COLOR_NORMAL := Color(1.0, 1.0, 1.0, 1.0)
 const COLOR_TELEGRAPH := Color(1.5, 0.75, 0.35, 1.0)
@@ -100,15 +101,37 @@ func get_telegraph_direction() -> Vector2:
 	return _charge_direction
 
 
+func apply_difficulty_scale(hp_mult: float, dmg_mult: float, posture_mult: float = 1.0) -> void:
+	if _health != null:
+		_health.max_hp = maxi(10, int(roundf(float(_health.max_hp) * hp_mult)))
+		_health.current_hp = _health.max_hp
+		_health.health_changed.emit(_health.current_hp, _health.max_hp)
+	if _charge_hitbox != null:
+		_charge_hitbox.damage = maxi(6, int(roundf(float(_charge_hitbox.damage) * dmg_mult)))
+	var p := get_node_or_null("PostureComponent")
+	if p != null and "max_posture" in p:
+		p.max_posture = float(p.max_posture) * posture_mult
+
+
 func on_parried(parrier: Node2D) -> void:
 	if state == State.DEAD:
 		return
 	var away := (global_position - parrier.global_position).normalized() if parrier != null else -facing_direction
 	_knockback_velocity = away * 190.0
-	_hit_flash_timer = 0.18
+	_hit_flash_timer = 0.24
 	_enter_state(State.RECOVER)
-	_state_timer = 1.6
-	CombatVfx.spawn_popup(get_parent(), global_position, "STAGGERED!", Color(1.0, 0.85, 0.3, 1.0))
+	_state_timer = 1.7
+	if _weapon_visual != null:
+		var tw := create_tween()
+		tw.set_parallel(true)
+		tw.tween_property(_weapon_visual, "rotation", -1.45, 0.09).set_ease(Tween.EASE_OUT)
+		tw.tween_property(_weapon_visual, "position", Vector2(-5.0, -7.0), 0.09).set_ease(Tween.EASE_OUT)
+		tw.chain().tween_property(_weapon_visual, "rotation", 0.0, 0.36).set_ease(Tween.EASE_IN_OUT)
+	if _visual != null:
+		var vtw := create_tween()
+		vtw.tween_property(_visual, "rotation", -0.22 if away.x >= 0.0 else 0.22, 0.09).set_ease(Tween.EASE_OUT)
+		vtw.tween_property(_visual, "rotation", 0.0, 0.32).set_ease(Tween.EASE_IN_OUT)
+	CombatVfx.spawn_popup(get_parent(), global_position, "PARRIED!", Color(1.0, 0.88, 0.32, 1.0))
 
 
 func apply_stun(duration: float, source: Node2D = null) -> void:
@@ -226,23 +249,7 @@ func _enter_state(new_state: State) -> void:
 
 
 func _find_nearest_target() -> Node2D:
-	var candidates := get_tree().get_nodes_in_group("party")
-	if candidates.is_empty():
-		candidates = get_tree().get_nodes_in_group("player")
-	var nearest: Node2D = null
-	var nearest_dist_sq := INF
-	for node in candidates:
-		var body := node as Node2D
-		if body == null or not is_instance_valid(body):
-			continue
-		var hc := body.get_node_or_null("HealthComponent")
-		if hc != null and hc.has_method("is_dead") and hc.is_dead():
-			continue
-		var dist_sq := global_position.distance_squared_to(body.global_position)
-		if dist_sq < nearest_dist_sq:
-			nearest_dist_sq = dist_sq
-			nearest = body
-	return nearest
+	return EnemyTargeting.select_target(global_position, get_tree())
 
 
 func _is_entry_grace_active() -> bool:

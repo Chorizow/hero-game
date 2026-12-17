@@ -22,6 +22,7 @@ var _tab_buttons: Array[Button] = []
 var _tab_pages: Array[Control] = []
 var _header_title: Label = null
 var _header_sub: Label = null
+var _header_res_row: HBoxContainer = null
 
 # Tab 0: Gear & Stats
 var _equip_list: VBoxContainer = null
@@ -193,19 +194,54 @@ func _build_ui() -> void:
 	tab_col.add_child(sp_top)
 	book_wrap.add_child(tab_col)
 
-	var tab_defs := [
-		["GEAR\n[I]", Color(0.62, 0.22, 0.18, 1.0)],
-		["SKILLS\n[K]", Color(0.24, 0.42, 0.56, 1.0)],
-		["QUESTS\n[J]", Color(0.68, 0.48, 0.18, 1.0)],
+	var tab_defs: Array = [
+		{"kind": "gear", "key": "I", "tip": "GEAR & STATS [I]", "col": Color(0.62, 0.22, 0.18, 1.0)},
+		{"kind": "skills", "key": "K", "tip": "PASSIVE SKILLS [K]", "col": Color(0.24, 0.42, 0.56, 1.0)},
+		{"kind": "quests", "key": "J", "tip": "QUEST BOARD [J]", "col": Color(0.68, 0.48, 0.18, 1.0)},
 	]
 	_tab_buttons.clear()
 	for i in range(tab_defs.size()):
+		var td: Dictionary = tab_defs[i]
 		var tbtn := Button.new()
-		tbtn.text = tab_defs[i][0]
-		tbtn.custom_minimum_size = Vector2(48, 32)
+		tbtn.text = ""
+		tbtn.tooltip_text = String(td["tip"])
+		tbtn.custom_minimum_size = Vector2(46, 28)
 		tbtn.size_flags_horizontal = Control.SIZE_SHRINK_END
-		tbtn.add_theme_font_size_override("font_size", 4)
 		UiTheme.apply_to_control(tbtn)
+
+		var pad := MarginContainer.new()
+		pad.set_anchors_preset(Control.PRESET_FULL_RECT)
+		pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pad.add_theme_constant_override("margin_left", 9)
+		pad.add_theme_constant_override("margin_right", 2)
+		tbtn.add_child(pad)
+
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 3)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pad.add_child(row)
+
+		var ico := TextureRect.new()
+		ico.texture = UiTheme.get_tome_tab_icon(String(td["kind"]))
+		ico.custom_minimum_size = Vector2(12, 12)
+		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ico.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(ico)
+
+		var kcap := TextureRect.new()
+		kcap.texture = UiTheme.get_keycap_texture(String(td["key"]))
+		kcap.custom_minimum_size = Vector2(9, 10)
+		kcap.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		kcap.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		kcap.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		kcap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		kcap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(kcap)
+
 		var idx: int = i
 		tbtn.pressed.connect(func() -> void: open_tab(idx))
 		tab_col.add_child(tbtn)
@@ -242,11 +278,13 @@ func _build_ui() -> void:
 	_header_title.add_theme_color_override("font_color", Color(0.32, 0.14, 0.06, 1.0))
 	hdr_row.add_child(_header_title)
 
+	_header_res_row = HBoxContainer.new()
+	_header_res_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_header_res_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_header_res_row.add_theme_constant_override("separation", 8)
+	hdr_row.add_child(_header_res_row)
 	_header_sub = Label.new()
-	_header_sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_header_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_header_sub.add_theme_font_size_override("font_size", 5)
-	_header_sub.add_theme_color_override("font_color", Color(0.24, 0.16, 0.09, 1.0))
+	_header_sub.visible = false
 	hdr_row.add_child(_header_sub)
 
 	var close_btn := Button.new()
@@ -591,14 +629,28 @@ func _refresh_active_tab() -> void:
 	]
 	var titles := ["GEAR & STATS", "PASSIVE SKILLS", "QUEST BOARD"]
 	_header_title.text = titles[_active_tab]
-	var coins_str: String = String(_inv.format_coins()) if (_inv != null and _inv.has_method("format_coins")) else "0G"
+	var gold_v: int = int(_inv.get_total_coins()) if (_inv != null and _inv.has_method("get_total_coins")) else (int(_prog.gold) if (_prog != null and "gold" in _prog) else 0)
 	var lv: int = int(_prog.level) if (_prog != null and "level" in _prog) else 1
 	var xp_v: int = int(_prog.xp) if (_prog != null and "xp" in _prog) else 0
-	_header_sub.text = "LV %d   |   %s   |   %d XP" % [lv, coins_str, xp_v]
+	var ore_v: int = int(_prog.resources.get("iron_ore", 0)) if (_prog != null and "resources" in _prog) else 0
+	var emb_v: int = int(_prog.resources.get("ember_shard", 0)) if (_prog != null and "resources" in _prog) else 0
+	if _header_res_row != null:
+		for ch in _header_res_row.get_children():
+			ch.queue_free()
+		var lv_lbl := Label.new()
+		lv_lbl.text = "LV %d" % lv
+		lv_lbl.add_theme_font_size_override("font_size", 5)
+		lv_lbl.add_theme_color_override("font_color", Color(0.24, 0.16, 0.09, 1.0))
+		UiTheme.apply_to_control(lv_lbl)
+		_header_res_row.add_child(lv_lbl)
+		_header_res_row.add_child(UiTheme.make_resource_badge("gold", str(gold_v), 5, Color(0.48, 0.28, 0.04, 1.0), 8.0))
+		_header_res_row.add_child(UiTheme.make_resource_badge("xp", str(xp_v), 5, Color(0.14, 0.40, 0.22, 1.0), 8.0))
+		_header_res_row.add_child(UiTheme.make_resource_badge("ore", str(ore_v), 5, Color(0.28, 0.30, 0.36, 1.0), 8.0))
+		_header_res_row.add_child(UiTheme.make_resource_badge("ember", str(emb_v), 5, Color(0.16, 0.38, 0.56, 1.0), 8.0))
 
 	for i in range(_tab_buttons.size()):
 		var is_act: bool = (i == _active_tab)
-		_tab_buttons[i].custom_minimum_size = Vector2(48, 32) if is_act else Vector2(42, 30)
+		_tab_buttons[i].custom_minimum_size = Vector2(46, 28) if is_act else Vector2(40, 26)
 		_tab_buttons[i].add_theme_stylebox_override("normal", UiTheme.get_bookmark_tab_style(is_act, tab_colors[i]))
 		_tab_buttons[i].add_theme_stylebox_override("hover", UiTheme.get_bookmark_tab_style(is_act, tab_colors[i].lightened(0.12)))
 	for i in range(_tab_pages.size()):

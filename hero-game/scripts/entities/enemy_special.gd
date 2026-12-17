@@ -15,6 +15,7 @@ const PostureScript = preload("res://scripts/components/posture_component.gd")
 const StatusEffectScript = preload("res://scripts/components/status_effect_component.gd")
 const TelegraphOverlayScript = preload("res://scripts/vfx/telegraph_overlay.gd")
 const EnemyProjScene = preload("res://scenes/projectiles/enemy_projectile.tscn")
+const EnemyTargeting = preload("res://scripts/components/enemy_targeting.gd")
 
 var archetype: String = "pyromancer" # pyromancer, shieldbearer, miniboss
 var enemy_name: String = "Hollow Pyromancer"
@@ -45,7 +46,7 @@ var _stomp_telegraph: Node2D = null
 func _ready() -> void:
 	add_to_group("enemy")
 	collision_layer = 4
-	collision_mask = 7
+	collision_mask = 5
 	motion_mode = MOTION_MODE_GROUNDED
 	_strafe_sign = 1.0 if randf() < 0.5 else -1.0
 
@@ -53,13 +54,13 @@ func _ready() -> void:
 	var col_r := 6.0
 	if archetype == "shieldbearer":
 		tex_path = "res://assets/textures/enemy_shieldbearer.png"
-		max_hp_val = 108
-		move_spd = 40.0
+		max_hp_val = 122
+		move_spd = 34.0
 		enemy_name = "Crypt Shieldbearer"
 	elif archetype == "miniboss":
 		tex_path = "res://assets/textures/enemy_miniboss.png"
-		max_hp_val = 420
-		move_spd = 52.0
+		max_hp_val = 480
+		move_spd = 44.0
 		col_r = 9.0
 		enemy_name = "Ironjaw Brute"
 	else:
@@ -155,14 +156,15 @@ func is_telegraphing() -> bool:
 
 func is_parryable_now() -> bool:
 	if archetype == "shieldbearer":
-		return _windup > 0.0 and _windup <= 0.34
+		return _windup > 0.0 and _windup <= 0.38
 	if archetype == "miniboss":
-		return _pending_move == "cone_cleave" and _windup > 0.0 and _windup <= 0.34
+		# Knights can parry both melee cleaves and radial smashes!
+		return (_pending_move == "cone_cleave" or _pending_move == "jump_stomp") and _windup > 0.0 and _windup <= 0.40
 	return false
 
 
 func is_unblockable_now() -> bool:
-	return archetype == "miniboss" and _pending_move == "jump_stomp" and _windup > 0.0 and _windup <= 0.38
+	return false
 
 
 func will_hit_point(world_pos: Vector2) -> bool:
@@ -191,8 +193,32 @@ func get_telegraph_direction() -> Vector2:
 	return _facing
 
 
-func on_parried(_by: Node2D) -> void:
-	apply_stun(1.4)
+var _dmg_scale: float = 1.0
+
+
+func apply_difficulty_scale(hp_mult: float, dmg_mult: float, posture_mult: float = 1.0) -> void:
+	_dmg_scale = dmg_mult
+	if _health != null:
+		_health.max_hp = maxi(20, int(roundf(float(_health.max_hp) * hp_mult)))
+		_health.current_hp = _health.max_hp
+		_health.health_changed.emit(_health.current_hp, _health.max_hp)
+	var p := get_node_or_null("PostureComponent")
+	if p != null and "max_posture" in p:
+		p.max_posture = float(p.max_posture) * posture_mult
+
+
+func on_parried(by: Node2D) -> void:
+	_windup = 0.0
+	_pending_move = ""
+	_flash_timer = 0.24
+	apply_stun(1.6)
+	var away: Vector2 = (global_position - by.global_position).normalized() if by != null else -_facing
+	_knockback = away * 145.0
+	if _sprite != null:
+		var tw := create_tween()
+		tw.tween_property(_sprite, "rotation", -0.26 if away.x >= 0.0 else 0.26, 0.09).set_ease(Tween.EASE_OUT)
+		tw.tween_property(_sprite, "rotation", 0.0, 0.34).set_ease(Tween.EASE_IN_OUT)
+	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -14), "PARRIED!", Color(1.0, 0.88, 0.32, 1.0))
 
 
 func _physics_process(delta: float) -> void:
@@ -319,7 +345,7 @@ func _execute_attack(target: Node2D) -> void:
 		return
 	match _pending_move:
 		"multi_beam":
-			SfxPlayer.play(self, "skill", 0.05)
+			SfxPlayer.play_at(self, global_position, "magic_beam", 0.05)
 			var base_a: float = _facing.angle()
 			for off in [-0.28, 0.0, 0.28]:
 				var bdir := Vector2.from_angle(base_a + off)
@@ -327,13 +353,13 @@ func _execute_attack(target: Node2D) -> void:
 			CombatVfx.spawn_attack_light(world, global_position + _facing * 36.0, Color(1.0, 0.50, 0.14, 1.0), 1.35, 0.32, 2.0)
 			_damage_party_in_cone(global_position, _facing, 138.0, 0.44, 16, 130.0, "scorched", 3.0)
 		"miasma_orb":
-			SfxPlayer.play(self, "skill", 0.08, -2.0)
+			SfxPlayer.play_at(self, global_position, "venom_hiss", 0.08, -1.5)
 			if target != null and is_instance_valid(target):
 				var proj := EnemyProjScene.instantiate()
 				proj.global_position = global_position + _facing * 8.0
 				proj.direction = (target.global_position - global_position).normalized()
-				proj.damage = 14
-				proj.speed = 138.0
+				proj.damage = maxi(10, int(roundf(17.0 * _dmg_scale)))
+				proj.speed = 114.0
 				proj.shooter = self
 				world.add_child(proj)
 				if global_position.distance_to(target.global_position) < 92.0:
@@ -343,20 +369,20 @@ func _execute_attack(target: Node2D) -> void:
 			CombatVfx.spawn_ring(world, global_position + _facing * 8.0, Color(0.72, 0.30, 0.98, 0.9), 4.0, 20.0, 0.18)
 			CombatVfx.spawn_attack_light(world, global_position + _facing * 12.0, Color(0.76, 0.28, 1.0, 1.0), 1.05, 0.28, 1.75)
 		"jump_stomp":
-			SfxPlayer.play(self, "boss_slam", 0.04)
+			SfxPlayer.play_at(self, global_position, "boss_slam", 0.04)
 			CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.46, 0.20, 0.96), 10.0, 74.0, 0.24)
 			CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.84, 0.32, 0.90), 16.0, 112.0, 0.36)
 			CombatVfx.spawn_attack_light(world, global_position, Color(1.0, 0.42, 0.16, 1.0), 1.75, 0.42, 2.35)
 			CombatVfx.shake_camera(get_tree(), 4.8)
-			_damage_party_in_radius(global_position, 62.0, 24, 225.0, "vulnerable", 4.0)
+			_damage_party_in_radius(global_position, 62.0, int(roundf(28.0 * _dmg_scale)), 225.0, "vulnerable", 4.0)
 		"cone_cleave":
-			SfxPlayer.play(self, "heavy", 0.04)
+			SfxPlayer.play_at(self, global_position, "heavy", 0.04)
 			CombatVfx.spawn_slash_crescent(world, global_position, _facing.angle(), 62.0, 1.5, 14.0, Color(1.0, 0.56, 0.22, 0.95), 0.24)
 			CombatVfx.spawn_attack_light(world, global_position + _facing * 26.0, Color(1.0, 0.68, 0.24, 1.0), 1.30, 0.30, 1.90)
 			CombatVfx.shake_camera(get_tree(), 3.6)
 			_damage_party_in_cone(global_position, _facing, 68.0, 0.76, 22, 195.0, "scorched", 3.0)
 		_:
-			SfxPlayer.play(self, "slash", 0.08)
+			SfxPlayer.play_at(self, global_position, "shield_bash", 0.07)
 			CombatVfx.spawn_slash_crescent(world, global_position, _facing.angle(), 36.0, 1.2, 8.0, Color(0.65, 0.88, 1.0, 0.92), 0.18)
 			CombatVfx.spawn_attack_light(world, global_position + _facing * 18.0, Color(0.55, 0.86, 1.0, 1.0), 0.95, 0.24, 1.65)
 			_damage_party_in_cone(global_position, _facing, 42.0, 0.62, 15, 145.0, "", 0.0)
@@ -397,19 +423,7 @@ func _damage_party_in_cone(origin: Vector2, dir: Vector2, radius: float, half_an
 
 
 func _find_nearest_party() -> Node2D:
-	var best: Node2D = null
-	var best_d := 99999.0
-	for n in get_tree().get_nodes_in_group("party"):
-		var n2 := n as Node2D
-		if n2 == null or not is_instance_valid(n2):
-			continue
-		if n2.has_method("is_down") and n2.is_down():
-			continue
-		var d := global_position.distance_to(n2.global_position)
-		if d < best_d:
-			best_d = d
-			best = n2
-	return best
+	return EnemyTargeting.select_target(global_position, get_tree())
 
 
 func _update_visual() -> void:

@@ -9,6 +9,7 @@ const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 
 static var _cached_theme: Theme = null
 static var _cached_font: Font = null
+static var _cached_dialogue_font: Font = null
 static var _cached_active_btn: StyleBox = null
 static var _cached_slot_box: StyleBox = null
 static var _cached_stat_pill: StyleBox = null
@@ -56,6 +57,10 @@ static func _make_9slice(tex_path: String, tex_margin: float, pad_x: float, pad_
 	return fb
 
 
+static func get_readable_dialogue_font() -> Font:
+	return get_pixel_font()
+
+
 static func get_pixel_font() -> Font:
 	if _cached_font != null:
 		return _cached_font
@@ -89,7 +94,7 @@ static func _build_runtime_pixel_font() -> FontFile:
 	font.fixed_size = 8
 	font.fixed_size_scale_mode = TextServer.FIXED_SIZE_SCALE_ENABLED
 	font.set_cache_ascent(0, 8, 7.0)
-	font.set_cache_descent(0, 8, 1.0)
+	font.set_cache_descent(0, 8, 2.0)
 	font.set_texture_image(0, Vector2i(8, 0), 0, img)
 
 	var file := FileAccess.open(fnt_path, FileAccess.READ)
@@ -482,17 +487,33 @@ static func create_world_tag(parent: Node, text: String, y_offset: float, text_c
 
 static func get_keycap_texture(key_char: String = "E") -> ImageTexture:
 	var k: String = key_char.to_upper()
+	if k.length() > 1:
+		k = k.substr(0, 1)
 	if _cached_keycap_tex.has(k):
 		return _cached_keycap_tex[k] as ImageTexture
 	# Crisp 9x10 pixel-art 3D keyboard keycap (compact, razor-sharp at 640x360)
+	var glyphs: Dictionary = {
+		"E": ["GGG", "G..", "GG.", "G..", "GGG"],
+		"I": ["GGG", ".G.", ".G.", ".G.", "GGG"],
+		"K": ["G.G", "G.G", "GG.", "G.G", "G.G"],
+		"J": ["..G", "..G", "..G", "G.G", ".G."],
+		"Q": [".G.", "G.G", "G.G", "GG.", ".GG"],
+		"R": ["GG.", "G.G", "GG.", "G.G", "G.G"],
+		"F": ["GGG", "G..", "GG.", "G..", "G.."],
+		"M": ["G.G", "GGG", "G.G", "G.G", "G.G"],
+		"1": [".G.", "GG.", ".G.", ".G.", "GGG"],
+		"2": ["GG.", "..G", ".G.", "G..", "GGG"],
+		"3": ["GG.", "..G", ".G.", "..G", "GG."],
+	}
+	var g_rows: Array = glyphs.get(k, glyphs["E"])
 	var rows: PackedStringArray = PackedStringArray([
 		".OOOOOOO.",
 		"OTTTTTTTO",
-		"O..GGG..O",
-		"O..G....O",
-		"O..GG...O",
-		"O..G....O",
-		"O..GGG..O",
+		"O.." + String(g_rows[0]) + "..O",
+		"O.." + String(g_rows[1]) + "..O",
+		"O.." + String(g_rows[2]) + "..O",
+		"O.." + String(g_rows[3]) + "..O",
+		"O.." + String(g_rows[4]) + "..O",
 		"OBBBBBBBO",
 		"ODDDDDDDO",
 		".OOOOOOO.",
@@ -520,6 +541,77 @@ static func get_keycap_texture(key_char: String = "E") -> ImageTexture:
 	return tex
 
 
+static var _tome_tab_icon_cache: Dictionary = {}
+
+
+static func get_tome_tab_icon(kind: String) -> ImageTexture:
+	var k: String = kind.to_lower()
+	if _tome_tab_icon_cache.has(k):
+		return _tome_tab_icon_cache[k] as ImageTexture
+	var tex: ImageTexture = null
+	match k:
+		"gear":
+			# 10x10 pixel-art steel sword & shield emblem
+			tex = _build_pixel_resource_tex([
+				"......kkk.",
+				".....kLLk.",
+				".kkkkkLMk.",
+				"kBBBBkMk..",
+				"kBGGkMk...",
+				"kBGBkYk...",
+				"kBBkkYkk..",
+				".kBkkGk...",
+				"..kkk.....",
+				"..........",
+			], {
+				"k": Color(0.06, 0.04, 0.06, 1.0),
+				"L": Color(0.92, 0.95, 1.0, 1.0),
+				"M": Color(0.64, 0.70, 0.78, 1.0),
+				"Y": Color(0.94, 0.78, 0.30, 1.0),
+				"G": Color(0.76, 0.56, 0.18, 1.0),
+				"B": Color(0.84, 0.78, 0.66, 1.0),
+			})
+		"skills":
+			# 10x10 pixel-art glowing arcane constellation star
+			tex = _build_pixel_resource_tex([
+				"....kk....",
+				"...kLLk...",
+				"...kYYk...",
+				".kkYLLkk..",
+				"kLYLLLLYk.",
+				"kLYLLLLYk.",
+				".kkYLLkk..",
+				"...kYYk...",
+				"...kDDk...",
+				"....kk....",
+			], {
+				"k": Color(0.06, 0.05, 0.09, 1.0),
+				"L": Color(0.98, 0.96, 0.76, 1.0),
+				"Y": Color(0.56, 0.88, 1.0, 1.0),
+				"D": Color(0.28, 0.56, 0.82, 1.0),
+			})
+		_:
+			# "quests": 10x10 pixel-art parchment scroll with crimson wax seal
+			tex = _build_pixel_resource_tex([
+				".kkkkkkkk.",
+				"kPPPPPPPk.",
+				"kPkkkkPPk.",
+				"kPPPPPPPk.",
+				"kPkkkPPPk.",
+				"kPPPPkRRk.",
+				"kPkkPkRRk.",
+				"kPPPPPkkk.",
+				".kkkkkkkk.",
+				"..........",
+			], {
+				"k": Color(0.08, 0.05, 0.04, 1.0),
+				"P": Color(0.94, 0.86, 0.68, 1.0),
+				"R": Color(0.82, 0.20, 0.18, 1.0),
+			})
+	_tome_tab_icon_cache[k] = tex
+	return tex
+
+
 static func create_keycap_prompt(parent: Node, y_offset: float, key_char: String = "E", z_ord: int = 48) -> Control:
 	var unshaded := get_unshaded_material()
 	var tr := TextureRect.new()
@@ -536,3 +628,121 @@ static func create_keycap_prompt(parent: Node, y_offset: float, key_char: String
 	if parent != null:
 		parent.add_child(tr)
 	return tr
+
+
+static var _resource_icon_cache: Dictionary = {}
+
+
+static func _build_pixel_resource_tex(rows: Array[String], pal: Dictionary) -> ImageTexture:
+	var h: int = rows.size()
+	var w: int = rows[0].length() if h > 0 else 8
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	for y in range(h):
+		var row_s: String = rows[y]
+		for x in range(mini(w, row_s.length())):
+			var ch: String = row_s.substr(x, 1)
+			if pal.has(ch):
+				img.set_pixel(x, y, pal[ch])
+	return ImageTexture.create_from_image(img)
+
+
+static func get_resource_icon(kind: String) -> ImageTexture:
+	var k: String = kind.to_lower()
+	if _resource_icon_cache.has(k):
+		return _resource_icon_cache[k] as ImageTexture
+	var tex: ImageTexture = null
+	match k:
+		"gold", "coin", "coins":
+			tex = _build_pixel_resource_tex([
+				"..kkkk..",
+				".kYYYYk.",
+				"kYYLLYYk",
+				"kYLGGYDk",
+				"kYGGYYDk",
+				"kYYYYDDk",
+				".kDDDDk.",
+				"..kkkk..",
+			], {
+				"k": Color(0.06, 0.05, 0.08, 1.0),
+				"Y": Color(0.92, 0.74, 0.26, 1.0),
+				"L": Color(1.0, 0.92, 0.62, 1.0),
+				"G": Color(0.76, 0.56, 0.16, 1.0),
+				"D": Color(0.52, 0.36, 0.10, 1.0),
+			})
+		"ore", "iron_ore":
+			tex = _build_pixel_resource_tex([
+				"..kkkk..",
+				".kLLLLk.",
+				"kLLMMMDk",
+				"kLMMMMDk",
+				"kMMDDDDk",
+				"kMDDDDDk",
+				".kkkkkk.",
+				"........",
+			], {
+				"k": Color(0.06, 0.05, 0.08, 1.0),
+				"L": Color(0.80, 0.82, 0.88, 1.0),
+				"M": Color(0.56, 0.60, 0.68, 1.0),
+				"D": Color(0.36, 0.38, 0.46, 1.0),
+			})
+		"ember", "aether", "ember_shard":
+			tex = _build_pixel_resource_tex([
+				"...kk...",
+				"..kLLk..",
+				".kLAADk.",
+				"kLAAAADk",
+				"kAAADDDk",
+				".kADDDk.",
+				"..kDDk..",
+				"...kk...",
+			], {
+				"k": Color(0.06, 0.05, 0.08, 1.0),
+				"L": Color(0.80, 0.94, 1.0, 1.0),
+				"A": Color(0.46, 0.76, 0.92, 1.0),
+				"D": Color(0.24, 0.46, 0.68, 1.0),
+			})
+		_:
+			# "xp" / emerald soul crystal
+			tex = _build_pixel_resource_tex([
+				"...kk...",
+				"..kLLk..",
+				".kLGGDk.",
+				"kLGGGGDk",
+				"kGGGDDDk",
+				".kGDDDk.",
+				"..kDDk..",
+				"...kk...",
+			], {
+				"k": Color(0.06, 0.05, 0.08, 1.0),
+				"L": Color(0.78, 1.0, 0.84, 1.0),
+				"G": Color(0.34, 0.86, 0.56, 1.0),
+				"D": Color(0.16, 0.54, 0.34, 1.0),
+			})
+	_resource_icon_cache[k] = tex
+	return tex
+
+
+static func make_resource_badge(kind: String, value_txt: String, font_size: int = 5, col: Color = Color(0.24, 0.16, 0.09, 1.0), icon_sz: float = 8.0) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 2)
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ico := TextureRect.new()
+	ico.texture = get_resource_icon(kind)
+	ico.custom_minimum_size = Vector2(icon_sz, icon_sz)
+	ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ico.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	ico.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(ico)
+	var lbl := Label.new()
+	lbl.text = value_txt
+	lbl.add_theme_font_size_override("font_size", font_size)
+	lbl.add_theme_color_override("font_color", col)
+	lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	apply_to_control(lbl)
+	row.add_child(lbl)
+	return row

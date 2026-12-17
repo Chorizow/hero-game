@@ -394,3 +394,118 @@ static func _paint_hair_style(img: Image, ox: int, oy: int, row: int, style_idx:
 					_set_px_safe(img, ox + sx, oy + 2, GOLD_HI if (sx % 2 == 0) else GOLD_MID)
 				for dy in range(4, 11):
 					_set_px_safe(img, ox + 20, oy + dy, hi_c if (dy % 2 == 0) else dk_c)
+
+
+static func _draw_px_ellipse(img: Image, ox: int, cx: int, cy: int, rx: int, ry: int, fill_c: Color, hi_c: Color, sh_c: Color, outline: bool = true) -> void:
+	for dy in range(-ry - 1, ry + 2):
+		for dx in range(-rx - 1, rx + 2):
+			var nx: float = float(dx) / maxf(1.0, float(rx))
+			var ny: float = float(dy) / maxf(1.0, float(ry))
+			var d: float = nx * nx + ny * ny
+			if d <= 1.0:
+				var col: Color = hi_c if (ny < -0.25 or dx < -rx / 2) else (sh_c if ny > 0.35 else fill_c)
+				_set_px_safe(img, ox + cx + dx, cy + dy, col)
+			elif outline and d <= 1.38:
+				var px: int = ox + cx + dx
+				var py: int = cy + dy
+				if px >= 0 and py >= 0 and px < img.get_width() and py < img.get_height():
+					if img.get_pixel(px, py).a < 0.5:
+						img.set_pixel(px, py, OUTLINE)
+
+
+static func _draw_px_rect(img: Image, ox: int, x0: int, y0: int, w: int, h: int, fill_c: Color, outline_c: Color = OUTLINE) -> void:
+	for y in range(y0, y0 + h):
+		for x in range(x0, x0 + w):
+			var is_border: bool = (x == x0 or x == x0 + w - 1 or y == y0 or y == y0 + h - 1)
+			_set_px_safe(img, ox + x, y, outline_c if is_border else fill_c)
+
+
+static func build_roll_sheet(app: Dictionary) -> ImageTexture:
+	# Dedicated 4-frame (144x36, 36x36 cells) 32-bit pixel-art forward dodge-roll spritesheet
+	# facing RIGHT (flip_h = true when rolling LEFT).
+	var cell: int = 36
+	var img: Image = Image.create(cell * 4, cell, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+
+	var skin_idx: int = clampi(int(app.get("skin", app.get("skin_tone", 0))), 0, SKIN_TONES.size() - 1)
+	var hair_col_idx: int = clampi(int(app.get("hair_color", 0)), 0, HAIR_COLORS.size() - 1)
+	var tunic_idx: int = clampi(int(app.get("tunic_color", 0)), 0, TUNIC_COLORS.size() - 1)
+	var pants_idx: int = clampi(int(app.get("pants_color", 0)), 0, PANTS_COLORS.size() - 1)
+
+	var skin_b: Color = SKIN_TONES[skin_idx]["base"]
+	var skin_s: Color = SKIN_TONES[skin_idx]["shade"]
+	var hair_b: Color = HAIR_COLORS[hair_col_idx]["base"]
+	var hair_h: Color = HAIR_COLORS[hair_col_idx]["hi"]
+	var hair_d: Color = hair_b.darkened(0.32)
+	var tunic_b: Color = TUNIC_COLORS[tunic_idx]["base"]
+	var tunic_s: Color = TUNIC_COLORS[tunic_idx]["shade"]
+	var tunic_h: Color = tunic_b.lightened(0.16)
+	var cloak_b: Color = tunic_s.darkened(0.14)
+	var cloak_d: Color = tunic_s.darkened(0.34)
+	var pants_b: Color = PANTS_COLORS[pants_idx]["base"]
+	var pants_s: Color = PANTS_COLORS[pants_idx]["shade"]
+	var steel_h: Color = Color(0.76, 0.80, 0.86, 1.0)
+	var steel_m: Color = Color(0.48, 0.52, 0.58, 1.0)
+
+	# --- FRAME 0: Forward dive / shoulder tuck launch ---
+	var ox0: int = 0
+	_draw_px_ellipse(img, ox0, 10, 21, 5, 3, cloak_b, tunic_s, cloak_d)
+	_draw_px_rect(img, ox0, 9, 24, 6, 4, pants_b)
+	_draw_px_rect(img, ox0, 7, 26, 4, 4, BOOT_HI)
+	_draw_px_ellipse(img, ox0, 18, 21, 6, 4, tunic_b, tunic_h, tunic_s)
+	_draw_px_ellipse(img, ox0, 22, 18, 3, 2, steel_m, steel_h, OUTLINE)
+	_draw_px_ellipse(img, ox0, 25, 19, 3, 3, hair_b, hair_h, hair_d)
+	_set_px_safe(img, ox0 + 26, 20, skin_b)
+	_set_px_safe(img, ox0 + 27, 20, skin_s)
+	_draw_px_rect(img, ox0, 19, 25, 5, 4, pants_s)
+	_draw_px_rect(img, ox0, 23, 27, 4, 3, BOOT_HI)
+	_set_px_safe(img, ox0 + 27, 23, skin_b)
+	_set_px_safe(img, ox0 + 28, 24, OUTLINE)
+	_set_px_safe(img, ox0 + 17, 22, GOLD_HI)
+	_set_px_safe(img, ox0 + 18, 22, GOLD_MID)
+
+	# --- FRAME 1: Compact tucked somersault (shoulder-down) ---
+	var ox1: int = cell
+	_draw_px_ellipse(img, ox1, 13, 19, 5, 4, cloak_b, tunic_s, cloak_d)
+	_draw_px_ellipse(img, ox1, 18, 22, 6, 5, tunic_b, tunic_h, tunic_s)
+	_draw_px_ellipse(img, ox1, 21, 19, 3, 2, steel_m, steel_h, OUTLINE)
+	_draw_px_ellipse(img, ox1, 16, 25, 4, 3, pants_b, pants_b, pants_s)
+	_draw_px_rect(img, ox1, 11, 22, 4, 4, BOOT_HI)
+	_draw_px_ellipse(img, ox1, 23, 24, 3, 3, hair_b, hair_h, hair_d)
+	_set_px_safe(img, ox1 + 24, 25, skin_b)
+	_set_px_safe(img, ox1 + 17, 19, GOLD_HI)
+	_set_px_safe(img, ox1 + 18, 20, GOLD_MID)
+	_set_px_safe(img, ox1 + 19, 21, GOLD_SH)
+
+	# --- FRAME 2: Inverted tumble (feet cresting over top) ---
+	var ox2: int = cell * 2
+	_draw_px_ellipse(img, ox2, 12, 24, 5, 3, cloak_b, tunic_s, cloak_d)
+	_draw_px_ellipse(img, ox2, 18, 23, 6, 5, tunic_b, tunic_h, tunic_s)
+	_draw_px_ellipse(img, ox2, 20, 17, 4, 3, pants_b, pants_b, pants_s)
+	_draw_px_rect(img, ox2, 22, 14, 4, 4, BOOT_HI)
+	_draw_px_rect(img, ox2, 17, 14, 4, 3, BOOT_SH)
+	_draw_px_ellipse(img, ox2, 14, 24, 3, 3, hair_b, hair_h, hair_d)
+	_set_px_safe(img, ox2 + 15, 25, skin_s)
+	_draw_px_ellipse(img, ox2, 15, 21, 2, 2, steel_m, steel_h, OUTLINE)
+	_set_px_safe(img, ox2 + 19, 21, GOLD_HI)
+	_set_px_safe(img, ox2 + 20, 22, GOLD_MID)
+
+	# --- FRAME 3: Low knee-plant recovery crouch ---
+	var ox3: int = cell * 3
+	_draw_px_ellipse(img, ox3, 12, 19, 4, 5, cloak_b, tunic_s, cloak_d)
+	_draw_px_rect(img, ox3, 12, 25, 5, 4, pants_s)
+	_draw_px_rect(img, ox3, 10, 27, 4, 3, BOOT_SH)
+	_draw_px_rect(img, ox3, 19, 24, 5, 5, pants_b)
+	_draw_px_rect(img, ox3, 21, 27, 5, 3, BOOT_HI)
+	_draw_px_ellipse(img, ox3, 18, 20, 5, 5, tunic_b, tunic_h, tunic_s)
+	_draw_px_ellipse(img, ox3, 17, 16, 3, 2, steel_m, steel_h, OUTLINE)
+	for bx in range(15, 22):
+		_set_px_safe(img, ox3 + bx, 23, GOLD_HI if bx == 18 else GOLD_MID)
+	_draw_px_ellipse(img, ox3, 20, 12, 3, 3, hair_b, hair_h, hair_d)
+	_set_px_safe(img, ox3 + 21, 13, skin_b)
+	_set_px_safe(img, ox3 + 22, 13, skin_b)
+	_set_px_safe(img, ox3 + 21, 14, skin_s)
+	_set_px_safe(img, ox3 + 24, 23, skin_b)
+	_set_px_safe(img, ox3 + 25, 23, OUTLINE)
+
+	return ImageTexture.create_from_image(img)

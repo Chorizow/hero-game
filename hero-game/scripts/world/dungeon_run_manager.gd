@@ -27,6 +27,7 @@ const DestructibleScript = preload("res://scripts/world/destructible_prop.gd")
 const FloorTrapScript = preload("res://scripts/world/floor_trap.gd")
 const AmbientPropsScript = preload("res://scripts/vfx/ambient_props.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
+const EnemySpawnBurrowScript = preload("res://scripts/vfx/enemy_spawn_burrow.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const ItemData = preload("res://scripts/data/item_data.gd")
@@ -466,6 +467,25 @@ func _build_act1_run_plan(seed_val: int) -> void:
 		mid_kinds[i] = mid_kinds[j]
 		mid_kinds[j] = tmp
 
+	# Never place respite (rest) rooms back-to-back; keep them spaced apart across the run
+	var respite_indices: Array[int] = []
+	for k in range(mid_kinds.size()):
+		if mid_kinds[k] == "respite":
+			respite_indices.append(k)
+	if respite_indices.size() >= 2:
+		var r0: int = respite_indices[0]
+		var r1: int = respite_indices[1]
+		if absi(r1 - r0) < 3:
+			var valid_swaps: Array[int] = []
+			for k in range(mid_kinds.size()):
+				if mid_kinds[k] != "respite" and absi(k - r0) >= 3:
+					valid_swaps.append(k)
+			if not valid_swaps.is_empty():
+				var swap_idx: int = valid_swaps[rng.randi() % valid_swaps.size()]
+				var swap_tmp: String = mid_kinds[r1]
+				mid_kinds[r1] = mid_kinds[swap_idx]
+				mid_kinds[swap_idx] = swap_tmp
+
 	var all_kinds: Array[String] = ["combat"]
 	all_kinds.append_array(mid_kinds)
 	all_kinds.append("ambush")
@@ -646,13 +666,15 @@ func _load_room(idx: int, hero: Node2D) -> void:
 	_actor_layer.z_as_relative = false
 	add_child(_actor_layer)
 
-	var exits: Array = cfg["exits"]
+	var exits: Array[Dictionary] = _build_branching_exits(idx, _room_kind, _entry_side)
 	for ex in exits:
 		room.add_exit_door(String(ex["side"]), int(ex["next"]), String(ex["preview"]), float(ex.get("offset", 0.0)))
 
-	room.door_entered.connect(func(next_idx: int, door_side: String) -> void:
+	room.door_entered.connect(func(next_idx: int, door_side: String, chosen_kind: String) -> void:
 		if not _is_transitioning:
 			_entry_side = _opposite_side(door_side)
+			if next_idx >= 0 and next_idx < _room_plan.size():
+				_apply_chosen_room_branch(next_idx, chosen_kind, door_side)
 			_play_room_transition(func() -> void: _load_room(next_idx, hero))
 	)
 
@@ -783,10 +805,19 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 					_spawn_run_special("pyromancer", sp2, "raider", 24, 12)
 				else:
 					_spawn_run_scene_enemy(MarauderScene, sp2, "raider", 18, 9)
+			# Dungeon camps feature lost artisans/villagers (never the Haven hub NPCs)
 			var role: String = String(cfg.get("npc_role", "blacksmith"))
-			var nname: String = "Borrak" if role == "blacksmith" else "Maren"
-			var ntitle: String = "BLACKSMITH" if role == "blacksmith" else "MERCHANT"
-			var ntex: String = "res://assets/textures/npc_blacksmith.png" if role == "blacksmith" else "res://assets/textures/npc_merchant.png"
+			var nname: String = "Orin"
+			var ntitle: String = "LOST TINKER"
+			var ntex: String = "res://assets/textures/npc_blacksmith.png"
+			if role != "blacksmith":
+				if rng.randi() % 2 == 0:
+					nname = "Tamsin"
+					ntitle = "LOST GLASSBLOWER"
+				else:
+					nname = "Bramwell"
+					ntitle = "LOST APOTHECARY"
+				ntex = "res://assets/textures/npc_merchant.png"
 			var npc = Node2D.new()
 			npc.set_script(HubNpcScript)
 			npc.npc_name = nname
@@ -801,8 +832,14 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			_spawn_run_scene_enemy(ArcherScene, room.global_position + Vector2(96.0, -76.0), "raider", 18, 9)
 			_spawn_run_chest(room.global_position + Vector2(0.0, -135.0), 50, 2, 1, _pick_unlocked_drop(ItemData.get_drop_pool_for_tier(2), rng))
 		"defense":
-			var ward_names: Array[String] = ["PILGRIM ELDEN", "SCHOLAR MIRA", "SCOUT BREN"]
-			var ward_texs: Array[String] = ["res://assets/textures/npc_merchant.png", "res://assets/textures/npc_firekeeper.png", "res://assets/textures/npc_guildmaster.png"]
+			var ward_names: Array[String] = ["TAMSIN THE GLASSBLOWER", "ORIN THE TINKER", "SERA THE WEAVER", "DORAN THE QUARRYMAN", "BRAMWELL THE APOTHECARY"]
+			var ward_texs: Array[String] = [
+				"res://assets/textures/npc_merchant.png",
+				"res://assets/textures/npc_blacksmith.png",
+				"res://assets/textures/npc_firekeeper.png",
+				"res://assets/textures/npc_guildmaster.png",
+				"res://assets/textures/npc_elder.png",
+			]
 			var widx: int = rng.randi() % ward_names.size()
 			var ward = CharacterBody2D.new()
 			ward.name = "DefenseWardNpc"
@@ -814,8 +851,18 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			_actor_layer.add_child(ward)
 			_defense_npc = ward
 			_defense_ward_alive = true
-			ward.ward_hp_changed.connect(func(_c: int, _m: int) -> void: _refresh_objective_banner())
+			ward.ward_hp_changed.connect(func(c: int, m: int) -> void:
+				_refresh_objective_banner()
+				var w_h := get_parent()
+				var hud_h := w_h.get_node_or_null("Hud") if w_h != null else null
+				if hud_h != null and hud_h.has_method("update_objective_bar"):
+					hud_h.call("update_objective_bar", "PROTECT: " + ward.ward_name, c, m, c > 0 and _defense_ward_alive, "protect")
+			)
 			ward.ward_died.connect(_on_defense_ward_died)
+			var w_init := get_parent()
+			var hud_init := w_init.get_node_or_null("Hud") if w_init != null else null
+			if hud_init != null and hud_init.has_method("update_objective_bar"):
+				hud_init.call("update_objective_bar", "PROTECT: " + ward.ward_name, ward.max_ward_hp, ward.max_ward_hp, true, "protect")
 			_wave_current = 0
 			_wave_total = 3
 			_spawn_next_wave()
@@ -841,16 +888,21 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			var cf := CampfireScene.instantiate()
 			cf.global_position = room.global_position + Vector2(0.0, -18.0)
 			if "bonfire_name" in cf:
-				cf.bonfire_name = "Wilds Sanctuary Waystone"
+				cf.bonfire_name = "Lost Campfire Hearth"
 			_actor_layer.add_child(cf)
-			var lyraen = Node2D.new()
-			lyraen.set_script(HubNpcScript)
-			lyraen.npc_name = "Lyraen"
-			lyraen.npc_role = "firekeeper"
-			lyraen.role_title = "WAYKEEPER"
-			lyraen.texture_path = "res://assets/textures/npc_firekeeper.png"
-			lyraen.global_position = room.global_position + Vector2(-60.0, -30.0)
-			_actor_layer.add_child(lyraen)
+			var camp_npc = Node2D.new()
+			camp_npc.set_script(HubNpcScript)
+			if rng.randi() % 2 == 0:
+				camp_npc.npc_name = "Sera"
+				camp_npc.role_title = "LOST WEAVER"
+				camp_npc.texture_path = "res://assets/textures/npc_firekeeper.png"
+			else:
+				camp_npc.npc_name = "Doran"
+				camp_npc.role_title = "LOST QUARRYMAN"
+				camp_npc.texture_path = "res://assets/textures/npc_elder.png"
+			camp_npc.npc_role = "firekeeper"
+			camp_npc.global_position = room.global_position + Vector2(-60.0, -30.0)
+			_actor_layer.add_child(camp_npc)
 			_spawn_run_chest(room.global_position + Vector2(68.0, -28.0), 28, 1, 1, "")
 		"boss":
 			var giant = CharacterBody2D.new()
@@ -858,23 +910,50 @@ func _populate_room_contents(room: Node2D, cfg: Dictionary, kind: String, rng: R
 			giant.set_script(GiantBossScript)
 			giant.global_position = room.global_position + Vector2(0.0, -75.0)
 			_actor_layer.add_child(giant)
+			_apply_room_difficulty_scaling(giant, current_room_idx)
 			_track_run_enemy(giant, "boss_bram", 185, 110, true)
 
 
-func _spawn_run_scene_enemy(sc: PackedScene, pos: Vector2, tag: String, xp_v: int, gold_v: int) -> void:
+func _apply_room_difficulty_scaling(enemy: Node2D, room_idx: int) -> void:
+	if enemy == null or not is_instance_valid(enemy):
+		return
+	if enemy.has_method("apply_difficulty_scale"):
+		var depth: float = float(maxi(0, room_idx))
+		var hp_mult: float = 1.0 + depth * 0.12
+		var dmg_mult: float = 1.0 + depth * 0.09
+		var posture_mult: float = 1.0 + depth * 0.08
+		enemy.apply_difficulty_scale(hp_mult, dmg_mult, posture_mult)
+
+
+func _spawn_run_scene_enemy(sc: PackedScene, pos: Vector2, tag: String, xp_v: int, gold_v: int, use_burrow: bool = false) -> void:
 	var e := sc.instantiate() as Node2D
 	e.global_position = pos
 	_actor_layer.add_child(e)
+	_apply_room_difficulty_scaling(e, current_room_idx)
 	_track_run_enemy(e, tag, xp_v, gold_v, false)
+	if use_burrow:
+		_attach_spawn_burrow(e, pos)
 
 
-func _spawn_run_special(arch: String, pos: Vector2, tag: String, xp_v: int, gold_v: int) -> void:
+func _spawn_run_special(arch: String, pos: Vector2, tag: String, xp_v: int, gold_v: int, use_burrow: bool = false) -> void:
 	var e = CharacterBody2D.new()
 	e.set_script(EnemySpecialScript)
 	e.archetype = arch
 	e.global_position = pos
 	_actor_layer.add_child(e)
+	_apply_room_difficulty_scaling(e, current_room_idx)
 	_track_run_enemy(e, tag, xp_v, gold_v, false)
+	if use_burrow:
+		_attach_spawn_burrow(e, pos)
+
+
+func _attach_spawn_burrow(enemy: Node2D, pos: Vector2) -> void:
+	if _actor_layer == null or not is_instance_valid(_actor_layer) or enemy == null or not is_instance_valid(enemy):
+		return
+	var burrow := Node2D.new()
+	burrow.set_script(EnemySpawnBurrowScript)
+	_actor_layer.add_child(burrow)
+	burrow.call("setup", enemy, pos)
 
 
 func _spawn_run_chest(pos: Vector2, gold_v: int, ore_v: int, ember_v: int, wpn_id: String) -> void:
@@ -987,18 +1066,16 @@ func _get_perimeter_spawn_point(room: Node2D, rng: RandomNumberGenerator, angle_
 func _spawn_wave_enemy_with_vfx(pos: Vector2, kind_idx: int, wave_num: int) -> void:
 	if _actor_layer == null or not is_instance_valid(_actor_layer):
 		return
-	CombatVfx.spawn_ring(_actor_layer, pos, Color(0.98, 0.36, 0.42, 0.88), 6.0, 28.0, 0.28)
-	CombatVfx.spawn_sparks(_actor_layer, pos, Vector2.UP, Color(1.0, 0.54, 0.42, 0.95), 6, PI, 16.0, 40.0)
 	if wave_num >= 3 and kind_idx == 0:
-		_spawn_run_scene_enemy(ChargerScene, pos, "charger", 34, 16)
+		_spawn_run_scene_enemy(ChargerScene, pos, "charger", 34, 16, true)
 	elif kind_idx % 4 == 0:
-		_spawn_run_special("pyromancer", pos, "raider", 24, 12)
+		_spawn_run_special("pyromancer", pos, "raider", 24, 12, true)
 	elif kind_idx % 4 == 1:
-		_spawn_run_special("shieldbearer", pos, "raider", 28, 14)
+		_spawn_run_special("shieldbearer", pos, "raider", 28, 14, true)
 	elif kind_idx % 2 == 0:
-		_spawn_run_scene_enemy(ArcherScene, pos, "raider", 18, 9)
+		_spawn_run_scene_enemy(ArcherScene, pos, "raider", 18, 9, true)
 	else:
-		_spawn_run_scene_enemy(MarauderScene, pos, "raider", 18, 9)
+		_spawn_run_scene_enemy(MarauderScene, pos, "raider", 18, 9, true)
 
 
 func _spawn_next_wave() -> void:
@@ -1024,6 +1101,7 @@ func _spawn_next_wave() -> void:
 
 func _on_defense_ward_died() -> void:
 	_defense_ward_alive = false
+	_hide_boss_bar()
 	var world := get_parent()
 	if world != null:
 		var hud := world.get_node_or_null("Hud")
@@ -1076,9 +1154,9 @@ func _on_blood_shrine_activated() -> void:
 		_get_perimeter_spawn_point(_active_room_node, rng, 1, 3),
 		_get_perimeter_spawn_point(_active_room_node, rng, 2, 3),
 	]
-	_spawn_run_scene_enemy(ChargerScene, elite_pts[0], "charger", 40, 22)
-	_spawn_run_special("pyromancer", elite_pts[1], "raider", 34, 18)
-	_spawn_run_special("shieldbearer", elite_pts[2], "raider", 34, 18)
+	_spawn_run_scene_enemy(ChargerScene, elite_pts[0], "charger", 40, 22, true)
+	_spawn_run_special("pyromancer", elite_pts[1], "raider", 34, 18, true)
+	_spawn_run_special("shieldbearer", elite_pts[2], "raider", 34, 18, true)
 	_room_total_enemies = _count_alive_enemies()
 	var world := get_parent()
 	if world != null:
@@ -1106,6 +1184,7 @@ func _check_room_clear() -> void:
 			return
 		var toast_msg: String = "ROOM CLEARED — PRESS [E] AT AN EXIT!"
 		if _room_kind == "defense":
+			_hide_boss_bar()
 			var saved_ward_name: String = "Pilgrim"
 			if _defense_npc != null and is_instance_valid(_defense_npc):
 				if "ward_name" in _defense_npc:
@@ -1220,6 +1299,16 @@ func return_to_haven(hero: Node2D, banner_text: String, victory: bool) -> void:
 				if hud_g != null and hud_g.has_method("show_toast"):
 					hud_g.show_toast("RUN GOLD RESET — VAULT KEPT %dG (XP KEPT!)" % kept_coins, Color(1.0, 0.80, 0.42, 1.0))
 
+	for comp in get_tree().get_nodes_in_group("companion"):
+		var c2 := comp as Node2D
+		if c2 != null and is_instance_valid(c2):
+			if c2.has_method("force_full_restore"):
+				c2.call("force_full_restore")
+			else:
+				var chc := c2.get_node_or_null("HealthComponent")
+				if chc != null and chc.has_method("reset_health"):
+					chc.reset_health()
+
 	if hero != null and is_instance_valid(hero):
 		_teleport_party_cleanly(hero, HAVEN_RETURN_POS)
 		var hc := hero.get_node_or_null("HealthComponent")
@@ -1232,15 +1321,14 @@ func return_to_haven(hero: Node2D, banner_text: String, victory: bool) -> void:
 			hero.refill_flasks()
 		if hero.has_method("refill_mana"):
 			hero.refill_mana()
-		if not victory and hero.has_method("play_dig_out_revive"):
-			hero.play_dig_out_revive()
-
-	for comp in get_tree().get_nodes_in_group("companion"):
-		var c2 := comp as Node2D
-		if c2 != null and is_instance_valid(c2):
-			var chc := c2.get_node_or_null("HealthComponent")
-			if chc != null and chc.has_method("reset_health"):
-				chc.reset_health()
+		if not victory:
+			if hero.has_method("play_dig_out_revive"):
+				hero.play_dig_out_revive()
+			var comp_idx: int = 0
+			for cnode in get_tree().get_nodes_in_group("companion"):
+				if cnode != null and is_instance_valid(cnode) and cnode.has_method("play_curse_revive"):
+					cnode.call("play_curse_revive", 0.08 + float(comp_idx) * 0.10)
+					comp_idx += 1
 
 	var world := get_parent()
 	if world != null:
@@ -1364,6 +1452,120 @@ func resume_saved_run(hero: Node2D, data: Dictionary) -> void:
 		var hud := world.get_node_or_null("Hud")
 		if hud != null and hud.has_method("show_toast"):
 			hud.show_toast("RESUMED RUN — ROOM %d/15" % (target_idx + 1), Color(0.55, 0.96, 0.82, 1.0))
+
+
+func get_active_exit_doors() -> Array[Dictionary]:
+	if not is_in_run or not _room_cleared_flag or _active_room_node == null or not is_instance_valid(_active_room_node):
+		return []
+	if _active_room_node.has_method("get_unlocked_exit_doors"):
+		return _active_room_node.call("get_unlocked_exit_doors")
+	return []
+
+
+func _side_to_grid_delta(side: String) -> Vector2i:
+	if side == "N":
+		return Vector2i(0, -1)
+	if side == "S":
+		return Vector2i(0, 1)
+	if side == "E":
+		return Vector2i(1, 0)
+	if side == "W":
+		return Vector2i(-1, 0)
+	return Vector2i(0, -1)
+
+
+func _build_branching_exits(idx: int, cur_kind: String, entry_side: String) -> Array[Dictionary]:
+	var total_rooms: int = _room_plan.size()
+	if idx >= total_rooms - 1:
+		return [{"side": "N", "next": -1, "preview": "haven", "offset": 0.0}]
+	if idx == total_rooms - 2:
+		var boss_side: String = "N" if entry_side != "N" else "E"
+		return [{"side": boss_side, "next": idx + 1, "preview": "boss", "offset": 0.0}]
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = run_seed + idx * 73 + rooms_cleared * 19
+	var side_order: Array[String] = ["N", "E", "W", "S"]
+	var avail_sides: Array[String] = []
+	for s in side_order:
+		if s != entry_side:
+			avail_sides.append(s)
+	# Offer 2 or 3 distinct branching room choices every floor
+	var num_choices: int = 3 if (avail_sides.size() >= 3 and (idx % 2 == 0 or rng.randf() < 0.65)) else 2
+	num_choices = mini(num_choices, avail_sides.size())
+	var chosen_sides: Array[String] = []
+	for i in range(num_choices):
+		chosen_sides.append(avail_sides[i])
+
+	var pool: Array[String] = ["combat", "treasure", "defense", "ambush", "survival", "shrine", "hybrid"]
+	if cur_kind != "respite" and idx >= 2:
+		pool.append("respite")
+	if idx >= 4 and cur_kind != "miniboss":
+		pool.append("miniboss")
+	# Shuffle pool and pick distinct room kinds for each door
+	for i in range(pool.size() - 1, 0, -1):
+		var j: int = rng.randi() % (i + 1)
+		var tmp: String = pool[i]
+		pool[i] = pool[j]
+		pool[j] = tmp
+
+	var planned_next: String = String(_room_plan[idx + 1].get("kind", "combat"))
+	var chosen_kinds: Array[String] = [planned_next]
+	for pk in pool:
+		if chosen_kinds.size() >= num_choices:
+			break
+		if not chosen_kinds.has(pk):
+			chosen_kinds.append(pk)
+
+	var offsets: Array[float] = [-0.28, 0.0, 0.28]
+	var out: Array[Dictionary] = []
+	for i in range(num_choices):
+		out.append({
+			"side": chosen_sides[i],
+			"next": idx + 1,
+			"preview": chosen_kinds[i],
+			"offset": offsets[rng.randi() % offsets.size()],
+		})
+	return out
+
+
+func _apply_chosen_room_branch(next_idx: int, chosen_kind: String, door_side: String) -> void:
+	if next_idx < 0 or next_idx >= _room_plan.size():
+		return
+	var cfg: Dictionary = _room_plan[next_idx]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = run_seed + next_idx * 41 + chosen_kind.length() * 13
+	var shapes: Array[String] = ["rect", "square", "cavern", "l_shape", "u_shape", "cross"]
+	var sizes: Array[String] = ["small", "medium", "large"]
+	var titles_by_kind: Dictionary = {
+		"combat": ["VERDANT GATE", "BRAMBLE HOLLOW", "HOLLOW CROSSROADS", "SUNKEN CAUSEWAY", "ASHEN THICKET", "SHATTERED CLOISTER"],
+		"defense": ["PILGRIM'S STAND", "WARDEN'S VIGIL", "SANCTUM SIEGE"],
+		"ambush": ["BLOOD CRUCIBLE", "AMBUSH HOLLOW", "MIASMA GAUNTLET"],
+		"survival": ["ENDLESS BREACH", "MIASMA SURGE", "DESPERATE STAND"],
+		"shrine": ["ALTAR OF THORNS", "BLOOD SHRINE", "SHATTERED OBELISK"],
+		"treasure": ["OVERGROWN SHRINE", "FORGOTTEN VAULT", "MOSS-SEALED RELIQUARY"],
+		"hybrid": ["TRAVELER'S CLEARING", "WAYFARER'S CAMP", "RUINED OUTPOST"],
+		"respite": ["WAYSTONE SANCTUARY", "QUIET HEARTH", "EMBER GLADE"],
+		"miniboss": ["IRONJAW'S BASTION", "WARDEN'S KEEP"],
+		"boss": ["MOSSBOUND SANCTUM"],
+	}
+	var shape_pick: String = "square" if chosen_kind in ["respite", "shrine"] else ("cavern" if chosen_kind in ["boss", "defense", "survival"] else shapes[rng.randi() % shapes.size()])
+	var size_pick: String = "large" if chosen_kind in ["boss", "defense", "survival", "ambush"] else ("square" if shape_pick == "square" else sizes[rng.randi() % sizes.size()])
+	var theme_pick: String = "sanctum" if (chosen_kind == "respite" or chosen_kind == "boss") else ("verdant" if next_idx < 5 else ("ruin" if next_idx < 11 else "sanctum"))
+	var pillars_pick: int = 0 if chosen_kind == "respite" else (4 if size_pick == "large" else 2)
+	var name_pool: Array = titles_by_kind.get(chosen_kind, ["VERDANT WILDS"])
+	var rname: String = String(name_pool[rng.randi() % name_pool.size()])
+	if chosen_kind == "boss":
+		rname = "MOSSBOUND SANCTUM"
+	cfg["kind"] = chosen_kind
+	cfg["shape"] = shape_pick
+	cfg["size"] = size_pick
+	cfg["theme"] = theme_pick
+	cfg["pillars"] = pillars_pick
+	cfg["title"] = "ROOM %d/%d — %s" % [next_idx + 1, _room_plan.size(), rname]
+	cfg["grid"] = current_grid_pos + _side_to_grid_delta(door_side)
+	if chosen_kind == "hybrid":
+		cfg["npc_role"] = "blacksmith" if (rng.randi() % 2 == 0) else "merchant"
+	_room_plan[next_idx] = cfg
 
 
 func is_room_cleared() -> bool:

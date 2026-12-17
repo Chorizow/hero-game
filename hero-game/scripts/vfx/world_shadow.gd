@@ -1,7 +1,7 @@
 extends Node2D
 
-# Dynamic directional cast shadow driven by the Hero's smooth-gradient torchlight.
-# Grounds every entity/pillar/tree cleanly at y = 0 with zero floating circles.
+# 32-bit pixel-stepped directional cast shadow driven by the Hero's torchlight.
+# Grounds every entity/pillar/tree cleanly at y = 0 with crisp integer-snapped pixels (zero smooth circles).
 
 var rx: float = 6.0
 var ry: float = 2.6
@@ -14,6 +14,7 @@ var _is_hero_shadow: bool = false
 
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var p := get_parent()
 	_is_hero_shadow = (p != null and p.is_in_group("player"))
 
@@ -49,54 +50,52 @@ func _process(_delta: float) -> void:
 
 
 func _draw() -> void:
-	# 1) Grounded base contact shadow (tight crisp strip for wide buildings, stepped hex for actors/props)
+	# 100% pixel-stepped 32-bit shadows (integer-snapped draw_rect scanlines, zero smooth vector circles)
+	var irx: int = maxi(2, int(round(rx)))
+	var iry: int = maxi(1, int(round(ry)))
+
+	# 1) Grounded base contact shadow
 	if rx >= 14.0:
-		var b_ry: float = clampf(ry, 1.8, 3.0)
-		var strip_pts := PackedVector2Array([
-			Vector2(-rx * 0.96, -b_ry * 0.35),
-			Vector2(rx * 0.96, -b_ry * 0.35),
-			Vector2(rx * 0.92, b_ry),
-			Vector2(-rx * 0.92, b_ry),
-		])
-		draw_colored_polygon(strip_pts, Color(0.03, 0.02, 0.05, 0.48))
+		var bh: int = clampi(iry, 2, 3)
+		var col_outer := Color(0.03, 0.02, 0.05, 0.36)
+		var col_core := Color(0.02, 0.015, 0.04, 0.54)
+		draw_rect(Rect2(float(-irx + 2), -1.0, float((irx - 2) * 2), 1.0), col_outer)
+		draw_rect(Rect2(float(-irx), 0.0, float(irx * 2), float(bh)), col_core)
+		draw_rect(Rect2(float(-irx + 2), float(bh), float((irx - 2) * 2), 1.0), col_outer)
 		return
 
-	var base_pts := PackedVector2Array([
-		Vector2(-rx, 0.0),
-		Vector2(-rx * 0.65, -ry),
-		Vector2(rx * 0.65, -ry),
-		Vector2(rx, 0.0),
-		Vector2(rx * 0.65, ry),
-		Vector2(-rx * 0.65, ry),
-	])
-	draw_colored_polygon(base_pts, shadow_color)
+	# Crisp stepped pixel-art contact shadow for actors and props
+	var core_col := Color(shadow_color.r, shadow_color.g, shadow_color.b, shadow_color.a)
+	var rim_col := Color(shadow_color.r, shadow_color.g, shadow_color.b, shadow_color.a * 0.62)
+	for dy in range(-iry, iry + 1):
+		var step_in: int = 0
+		if abs(dy) == iry and iry >= 2:
+			step_in = maxi(2, int(floor(float(irx) * 0.35)))
+		elif abs(dy) >= iry - 1 and iry >= 3:
+			step_in = 1
+		var half_w: int = maxi(1, irx - step_in)
+		var row_col: Color = rim_col if abs(dy) == iry else core_col
+		draw_rect(Rect2(float(-half_w), float(dy), float(half_w * 2), 1.0), row_col)
 
-	# 2) Subtle directional cast shadow silhouette for small props/actors near torchlight
+	# 2) Stepped pixel-art directional cast shadow for small props/actors near torchlight
 	if not _is_hero_shadow and _cast_alpha > 0.05 and _cast_len > 2.0:
 		var dir2 := Vector2(_cast_dir.x, _cast_dir.y * 0.68)
 		if dir2.length() < 0.01:
 			return
-		var ndir := dir2.normalized()
-		var perp := Vector2(-ndir.y, ndir.x)
-		var base_half: float = rx * 0.72
-		var tip_half: float = maxf(1.8, rx * 0.44)
-		var tip_pos: Vector2 = ndir * _cast_len
-
-		var outer_poly := PackedVector2Array([
-			perp * (base_half * 1.05),
-			-perp * (base_half * 1.05),
-			tip_pos - perp * (tip_half * 1.12),
-			tip_pos + perp * (tip_half * 1.12),
-		])
-		draw_colored_polygon(outer_poly, Color(0.02, 0.02, 0.04, _cast_alpha * 0.38))
-
-		var inner_poly := PackedVector2Array([
-			perp * (base_half * 0.76),
-			-perp * (base_half * 0.76),
-			tip_pos * 0.75 - perp * (tip_half * 0.72),
-			tip_pos * 0.75 + perp * (tip_half * 0.72),
-		])
-		draw_colored_polygon(inner_poly, Color(0.02, 0.02, 0.04, _cast_alpha * 0.64))
+		var ndir: Vector2 = dir2.normalized()
+		var steps: int = maxi(3, int(round(_cast_len * 0.65)))
+		var outer_col := Color(0.02, 0.02, 0.04, _cast_alpha * 0.42)
+		var inner_col := Color(0.02, 0.02, 0.04, _cast_alpha * 0.66)
+		for i in range(1, steps + 1):
+			var t: float = float(i) / float(steps)
+			var cx: float = floorf(ndir.x * _cast_len * t)
+			var cy: float = floorf(ndir.y * _cast_len * t)
+			var hw: int = maxi(1, int(round(lerpf(float(irx) * 0.72, 1.5, t))))
+			var hh: int = maxi(1, int(round(lerpf(float(iry) * 0.75, 1.0, t))))
+			draw_rect(Rect2(cx - float(hw), cy - float(hh), float(hw * 2), float(hh * 2)), outer_col)
+			if t <= 0.72 and hw >= 2:
+				var ihh: int = maxi(1, hh - 1)
+				draw_rect(Rect2(cx - float(hw - 1), cy - float(ihh), float((hw - 1) * 2), float(ihh * 2)), inner_col)
 
 
 static func attach(parent: Node2D, p_rx: float = 6.0, p_ry: float = 2.6, y_offset: float = 6.5) -> Node2D:

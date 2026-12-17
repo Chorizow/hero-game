@@ -18,6 +18,7 @@ const PostureScript = preload("res://scripts/components/posture_component.gd")
 const StatusEffectScript = preload("res://scripts/components/status_effect_component.gd")
 const EnemyProjScene = preload("res://scenes/projectiles/enemy_projectile.tscn")
 const WorldDropScript = preload("res://scripts/world/world_drop.gd")
+const EnemyTargeting = preload("res://scripts/components/enemy_targeting.gd")
 
 var boss_name: String = "Bram, the Mossbound Giant"
 var boss_max_hp: int = 1350
@@ -47,7 +48,7 @@ func _ready() -> void:
 	add_to_group("enemy")
 	add_to_group("boss")
 	collision_layer = 4
-	collision_mask = 7
+	collision_mask = 5
 	motion_mode = MOTION_MODE_GROUNDED
 
 	var cs := CollisionShape2D.new()
@@ -99,23 +100,43 @@ func is_telegraphing() -> bool:
 
 
 func is_parryable_now() -> bool:
-	return _pending_move == "timber_sweep" and _windup > 0.0 and _windup <= 0.44
+	# Knights can parry melee sweeps, smashes, and radial fissure slams!
+	return (_pending_move == "timber_sweep" or _pending_move == "earthshaker_stomp" or _pending_move == "cross_fissure") and _windup > 0.0 and _windup <= 0.46
 
 
 func is_unblockable_now() -> bool:
-	return (_pending_move == "earthshaker_stomp" or _pending_move == "cross_fissure") and _windup > 0.0 and _windup <= 0.48
+	return false
 
 
 func get_telegraph_direction() -> Vector2:
 	return _facing
 
 
-func on_parried(_by: Node2D) -> void:
+var _dmg_scale: float = 1.0
+
+
+func apply_difficulty_scale(hp_mult: float, dmg_mult: float, posture_mult: float = 1.0) -> void:
+	_dmg_scale = dmg_mult
+	if _health != null:
+		_health.max_hp = maxi(200, int(roundf(float(_health.max_hp) * hp_mult)))
+		_health.current_hp = _health.max_hp
+		_health.health_changed.emit(_health.current_hp, _health.max_hp)
+	var p := get_node_or_null("PostureComponent")
+	if p != null and "max_posture" in p:
+		p.max_posture = float(p.max_posture) * posture_mult
+
+
+func on_parried(by: Node2D) -> void:
 	_windup = 0.0
 	_pending_move = ""
-	_stun_timer = maxf(_stun_timer, 1.0)
-	_flash_timer = 0.16
-	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -18), "STAGGERED!", Color(1.0, 0.88, 0.35, 1.0))
+	_stun_timer = maxf(_stun_timer, 1.35)
+	_flash_timer = 0.24
+	var away: Vector2 = (global_position - by.global_position).normalized() if by != null else -_facing
+	if _sprite != null:
+		var tw := create_tween()
+		tw.tween_property(_sprite, "rotation", -0.22 if away.x >= 0.0 else 0.22, 0.10).set_ease(Tween.EASE_OUT)
+		tw.tween_property(_sprite, "rotation", 0.0, 0.40).set_ease(Tween.EASE_IN_OUT)
+	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -18), "PARRIED!", Color(1.0, 0.88, 0.35, 1.0))
 
 
 func apply_stun(duration: float, _source: Node2D = null) -> void:
@@ -299,19 +320,7 @@ func _damage_party_in_cone(origin: Vector2, dir: Vector2, radius: float, half_an
 
 
 func _find_nearest_party() -> Node2D:
-	var best: Node2D = null
-	var best_d := 99999.0
-	for n in get_tree().get_nodes_in_group("party"):
-		var n2 := n as Node2D
-		if n2 == null or not is_instance_valid(n2):
-			continue
-		if n2.has_method("is_down") and n2.is_down():
-			continue
-		var d := global_position.distance_to(n2.global_position)
-		if d < best_d:
-			best_d = d
-			best = n2
-	return best
+	return EnemyTargeting.select_target(global_position, get_tree())
 
 
 func _update_visual() -> void:

@@ -20,6 +20,7 @@ var quests: Array[Dictionary] = [
 		"ore": 1,
 		"ember": 0,
 		"status": "available",
+		"unlocked": true,
 	},
 	{
 		"id": "raider_sweep",
@@ -34,6 +35,7 @@ var quests: Array[Dictionary] = [
 		"ore": 2,
 		"ember": 1,
 		"status": "available",
+		"unlocked": false,
 	},
 	{
 		"id": "raider_purge",
@@ -48,6 +50,7 @@ var quests: Array[Dictionary] = [
 		"ore": 3,
 		"ember": 1,
 		"status": "available",
+		"unlocked": false,
 	},
 	{
 		"id": "ashen_beasts",
@@ -62,6 +65,7 @@ var quests: Array[Dictionary] = [
 		"ore": 1,
 		"ember": 1,
 		"status": "available",
+		"unlocked": true,
 	},
 	{
 		"id": "stampede_breaker",
@@ -76,6 +80,7 @@ var quests: Array[Dictionary] = [
 		"ore": 2,
 		"ember": 1,
 		"status": "available",
+		"unlocked": false,
 	},
 	{
 		"id": "ironjaw_fall",
@@ -90,6 +95,7 @@ var quests: Array[Dictionary] = [
 		"ore": 2,
 		"ember": 1,
 		"status": "available",
+		"unlocked": false,
 	},
 	{
 		"id": "bastion_crusher",
@@ -104,6 +110,7 @@ var quests: Array[Dictionary] = [
 		"ore": 3,
 		"ember": 2,
 		"status": "available",
+		"unlocked": false,
 	},
 	{
 		"id": "bram_sovereign",
@@ -118,6 +125,7 @@ var quests: Array[Dictionary] = [
 		"ore": 4,
 		"ember": 2,
 		"status": "available",
+		"unlocked": false,
 	},
 	{
 		"id": "delver_steps",
@@ -132,6 +140,7 @@ var quests: Array[Dictionary] = [
 		"ore": 1,
 		"ember": 1,
 		"status": "available",
+		"unlocked": true,
 	},
 	{
 		"id": "deep_expedition",
@@ -146,6 +155,7 @@ var quests: Array[Dictionary] = [
 		"ore": 2,
 		"ember": 2,
 		"status": "available",
+		"unlocked": false,
 	},
 	{
 		"id": "sword_mastery",
@@ -160,6 +170,7 @@ var quests: Array[Dictionary] = [
 		"ore": 1,
 		"ember": 1,
 		"status": "available",
+		"unlocked": false,
 	},
 	{
 		"id": "marksman_trial",
@@ -174,6 +185,7 @@ var quests: Array[Dictionary] = [
 		"ore": 1,
 		"ember": 1,
 		"status": "available",
+		"unlocked": false,
 	},
 	{
 		"id": "arcane_reckoning",
@@ -188,6 +200,7 @@ var quests: Array[Dictionary] = [
 		"ore": 1,
 		"ember": 1,
 		"status": "available",
+		"unlocked": false,
 	},
 	{
 		"id": "twin_blade_flurry",
@@ -202,6 +215,7 @@ var quests: Array[Dictionary] = [
 		"ore": 1,
 		"ember": 1,
 		"status": "available",
+		"unlocked": false,
 	},
 ]
 
@@ -286,7 +300,7 @@ func has_ready_quests() -> bool:
 
 func has_available_quests() -> bool:
 	for q in quests:
-		if q["status"] == "available":
+		if bool(q.get("unlocked", true)) and q["status"] == "available":
 			return true
 	return false
 
@@ -359,6 +373,91 @@ func register_and_accept_quest(qdef: Dictionary, is_permanent: bool) -> String:
 	var tier_lbl: String = "PERMANENT QUEST" if is_permanent else "RUN FAVOR"
 	quest_notification.emit("%s: %s" % [tier_lbl, entry["title"]], Color(0.55, 0.96, 0.84, 1.0) if is_permanent else Color(1.0, 0.88, 0.42, 1.0))
 	return "Accepted %s: %s" % [tier_lbl, entry["title"]]
+
+
+func unlock_quest_from_npc(npc_id: String, npc_name: String, quest_entries: Array) -> Dictionary:
+	for entry in quest_entries:
+		if typeof(entry) == TYPE_STRING:
+			var qid: String = String(entry)
+			for q in quests:
+				if String(q.get("id", "")) == qid:
+					if not bool(q.get("unlocked", true)):
+						q["unlocked"] = true
+						q["giver"] = npc_name
+						quests_changed.emit()
+						quest_notification.emit("QUEST BOARD UNLOCKED: " + String(q.get("title", "")), Color(1.0, 0.88, 0.45, 1.0))
+						return {
+							"unlocked": true,
+							"title": String(q.get("title", "")),
+							"desc": "I've posted '" + String(q.get("title", "")) + "' to Haven's Quest Board for you. Check the board back in camp when you're ready to take it on!",
+							"msg": "Unlocked on Quest Board: " + String(q.get("title", "")),
+						}
+		elif typeof(entry) == TYPE_DICTIONARY:
+			var qd: Dictionary = entry
+			var qid2: String = String(qd.get("id", ""))
+			if qid2 == "":
+				continue
+			var exists: bool = false
+			for q in quests:
+				if String(q.get("id", "")) == qid2:
+					exists = true
+					if not bool(q.get("unlocked", true)):
+						q["unlocked"] = true
+						q["giver"] = npc_name
+						quests_changed.emit()
+						quest_notification.emit("QUEST BOARD UNLOCKED: " + String(q.get("title", "")), Color(1.0, 0.88, 0.45, 1.0))
+						return {
+							"unlocked": true,
+							"title": String(q.get("title", "")),
+							"desc": String(qd.get("desc", "I've posted a new contract on Haven's Quest Board for you.")),
+							"msg": "Unlocked on Quest Board: " + String(q.get("title", "")),
+						}
+					break
+			if not exists:
+				var new_q: Dictionary = {
+					"id": qid2,
+					"title": String(qd.get("title", "NPC CONTRACT")),
+					"region": String(qd.get("region", "Ashbound Wilds")),
+					"target_tag": String(qd.get("target_tag", "room_clear")),
+					"marker_pos": Vector2(0, -130),
+					"goal": int(qd.get("goal", 3)),
+					"progress": 0,
+					"xp": int(qd.get("xp", 90)),
+					"gold": int(qd.get("gold", 55)),
+					"ore": int(qd.get("ore", 2)),
+					"ember": int(qd.get("ember", 1)),
+					"status": "available",
+					"unlocked": true,
+					"giver": npc_name,
+				}
+				quests.append(new_q)
+				quests_changed.emit()
+				quest_notification.emit("QUEST BOARD UNLOCKED: " + String(new_q["title"]), Color(1.0, 0.88, 0.45, 1.0))
+				return {
+					"unlocked": true,
+					"title": String(new_q["title"]),
+					"desc": String(qd.get("desc", "I've posted a new contract on Haven's Quest Board for you.")),
+					"msg": "Unlocked on Quest Board: " + String(new_q["title"]),
+				}
+	# Fallback: unlock any remaining locked built-in quest
+	for q in quests:
+		if not bool(q.get("unlocked", true)):
+			q["unlocked"] = true
+			q["giver"] = npc_name
+			quests_changed.emit()
+			quest_notification.emit("QUEST BOARD UNLOCKED: " + String(q.get("title", "")), Color(1.0, 0.88, 0.45, 1.0))
+			return {
+				"unlocked": true,
+				"title": String(q.get("title", "")),
+				"desc": "I heard word of another bounty out in the wilds—I've pinned '" + String(q.get("title", "")) + "' to Haven's Quest Board for you.",
+				"msg": "Unlocked on Quest Board: " + String(q.get("title", "")),
+			}
+	return {
+		"unlocked": false,
+		"title": "",
+		"desc": "All of my contracts are already posted on Haven's Quest Board! Check the board in camp whenever you're ready.",
+		"msg": "All contracts from " + npc_name + " are already on the Quest Board.",
+	}
 
 
 func clear_run_favors() -> void:

@@ -7,6 +7,7 @@ const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const PostureScript = preload("res://scripts/components/posture_component.gd")
 const TelegraphOverlayScript = preload("res://scripts/vfx/telegraph_overlay.gd")
+const EnemyTargeting = preload("res://scripts/components/enemy_targeting.gd")
 
 enum State {
 	IDLE,
@@ -275,20 +276,7 @@ func _fire_radial_burst(count: int) -> void:
 
 
 func _find_nearest_target() -> Node2D:
-	var best: Node2D = null
-	var best_sq := INF
-	for node in get_tree().get_nodes_in_group("party"):
-		var body := node as Node2D
-		if body == null or not is_instance_valid(body):
-			continue
-		var hc := body.get_node_or_null("HealthComponent")
-		if hc != null and hc.has_method("is_dead") and hc.is_dead():
-			continue
-		var d := global_position.distance_squared_to(body.global_position)
-		if d < best_sq:
-			best_sq = d
-			best = body
-	return best
+	return EnemyTargeting.select_target(global_position, get_tree())
 
 
 func _is_entry_grace_active() -> bool:

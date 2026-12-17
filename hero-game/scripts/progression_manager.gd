@@ -413,24 +413,24 @@ func get_attack_power() -> int:
 	var upg: int = int(owned_weapons.get(wid, 0))
 	var stat_bonus: float = 0.0
 	if style == "unarmed":
-		stat_bonus = maxf(0.0, float(int(stats["str"]) - 10)) * 0.25
-	elif style in ["bow", "daggers", "dual_swords"]:
-		stat_bonus = maxf(0.0, float(int(stats["dex"]) - 9)) * 0.65 + maxf(0.0, float(int(stats["str"]) - 12)) * 0.20
-	elif style in ["staff", "book"]:
-		stat_bonus = maxf(0.0, float(int(stats["int"]) - 6)) * 0.70
+		stat_bonus = maxf(0.0, float(int(stats["str"]) - 10)) * 0.20
+	elif style in ["bow", "daggers", "dual_swords", "crossbow"]:
+		stat_bonus = maxf(0.0, float(int(stats["dex"]) - 9)) * 0.45 + maxf(0.0, float(int(stats["str"]) - 12)) * 0.14
+	elif style in ["staff", "book", "wand"]:
+		stat_bonus = maxf(0.0, float(int(stats["int"]) - 6)) * 0.48
 	else:
-		stat_bonus = maxf(0.0, float(int(stats["str"]) - 12)) * 0.75 + maxf(0.0, float(int(stats["dex"]) - 9)) * 0.20
-	var total: float = base + float(upg) * 2.5 + stat_bonus
+		stat_bonus = maxf(0.0, float(int(stats["str"]) - 12)) * 0.50 + maxf(0.0, float(int(stats["dex"]) - 9)) * 0.14
+	var total: float = (base * 0.86) + float(upg) * 1.6 + stat_bonus
 	if unlocked_nodes.has("blade_mastery") and style != "unarmed":
-		total *= 1.14
+		total *= 1.08
 	return maxi(2, int(roundf(total)))
 
 
 func get_skill_damage_multiplier() -> float:
-	var mult := 1.0 + float(stats["str"] + stats["int"] - 16) * 0.015
+	var mult := 0.90 + float(stats["str"] + stats["int"] - 16) * 0.010
 	if unlocked_nodes.has("divine_conduit"):
-		mult *= 1.25
-	return maxf(0.85, mult)
+		mult *= 1.14
+	return maxf(0.80, mult)
 
 
 func apply_to_hero() -> void:

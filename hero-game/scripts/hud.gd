@@ -79,6 +79,7 @@ var _minimap_aeth_lbl: Label = null
 var _minimap_status_lbl: Label = null
 var _skill_bar_reveal_timer: float = 0.0
 var _action_reveal_timer: float = 0.0
+var _minimap_reveal_timer: float = 4.0
 var _in_combat_hud_hidden: bool = false
 var _last_hp_val: int = -1
 
@@ -107,6 +108,39 @@ var _comp_dlg_width: float = 118.0
 var _comp_dlg_height: float = 42.0
 var _comp_dlg_queue: Array[Dictionary] = []
 var _comp_dlg_current_speaker: String = ""
+
+# Top-center 32-bit iron-and-brass Objective / Boss Bar (PROTECT: / DEFEAT:)
+var _obj_bar_root: Control = null
+var _obj_bar_canvas: Control = null
+var _obj_bar_title: String = ""
+var _obj_bar_mode: String = "boss"
+var _obj_bar_ratio: float = 1.0
+var _obj_bar_trail: float = 1.0
+var _obj_bar_visible: bool = false
+
+# Right-side mirrored NPC Callout Card Deck (Defense Wards & field NPCs)
+var _npc_dlg_deck: Control = null
+var _npc_dlg_back_cards: Array[PanelContainer] = []
+var _npc_dlg_panel: PanelContainer = null
+var _npc_dlg_portrait: TextureRect = null
+var _npc_dlg_name: Label = null
+var _npc_dlg_text: Label = null
+var _npc_dlg_full_text: String = ""
+var _npc_dlg_char_f: float = 0.0
+var _npc_dlg_last_char: int = 0
+var _npc_dlg_hold_t: float = 0.0
+var _npc_dlg_active: bool = false
+var _npc_dlg_flipping: bool = false
+var _npc_dlg_tween: Tween = null
+var _npc_dlg_width: float = 118.0
+var _npc_dlg_height: float = 42.0
+var _npc_dlg_queue: Array[Dictionary] = []
+var _npc_dlg_current_speaker: String = ""
+
+# Off-screen unlocked Exit Door directional arrows + Downed Companion skull edge pointers
+var _exit_arrows_overlay: Control = null
+var _exit_arrows_t: float = 0.0
+var _downed_skull_tex: ImageTexture = null
 
 
 func _ready() -> void:
@@ -162,12 +196,15 @@ func _ready() -> void:
 
 	_build_crypt_vignette()
 	_build_low_hp_overlay()
+	_build_exit_arrows_overlay()
+	_build_top_center_objective_bar()
 	_build_compact_bottom_center_bars()
 	_build_circular_skill_bar()
 	_build_floorplan_minimap()
 	_build_top_right_tracker()
 	_build_toast_feed()
 	_build_companion_dialog_toast()
+	_build_npc_callout_toast()
 	_build_settings_menu()
 	_build_custom_cursor()
 	_apply_settings()
@@ -251,24 +288,51 @@ func _on_low_hp_overlay_draw() -> void:
 				_draw_vein_branch(Vector2(start_x, root_y), side, v_reach, seed_f, vein_alpha, 2.0, 0)
 
 
+func _draw_pixel_vein_seg(a: Vector2, b: Vector2, col: Color, px_size: float) -> void:
+	var step: float = maxf(1.0, floorf(px_size))
+	var x0: int = int(floorf(a.x / step))
+	var y0: int = int(floorf(a.y / step))
+	var x1: int = int(floorf(b.x / step))
+	var y1: int = int(floorf(b.y / step))
+	var dx: int = absi(x1 - x0)
+	var dy: int = absi(y1 - y0)
+	var sx: int = 1 if x0 < x1 else -1
+	var sy: int = 1 if y0 < y1 else -1
+	var err: int = dx - dy
+	var guard: int = 0
+	while guard < 128:
+		_low_hp_overlay.draw_rect(Rect2(float(x0) * step, float(y0) * step, step, step), col)
+		if x0 == x1 and y0 == y1:
+			break
+		var e2: int = err * 2
+		if e2 > -dy:
+			err -= dy
+			x0 += sx
+		if e2 < dx:
+			err += dx
+			y0 += sy
+		guard += 1
+
+
 func _draw_vein_branch(origin: Vector2, dir_x: float, length: float, seed_val: float, alpha: float, width: float, depth: int) -> void:
 	if depth > 2 or length < 5.0 or alpha < 0.06:
 		return
 	var segs: int = 4 if depth == 0 else 3
-	var cur: Vector2 = origin
+	var cur: Vector2 = Vector2(floorf(origin.x), floorf(origin.y))
 	var step_x: float = (length / float(segs)) * dir_x
 	var dark_col: Color = Color(0.32, 0.01, 0.03, alpha)
 	var glow_col: Color = Color(0.84, 0.09, 0.11, alpha * 0.78)
+	var px_w: float = 2.0 if width >= 1.5 else 1.0
 	for s in range(segs):
 		var jitter_y: float = sin(seed_val * 3.7 + float(s) * 2.3 + float(depth) * 1.9) * (6.5 if depth == 0 else 4.5)
-		var nxt: Vector2 = Vector2(roundf(cur.x + step_x), roundf(cur.y + jitter_y))
-		_low_hp_overlay.draw_line(cur, nxt, dark_col, width)
-		if width >= 1.5:
-			_low_hp_overlay.draw_line(cur, nxt, glow_col, 1.0)
+		var nxt: Vector2 = Vector2(floorf(cur.x + step_x), floorf(cur.y + jitter_y))
+		_draw_pixel_vein_seg(cur, nxt, dark_col, px_w)
+		if px_w >= 2.0:
+			_draw_pixel_vein_seg(cur, nxt, glow_col, 1.0)
 		if depth < 2 and (s == 1 or s == 2):
 			var fork_dir_y: float = 1.0 if ((s + depth + int(seed_val * 10.0)) % 2 == 0) else -1.0
-			var fork_tip: Vector2 = Vector2(roundf(nxt.x + step_x * 0.65), roundf(nxt.y + fork_dir_y * (7.0 + 4.0 * float(2 - depth))))
-			_low_hp_overlay.draw_line(nxt, fork_tip, dark_col, maxf(1.0, width - 0.6))
+			var fork_tip: Vector2 = Vector2(floorf(nxt.x + step_x * 0.65), floorf(nxt.y + fork_dir_y * (7.0 + 4.0 * float(2 - depth))))
+			_draw_pixel_vein_seg(nxt, fork_tip, dark_col, 1.0)
 			_draw_vein_branch(fork_tip, dir_x, length * 0.44, seed_val + float(s) * 1.3 + 0.9, alpha * 0.74, 1.0, depth + 1)
 		cur = nxt
 
@@ -581,7 +645,7 @@ func _build_floorplan_minimap() -> void:
 	_minimap_rpg_row.add_child(gold_ico)
 
 	_minimap_gold_lbl = Label.new()
-	_minimap_gold_lbl.text = "25G"
+	_minimap_gold_lbl.text = "25"
 	_minimap_gold_lbl.add_theme_font_size_override("font_size", 4)
 	_minimap_gold_lbl.add_theme_color_override("font_color", Color(0.90, 0.80, 0.46, 0.92))
 	_minimap_gold_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -840,7 +904,18 @@ func _process(delta: float) -> void:
 			_low_hp_overlay.queue_redraw()
 	if redraw_bars and _bars_canvas != null:
 		_bars_canvas.queue_redraw()
+	if _obj_bar_visible and _obj_bar_canvas != null:
+		if _obj_bar_trail > _obj_bar_ratio + 0.001:
+			_obj_bar_trail = lerpf(_obj_bar_trail, _obj_bar_ratio, minf(1.0, delta * 4.5))
+			_obj_bar_canvas.queue_redraw()
+		elif _obj_bar_trail != _obj_bar_ratio:
+			_obj_bar_trail = _obj_bar_ratio
+			_obj_bar_canvas.queue_redraw()
+	_exit_arrows_t += delta
+	if _exit_arrows_overlay != null:
+		_exit_arrows_overlay.queue_redraw()
 	_update_companion_dialog_toast(delta)
+	_update_npc_callout_toast(delta)
 	_update_combat_hud_visibility(delta)
 
 
@@ -908,13 +983,28 @@ func show_biome_banner(region_name: String) -> void:
 
 
 func update_boss_bar(boss_name: String, current_hp: int, max_hp: int, visible_flag: bool) -> void:
-	_boss_panel.visible = visible_flag
+	if _boss_panel != null:
+		_boss_panel.visible = false
+	var title_str: String = boss_name.to_upper()
+	if visible_flag and title_str != "" and not title_str.begins_with("DEFEAT:") and not title_str.begins_with("PROTECT:"):
+		title_str = "DEFEAT: " + title_str
+	update_objective_bar(title_str, current_hp, max_hp, visible_flag, "boss")
+
+
+func update_objective_bar(title: String, current_hp: int, max_hp: int, visible_flag: bool, mode: String = "boss") -> void:
+	_obj_bar_visible = visible_flag
+	if _obj_bar_root != null:
+		_obj_bar_root.visible = visible_flag
 	if not visible_flag:
 		return
-	_boss_name_label.text = boss_name.to_upper()
-	if max_hp > 0:
-		var ratio := clampf(float(current_hp) / float(max_hp), 0.0, 1.0)
-		_boss_hp_fill.size.x = BOSS_BAR_MAX_WIDTH * ratio
+	var new_ratio: float = clampf(float(current_hp) / float(maxi(1, max_hp)), 0.0, 1.0)
+	if _obj_bar_title != title.to_upper() or _obj_bar_mode != mode or new_ratio > _obj_bar_trail:
+		_obj_bar_trail = new_ratio
+	_obj_bar_title = title.to_upper()
+	_obj_bar_mode = mode
+	_obj_bar_ratio = new_ratio
+	if _obj_bar_canvas != null:
+		_obj_bar_canvas.queue_redraw()
 
 
 func _bind_scene_nodes() -> void:
@@ -1170,6 +1260,7 @@ func _on_wave_changed(wave_num: int, remaining_enemies: int) -> void:
 
 
 func _on_progression_changed() -> void:
+	_minimap_reveal_timer = maxf(_minimap_reveal_timer, 3.2)
 	if _prog_manager == null:
 		return
 	var gold_val: int = int(_inv_manager.get_total_coins()) if (_inv_manager != null and _inv_manager.has_method("get_total_coins")) else int(_prog_manager.gold)
@@ -1180,7 +1271,7 @@ func _on_progression_changed() -> void:
 	if _minimap_lv_lbl != null:
 		_minimap_lv_lbl.text = "%d%s" % [_prog_manager.level, badge]
 	if _minimap_gold_lbl != null:
-		_minimap_gold_lbl.text = "%dG" % gold_val
+		_minimap_gold_lbl.text = "%d" % gold_val
 	if _minimap_ore_lbl != null:
 		_minimap_ore_lbl.text = str(int(_prog_manager.resources.get("iron_ore", 0)))
 	if _minimap_aeth_lbl != null:
@@ -1205,6 +1296,7 @@ func _fit_skill_tooltip() -> void:
 
 
 func set_room_status(room_title: String, status_text: String, is_cleared: bool) -> void:
+	_minimap_reveal_timer = maxf(_minimap_reveal_timer, 3.8)
 	if _minimap_biome_lbl != null and room_title != "":
 		var short_name := room_title.to_upper()
 		if short_name.length() > 30:
@@ -1224,6 +1316,8 @@ func _update_combat_hud_visibility(delta: float) -> void:
 		_skill_bar_reveal_timer = maxf(0.0, _skill_bar_reveal_timer - delta)
 	if _action_reveal_timer > 0.0:
 		_action_reveal_timer = maxf(0.0, _action_reveal_timer - delta)
+	if _minimap_reveal_timer > 0.0:
+		_minimap_reveal_timer = maxf(0.0, _minimap_reveal_timer - delta)
 	var in_run := false
 	var in_active_combat := false
 	var world := get_parent()
@@ -1239,7 +1333,15 @@ func _update_combat_hud_visibility(delta: float) -> void:
 	var aux_target: float = 0.0 if in_active_combat else 0.86
 	var fade_spd: float = minf(1.0, delta * 5.5)
 	if _minimap_root != null:
-		_minimap_root.modulate.a = lerpf(_minimap_root.modulate.a, aux_target, fade_spd)
+		var hover_minimap: bool = false
+		var vp: Viewport = get_viewport()
+		if vp != null:
+			var mpos: Vector2 = vp.get_mouse_position()
+			var vsz: Vector2 = vp.get_visible_rect().size
+			var ui_s: float = clampf(GameSettings.ui_scale, GameSettings.UI_SCALE_MIN, GameSettings.UI_SCALE_MAX)
+			hover_minimap = Rect2(0.0, vsz.y - 102.0 * ui_s, 204.0 * ui_s, 102.0 * ui_s).has_point(mpos)
+		var minimap_target: float = 0.92 if hover_minimap else (0.86 if (not in_active_combat and _minimap_reveal_timer > 0.0) else 0.0)
+		_minimap_root.modulate.a = lerpf(_minimap_root.modulate.a, minimap_target, fade_spd)
 	if _tracker_panel != null and _tracker_panel.visible:
 		_tracker_panel.modulate.a = lerpf(_tracker_panel.modulate.a, aux_target, fade_spd)
 	# Health/Stamina/Mana are persistent during active combat rooms; fade out once room is cleared until you act
@@ -1272,10 +1374,10 @@ func _build_companion_dialog_toast() -> void:
 	add_child(_comp_dlg_deck)
 
 	var toast_sb: StyleBox = UiTheme.get_parchment_dialog_style().duplicate()
-	toast_sb.content_margin_left = 7.0
-	toast_sb.content_margin_right = 8.0
-	toast_sb.content_margin_top = 6.0
-	toast_sb.content_margin_bottom = 6.0
+	toast_sb.content_margin_left = 6.0
+	toast_sb.content_margin_right = 7.0
+	toast_sb.content_margin_top = 4.0
+	toast_sb.content_margin_bottom = 4.0
 
 	# 2 peeking parchment back-cards behind the active card when multiple companions speak
 	_comp_dlg_back_cards.clear()
@@ -1285,7 +1387,7 @@ func _build_companion_dialog_toast() -> void:
 		back_card.visible = false
 		UiTheme.apply_to_control(back_card)
 		back_card.add_theme_stylebox_override("panel", toast_sb)
-		back_card.modulate = Color(0.72, 0.68, 0.62, 0.88) if b_idx == 0 else Color(0.85, 0.82, 0.76, 0.94)
+		back_card.modulate = Color(0.72, 0.68, 0.62, 0.82) if b_idx == 0 else Color(0.85, 0.82, 0.76, 0.88)
 		_comp_dlg_deck.add_child(back_card)
 		_comp_dlg_back_cards.append(back_card)
 
@@ -1296,24 +1398,24 @@ func _build_companion_dialog_toast() -> void:
 	_comp_dlg_deck.add_child(_comp_dlg_panel)
 
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 6)
+	hb.add_theme_constant_override("separation", 4)
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_comp_dlg_panel.add_child(hb)
 
 	var p_frame := PanelContainer.new()
-	p_frame.custom_minimum_size = Vector2(24, 24)
+	p_frame.custom_minimum_size = Vector2(18, 18)
 	p_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	p_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var pf_sb: StyleBox = UiTheme.get_slate_frame_style().duplicate()
-	pf_sb.content_margin_left = 2.0
-	pf_sb.content_margin_right = 2.0
-	pf_sb.content_margin_top = 2.0
-	pf_sb.content_margin_bottom = 2.0
+	pf_sb.content_margin_left = 1.0
+	pf_sb.content_margin_right = 1.0
+	pf_sb.content_margin_top = 1.0
+	pf_sb.content_margin_bottom = 1.0
 	p_frame.add_theme_stylebox_override("panel", pf_sb)
 	hb.add_child(p_frame)
 
 	_comp_dlg_portrait = TextureRect.new()
-	_comp_dlg_portrait.custom_minimum_size = Vector2(18, 18)
+	_comp_dlg_portrait.custom_minimum_size = Vector2(14, 14)
 	_comp_dlg_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_comp_dlg_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_comp_dlg_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -1323,20 +1425,23 @@ func _build_companion_dialog_toast() -> void:
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	vb.add_theme_constant_override("separation", 2)
+	vb.add_theme_constant_override("separation", 1)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(vb)
 
 	_comp_dlg_name = Label.new()
-	_comp_dlg_name.add_theme_font_size_override("font_size", 5)
+	_comp_dlg_name.add_theme_font_size_override("font_size", 4)
 	_comp_dlg_name.add_theme_color_override("font_color", Color(0.42, 0.14, 0.10, 1.0))
 	_comp_dlg_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_comp_dlg_name)
 
 	_comp_dlg_text = Label.new()
 	_comp_dlg_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_comp_dlg_text.add_theme_font_size_override("font_size", 4)
-	_comp_dlg_text.add_theme_color_override("font_color", Color(0.17, 0.11, 0.07, 1.0))
+	_comp_dlg_text.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_comp_dlg_text.add_theme_font_override("font", UiTheme.get_readable_dialogue_font())
+	_comp_dlg_text.add_theme_font_size_override("font_size", 5)
+	_comp_dlg_text.add_theme_constant_override("line_spacing", 2)
+	_comp_dlg_text.add_theme_color_override("font_color", Color(0.20, 0.13, 0.08, 0.93))
 	_comp_dlg_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_comp_dlg_text)
 
@@ -1345,8 +1450,8 @@ func _layout_comp_dlg_cards(w: float, h: float) -> void:
 	_comp_dlg_width = w
 	_comp_dlg_height = h
 	if _comp_dlg_deck != null:
-		_comp_dlg_deck.offset_top = -h * 0.5 - 4.0
-		_comp_dlg_deck.offset_bottom = h * 0.5 + 10.0
+		_comp_dlg_deck.offset_top = -h * 0.5 - 26.0
+		_comp_dlg_deck.offset_bottom = h * 0.5 - 16.0
 	if _comp_dlg_panel != null:
 		_comp_dlg_panel.position = Vector2.ZERO
 		_comp_dlg_panel.size = Vector2(w, h)
@@ -1356,11 +1461,15 @@ func _layout_comp_dlg_cards(w: float, h: float) -> void:
 		var deep_card: PanelContainer = _comp_dlg_back_cards[0]
 		var near_card: PanelContainer = _comp_dlg_back_cards[1]
 		deep_card.visible = q_count >= 2
-		deep_card.position = Vector2(8.0, 6.0)
+		deep_card.position = Vector2(5.0, 4.0)
 		deep_card.size = Vector2(w, h)
+		deep_card.pivot_offset = Vector2(w * 0.5, h * 0.5)
+		deep_card.rotation = 0.04
 		near_card.visible = q_count >= 1
-		near_card.position = Vector2(4.0, 3.0)
+		near_card.position = Vector2(2.5, 2.0)
 		near_card.size = Vector2(w, h)
+		near_card.pivot_offset = Vector2(w * 0.5, h * 0.5)
+		near_card.rotation = 0.02
 
 
 func _apply_comp_dlg_entry(entry: Dictionary) -> void:
@@ -1380,10 +1489,10 @@ func _apply_comp_dlg_entry(entry: Dictionary) -> void:
 	_comp_dlg_text.visible_characters = 0
 	_comp_dlg_char_f = 0.0
 	_comp_dlg_last_char = 0
-	_comp_dlg_hold_t = 2.0 if not _comp_dlg_queue.is_empty() else 2.8
+	_comp_dlg_hold_t = 1.8 if not _comp_dlg_queue.is_empty() else 2.5
 	var max_chars: int = maxi(comp_name.length(), line.length())
-	var w: float = clampf(50.0 + float(max_chars) * 4.6, 108.0, 154.0)
-	var h: float = 38.0 if line.length() <= 22 else 46.0
+	var w: float = clampf(40.0 + float(max_chars) * 3.1, 86.0, 122.0)
+	var h: float = 28.0 if line.length() <= 24 else 36.0
 	_layout_comp_dlg_cards(w, h)
 
 
@@ -1415,14 +1524,17 @@ func show_companion_dialogue(comp_name: String, portrait_tex: Texture2D, line: S
 		_comp_dlg_tween.kill()
 	_comp_dlg_deck.visible = true
 	_comp_dlg_deck.modulate.a = 0.0
-	_comp_dlg_deck.offset_left = -_comp_dlg_width - 14.0
-	_comp_dlg_deck.offset_right = -14.0
+	_comp_dlg_deck.offset_left = -_comp_dlg_width - 22.0
+	_comp_dlg_deck.offset_right = -22.0
+	_comp_dlg_panel.position = Vector2.ZERO
 	_comp_dlg_panel.scale = Vector2.ONE
+	_comp_dlg_panel.rotation = -0.08
 	_comp_dlg_panel.modulate.a = 1.0
 	_comp_dlg_tween = create_tween().set_parallel(true)
-	_comp_dlg_tween.tween_property(_comp_dlg_deck, "offset_left", 6.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_comp_dlg_tween.tween_property(_comp_dlg_deck, "offset_right", 6.0 + _comp_dlg_width + 12.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_comp_dlg_tween.tween_property(_comp_dlg_deck, "modulate:a", 1.0, 0.18)
+	_comp_dlg_tween.tween_property(_comp_dlg_deck, "offset_left", 4.0, 0.34).set_trans(Tween.TRANS_QUINT).set_ease(Tween.EASE_OUT)
+	_comp_dlg_tween.tween_property(_comp_dlg_deck, "offset_right", 4.0 + _comp_dlg_width + 8.0, 0.34).set_trans(Tween.TRANS_QUINT).set_ease(Tween.EASE_OUT)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "rotation", 0.0, 0.36).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	_comp_dlg_tween.tween_property(_comp_dlg_deck, "modulate:a", 0.88, 0.24).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
 func _flip_to_next_comp_dlg_card() -> void:
@@ -1435,20 +1547,21 @@ func _flip_to_next_comp_dlg_card() -> void:
 	SfxPlayer.play(self, "click", 0.06, -12.0)
 	_comp_dlg_tween = create_tween()
 	_comp_dlg_tween.set_parallel(true)
-	_comp_dlg_tween.tween_property(_comp_dlg_panel, "position", Vector2(-10.0, -8.0), 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_comp_dlg_tween.tween_property(_comp_dlg_panel, "scale:y", 0.18, 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_comp_dlg_tween.tween_property(_comp_dlg_panel, "modulate:a", 0.0, 0.13)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "position", Vector2(-32.0, -8.0), 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "rotation", -0.11, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "modulate:a", 0.0, 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	_comp_dlg_tween.chain().tween_callback(func() -> void:
 		_apply_comp_dlg_entry(next_entry)
 		_comp_dlg_deck.offset_right = 6.0 + _comp_dlg_width + 12.0
-		_comp_dlg_panel.position = Vector2(5.0, 4.0)
-		_comp_dlg_panel.scale = Vector2(0.96, 0.22)
-		_comp_dlg_panel.modulate.a = 0.7
+		_comp_dlg_panel.position = Vector2(16.0, 10.0)
+		_comp_dlg_panel.scale = Vector2.ONE
+		_comp_dlg_panel.rotation = 0.07
+		_comp_dlg_panel.modulate.a = 0.0
 	)
 	_comp_dlg_tween.chain().set_parallel(true)
-	_comp_dlg_tween.tween_property(_comp_dlg_panel, "position", Vector2.ZERO, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_comp_dlg_tween.tween_property(_comp_dlg_panel, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_comp_dlg_tween.tween_property(_comp_dlg_panel, "modulate:a", 1.0, 0.14)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "position", Vector2.ZERO, 0.28).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "rotation", 0.0, 0.30).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "modulate:a", 1.0, 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	_comp_dlg_tween.chain().tween_callback(func() -> void:
 		_comp_dlg_flipping = false
 	)
@@ -1476,10 +1589,485 @@ func _update_companion_dialog_toast(delta: float) -> void:
 			if _comp_dlg_tween != null and _comp_dlg_tween.is_running():
 				_comp_dlg_tween.kill()
 			_comp_dlg_tween = create_tween().set_parallel(true)
-			_comp_dlg_tween.tween_property(_comp_dlg_deck, "offset_left", -_comp_dlg_width - 14.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-			_comp_dlg_tween.tween_property(_comp_dlg_deck, "offset_right", -14.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-			_comp_dlg_tween.tween_property(_comp_dlg_deck, "modulate:a", 0.0, 0.22)
+			_comp_dlg_tween.tween_property(_comp_dlg_deck, "offset_left", -_comp_dlg_width - 24.0, 0.34).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_comp_dlg_tween.tween_property(_comp_dlg_deck, "offset_right", -24.0, 0.34).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_comp_dlg_tween.tween_property(_comp_dlg_panel, "rotation", -0.09, 0.34).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_comp_dlg_tween.tween_property(_comp_dlg_deck, "modulate:a", 0.0, 0.28).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 			_comp_dlg_tween.finished.connect(func() -> void:
 				if not _comp_dlg_active and _comp_dlg_deck != null:
 					_comp_dlg_deck.visible = false
+					_comp_dlg_panel.rotation = 0.0
+					_comp_dlg_panel.position = Vector2.ZERO
 			)
+
+
+func _build_top_center_objective_bar() -> void:
+	_obj_bar_root = Control.new()
+	_obj_bar_root.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_obj_bar_root.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_obj_bar_root.offset_left = -96.0
+	_obj_bar_root.offset_right = 96.0
+	_obj_bar_root.offset_top = 6.0
+	_obj_bar_root.offset_bottom = 30.0
+	_obj_bar_root.pivot_offset = Vector2(96.0, 0.0)
+	_obj_bar_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_obj_bar_root.visible = false
+	UiTheme.apply_to_control(_obj_bar_root)
+	add_child(_obj_bar_root)
+
+	_obj_bar_canvas = Control.new()
+	_obj_bar_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_obj_bar_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_obj_bar_canvas.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_obj_bar_canvas.draw.connect(_on_obj_bar_canvas_draw)
+	_obj_bar_root.add_child(_obj_bar_canvas)
+
+
+func _on_obj_bar_canvas_draw() -> void:
+	if _obj_bar_canvas == null or not _obj_bar_visible:
+		return
+	var w: float = _obj_bar_canvas.size.x
+	var h: float = _obj_bar_canvas.size.y
+	if w <= 4.0 or h <= 4.0:
+		return
+
+	# Matching 32-bit weathered iron-and-brass frame (identical aesthetic to Hero's HP bar)
+	_obj_bar_canvas.draw_rect(Rect2(1.0, 1.0, w, h), Color(0.02, 0.01, 0.03, 0.62))
+	_obj_bar_canvas.draw_rect(Rect2(0.0, 0.0, w, h), Color(0.07, 0.06, 0.09, 0.94))
+
+	var iron_dark: Color = Color(0.14, 0.11, 0.10, 0.98)
+	var brass_hi: Color = Color(0.64, 0.52, 0.30, 0.94)
+	var brass_lo: Color = Color(0.34, 0.26, 0.16, 0.96)
+	var rivet_col: Color = Color(0.86, 0.72, 0.42, 0.96)
+	_obj_bar_canvas.draw_rect(Rect2(0.0, 0.0, w, h), iron_dark, false, 1.0)
+	_obj_bar_canvas.draw_rect(Rect2(1.0, 1.0, w - 2.0, 1.0), brass_hi)
+	_obj_bar_canvas.draw_rect(Rect2(1.0, 1.0, 1.0, h - 2.0), brass_hi)
+	_obj_bar_canvas.draw_rect(Rect2(1.0, h - 2.0, w - 2.0, 1.0), brass_lo)
+	_obj_bar_canvas.draw_rect(Rect2(w - 2.0, 1.0, 1.0, h - 2.0), brass_lo)
+
+	_obj_bar_canvas.draw_rect(Rect2(1.0, 1.0, 2.0, 2.0), rivet_col)
+	_obj_bar_canvas.draw_rect(Rect2(w - 3.0, 1.0, 2.0, 2.0), rivet_col)
+	_obj_bar_canvas.draw_rect(Rect2(1.0, h - 3.0, 2.0, 2.0), rivet_col)
+	_obj_bar_canvas.draw_rect(Rect2(w - 3.0, h - 3.0, 2.0, 2.0), rivet_col)
+
+	var bar_x: float = 8.0
+	var bar_w: float = w - 16.0
+	var is_protect: bool = (_obj_bar_mode == "protect")
+	var title_col: Color = Color(0.62, 0.95, 0.86, 0.98) if is_protect else Color(0.98, 0.78, 0.56, 0.98)
+	var pfont: Font = UiTheme.get_pixel_font()
+	if pfont != null and _obj_bar_title != "":
+		_obj_bar_canvas.draw_string(pfont, Vector2(bar_x, 10.0), _obj_bar_title, HORIZONTAL_ALIGNMENT_CENTER, bar_w, 5, Color(0.03, 0.02, 0.04, 0.96))
+		_obj_bar_canvas.draw_string(pfont, Vector2(bar_x, 9.0), _obj_bar_title, HORIZONTAL_ALIGNMENT_CENTER, bar_w, 5, title_col)
+
+	_obj_bar_canvas.draw_rect(Rect2(6.0, 12.0, w - 12.0, 1.0), Color(0.28, 0.22, 0.16, 0.75))
+
+	var hp_y: float = 14.0
+	var hp_h: float = 5.0
+	_obj_bar_canvas.draw_rect(Rect2(bar_x - 1.0, hp_y - 1.0, bar_w + 2.0, hp_h + 2.0), Color(0.04, 0.03, 0.04, 0.96))
+	_obj_bar_canvas.draw_rect(Rect2(bar_x, hp_y, bar_w, hp_h), Color(0.06, 0.12, 0.09, 0.95) if is_protect else Color(0.14, 0.05, 0.06, 0.95))
+
+	var trail_w: float = roundf(bar_w * clampf(_obj_bar_trail, 0.0, 1.0))
+	if trail_w > 0.0:
+		_obj_bar_canvas.draw_rect(Rect2(bar_x, hp_y, trail_w, hp_h), Color(0.84, 0.64, 0.26, 0.92))
+
+	var hp_w: float = roundf(bar_w * clampf(_obj_bar_ratio, 0.0, 1.0))
+	if hp_w > 0.0:
+		var hi_c: Color = Color(0.92, 0.36, 0.32, 1.0)
+		var mid_c: Color = Color(0.72, 0.15, 0.16, 1.0)
+		var lo_c: Color = Color(0.42, 0.07, 0.09, 1.0)
+		if is_protect:
+			if _obj_bar_ratio > 0.50:
+				hi_c = Color(0.56, 0.96, 0.72, 1.0)
+				mid_c = Color(0.24, 0.78, 0.48, 1.0)
+				lo_c = Color(0.12, 0.44, 0.26, 1.0)
+			elif _obj_bar_ratio > 0.25:
+				hi_c = Color(1.0, 0.86, 0.44, 1.0)
+				mid_c = Color(0.88, 0.60, 0.16, 1.0)
+				lo_c = Color(0.52, 0.32, 0.08, 1.0)
+		_obj_bar_canvas.draw_rect(Rect2(bar_x, hp_y, hp_w, 1.0), hi_c)
+		_obj_bar_canvas.draw_rect(Rect2(bar_x, hp_y + 1.0, hp_w, 3.0), mid_c)
+		_obj_bar_canvas.draw_rect(Rect2(bar_x, hp_y + 4.0, hp_w, 1.0), lo_c)
+		if hp_w >= 2.0 and _obj_bar_ratio < 0.99:
+			_obj_bar_canvas.draw_rect(Rect2(bar_x + hp_w - 1.0, hp_y, 1.0, hp_h), Color(1.0, 0.92, 0.74, 0.92))
+
+	for q in [0.25, 0.50, 0.75]:
+		var tx: float = roundf(bar_x + bar_w * float(q))
+		_obj_bar_canvas.draw_rect(Rect2(tx, hp_y, 1.0, hp_h), Color(0.05, 0.02, 0.03, 0.42))
+
+
+func _build_npc_callout_toast() -> void:
+	_npc_dlg_deck = Control.new()
+	_npc_dlg_deck.set_anchors_preset(Control.PRESET_CENTER_RIGHT)
+	_npc_dlg_deck.offset_left = 10.0
+	_npc_dlg_deck.offset_right = 160.0
+	_npc_dlg_deck.offset_top = -24.0
+	_npc_dlg_deck.offset_bottom = 24.0
+	_npc_dlg_deck.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_npc_dlg_deck.visible = false
+	add_child(_npc_dlg_deck)
+
+	var toast_sb: StyleBox = UiTheme.get_parchment_dialog_style().duplicate()
+	toast_sb.content_margin_left = 7.0
+	toast_sb.content_margin_right = 6.0
+	toast_sb.content_margin_top = 4.0
+	toast_sb.content_margin_bottom = 4.0
+
+	_npc_dlg_back_cards.clear()
+	for b_idx in range(2):
+		var back_card := PanelContainer.new()
+		back_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		back_card.visible = false
+		UiTheme.apply_to_control(back_card)
+		back_card.add_theme_stylebox_override("panel", toast_sb)
+		back_card.modulate = Color(0.72, 0.68, 0.62, 0.82) if b_idx == 0 else Color(0.85, 0.82, 0.76, 0.88)
+		_npc_dlg_deck.add_child(back_card)
+		_npc_dlg_back_cards.append(back_card)
+
+	_npc_dlg_panel = PanelContainer.new()
+	_npc_dlg_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiTheme.apply_to_control(_npc_dlg_panel)
+	_npc_dlg_panel.add_theme_stylebox_override("panel", toast_sb)
+	_npc_dlg_deck.add_child(_npc_dlg_panel)
+
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 4)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_npc_dlg_panel.add_child(hb)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vb.add_theme_constant_override("separation", 1)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(vb)
+
+	_npc_dlg_name = Label.new()
+	_npc_dlg_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_npc_dlg_name.add_theme_font_size_override("font_size", 4)
+	_npc_dlg_name.add_theme_color_override("font_color", Color(0.18, 0.36, 0.44, 1.0))
+	_npc_dlg_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(_npc_dlg_name)
+
+	_npc_dlg_text = Label.new()
+	_npc_dlg_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_npc_dlg_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_npc_dlg_text.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_npc_dlg_text.add_theme_font_override("font", UiTheme.get_readable_dialogue_font())
+	_npc_dlg_text.add_theme_font_size_override("font_size", 5)
+	_npc_dlg_text.add_theme_constant_override("line_spacing", 2)
+	_npc_dlg_text.add_theme_color_override("font_color", Color(0.20, 0.13, 0.08, 0.93))
+	_npc_dlg_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(_npc_dlg_text)
+
+	var p_frame := PanelContainer.new()
+	p_frame.custom_minimum_size = Vector2(18, 18)
+	p_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pf_sb: StyleBox = UiTheme.get_slate_frame_style().duplicate()
+	pf_sb.content_margin_left = 1.0
+	pf_sb.content_margin_right = 1.0
+	pf_sb.content_margin_top = 1.0
+	pf_sb.content_margin_bottom = 1.0
+	p_frame.add_theme_stylebox_override("panel", pf_sb)
+	hb.add_child(p_frame)
+
+	_npc_dlg_portrait = TextureRect.new()
+	_npc_dlg_portrait.custom_minimum_size = Vector2(14, 14)
+	_npc_dlg_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_npc_dlg_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_npc_dlg_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_npc_dlg_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p_frame.add_child(_npc_dlg_portrait)
+
+
+func _layout_npc_dlg_cards(w: float, h: float) -> void:
+	_npc_dlg_width = w
+	_npc_dlg_height = h
+	if _npc_dlg_deck != null:
+		_npc_dlg_deck.offset_top = -h * 0.5 - 26.0
+		_npc_dlg_deck.offset_bottom = h * 0.5 - 16.0
+	if _npc_dlg_panel != null:
+		_npc_dlg_panel.position = Vector2(6.0, 0.0)
+		_npc_dlg_panel.size = Vector2(w, h)
+		_npc_dlg_panel.pivot_offset = Vector2(w * 0.5, h * 0.5)
+	var q_count: int = _npc_dlg_queue.size()
+	if _npc_dlg_back_cards.size() >= 2:
+		var deep_card: PanelContainer = _npc_dlg_back_cards[0]
+		var near_card: PanelContainer = _npc_dlg_back_cards[1]
+		deep_card.visible = q_count >= 2
+		deep_card.position = Vector2(1.0, 4.0)
+		deep_card.size = Vector2(w, h)
+		deep_card.pivot_offset = Vector2(w * 0.5, h * 0.5)
+		deep_card.rotation = -0.04
+		near_card.visible = q_count >= 1
+		near_card.position = Vector2(3.5, 2.0)
+		near_card.size = Vector2(w, h)
+		near_card.pivot_offset = Vector2(w * 0.5, h * 0.5)
+		near_card.rotation = -0.02
+
+
+func _apply_npc_dlg_entry(entry: Dictionary) -> void:
+	var npc_name: String = String(entry.get("name", "WARD"))
+	var portrait_tex: Texture2D = entry.get("portrait", null) as Texture2D
+	var line: String = String(entry.get("line", ""))
+	var tint_col: Color = entry.get("tint", Color(0.24, 0.56, 0.68, 1.0))
+	_npc_dlg_current_speaker = npc_name
+	_npc_dlg_name.text = npc_name.to_upper()
+	var ink_col: Color = tint_col
+	if ink_col.get_luminance() > 0.42:
+		ink_col = Color(ink_col.r * 0.42, ink_col.g * 0.34, ink_col.b * 0.36, 1.0)
+	_npc_dlg_name.add_theme_color_override("font_color", ink_col)
+	_npc_dlg_portrait.texture = portrait_tex
+	_npc_dlg_full_text = line
+	_npc_dlg_text.text = line
+	_npc_dlg_text.visible_characters = 0
+	_npc_dlg_char_f = 0.0
+	_npc_dlg_last_char = 0
+	_npc_dlg_hold_t = 1.8 if not _npc_dlg_queue.is_empty() else 2.5
+	var max_chars: int = maxi(npc_name.length(), line.length())
+	var w: float = clampf(40.0 + float(max_chars) * 3.1, 86.0, 122.0)
+	var h: float = 28.0 if line.length() <= 24 else 36.0
+	_layout_npc_dlg_cards(w, h)
+
+
+func show_npc_callout(npc_name: String, portrait_tex: Texture2D, line: String, tint_col: Color = Color(0.24, 0.56, 0.68, 1.0)) -> void:
+	if _npc_dlg_panel == null or _npc_dlg_deck == null:
+		return
+	var entry := {
+		"name": npc_name,
+		"portrait": portrait_tex,
+		"line": line,
+		"tint": tint_col,
+	}
+	if _npc_dlg_active:
+		if _npc_dlg_current_speaker == npc_name and _npc_dlg_full_text == line:
+			return
+		for q in _npc_dlg_queue:
+			if String(q.get("name", "")) == npc_name and String(q.get("line", "")) == line:
+				return
+		if _npc_dlg_queue.size() < 4:
+			_npc_dlg_queue.append(entry)
+			_npc_dlg_hold_t = minf(_npc_dlg_hold_t, 1.8)
+			_layout_npc_dlg_cards(_npc_dlg_width, _npc_dlg_height)
+		return
+
+	_npc_dlg_active = true
+	_npc_dlg_flipping = false
+	_apply_npc_dlg_entry(entry)
+	if _npc_dlg_tween != null and _npc_dlg_tween.is_running():
+		_npc_dlg_tween.kill()
+	_npc_dlg_deck.visible = true
+	_npc_dlg_deck.modulate.a = 0.0
+	_npc_dlg_deck.offset_left = 22.0
+	_npc_dlg_deck.offset_right = _npc_dlg_width + 34.0
+	_npc_dlg_panel.position = Vector2(8.0, 0.0)
+	_npc_dlg_panel.scale = Vector2.ONE
+	_npc_dlg_panel.rotation = 0.08
+	_npc_dlg_panel.modulate.a = 1.0
+	_npc_dlg_tween = create_tween().set_parallel(true)
+	_npc_dlg_tween.tween_property(_npc_dlg_deck, "offset_left", -(_npc_dlg_width + 10.0), 0.34).set_trans(Tween.TRANS_QUINT).set_ease(Tween.EASE_OUT)
+	_npc_dlg_tween.tween_property(_npc_dlg_deck, "offset_right", -4.0, 0.34).set_trans(Tween.TRANS_QUINT).set_ease(Tween.EASE_OUT)
+	_npc_dlg_tween.tween_property(_npc_dlg_panel, "rotation", 0.0, 0.36).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	_npc_dlg_tween.tween_property(_npc_dlg_deck, "modulate:a", 0.88, 0.24).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
+func _flip_to_next_npc_dlg_card() -> void:
+	if _npc_dlg_queue.is_empty():
+		return
+	_npc_dlg_flipping = true
+	var next_entry: Dictionary = _npc_dlg_queue.pop_front()
+	if _npc_dlg_tween != null and _npc_dlg_tween.is_running():
+		_npc_dlg_tween.kill()
+	SfxPlayer.play(self, "click", 0.06, -12.0)
+	_npc_dlg_tween = create_tween()
+	_npc_dlg_tween.set_parallel(true)
+	_npc_dlg_tween.tween_property(_npc_dlg_panel, "position", Vector2(40.0, -8.0), 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	_npc_dlg_tween.tween_property(_npc_dlg_panel, "rotation", 0.11, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	_npc_dlg_tween.tween_property(_npc_dlg_panel, "modulate:a", 0.0, 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	_npc_dlg_tween.chain().tween_callback(func() -> void:
+		_apply_npc_dlg_entry(next_entry)
+		_npc_dlg_deck.offset_left = -(_npc_dlg_width + 14.0)
+		_npc_dlg_panel.position = Vector2(-8.0, 10.0)
+		_npc_dlg_panel.scale = Vector2.ONE
+		_npc_dlg_panel.rotation = -0.07
+		_npc_dlg_panel.modulate.a = 0.0
+	)
+	_npc_dlg_tween.chain().set_parallel(true)
+	_npc_dlg_tween.tween_property(_npc_dlg_panel, "position", Vector2(8.0, 0.0), 0.28).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	_npc_dlg_tween.tween_property(_npc_dlg_panel, "rotation", 0.0, 0.30).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	_npc_dlg_tween.tween_property(_npc_dlg_panel, "modulate:a", 1.0, 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_npc_dlg_tween.chain().tween_callback(func() -> void:
+		_npc_dlg_flipping = false
+	)
+
+
+func _update_npc_callout_toast(delta: float) -> void:
+	if not _npc_dlg_active or _npc_dlg_panel == null or _npc_dlg_deck == null or _npc_dlg_flipping:
+		return
+	var total_len: int = _npc_dlg_full_text.length()
+	if _npc_dlg_last_char < total_len:
+		_npc_dlg_char_f += delta * 42.0
+		var next_c: int = mini(total_len, int(_npc_dlg_char_f))
+		if next_c > _npc_dlg_last_char:
+			_npc_dlg_text.visible_characters = next_c
+			if next_c % 3 == 1 and _npc_dlg_full_text.substr(next_c - 1, 1) != " ":
+				SfxPlayer.play(self, "talk_blip", 0.08, -10.0)
+			_npc_dlg_last_char = next_c
+	else:
+		_npc_dlg_hold_t -= delta
+		if _npc_dlg_hold_t <= 0.0:
+			if not _npc_dlg_queue.is_empty():
+				_flip_to_next_npc_dlg_card()
+				return
+			_npc_dlg_active = false
+			if _npc_dlg_tween != null and _npc_dlg_tween.is_running():
+				_npc_dlg_tween.kill()
+			_npc_dlg_tween = create_tween().set_parallel(true)
+			_npc_dlg_tween.tween_property(_npc_dlg_deck, "offset_left", 24.0, 0.34).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_npc_dlg_tween.tween_property(_npc_dlg_deck, "offset_right", _npc_dlg_width + 36.0, 0.34).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_npc_dlg_tween.tween_property(_npc_dlg_panel, "rotation", 0.09, 0.34).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_npc_dlg_tween.tween_property(_npc_dlg_deck, "modulate:a", 0.0, 0.28).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+			_npc_dlg_tween.finished.connect(func() -> void:
+				if not _npc_dlg_active and _npc_dlg_deck != null:
+					_npc_dlg_deck.visible = false
+					_npc_dlg_panel.rotation = 0.0
+					_npc_dlg_panel.position = Vector2(8.0, 0.0)
+			)
+
+
+func _build_exit_arrows_overlay() -> void:
+	_exit_arrows_overlay = Control.new()
+	_exit_arrows_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_exit_arrows_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_exit_arrows_overlay.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_exit_arrows_overlay.draw.connect(_on_exit_arrows_draw)
+	add_child(_exit_arrows_overlay)
+	move_child(_exit_arrows_overlay, 2)
+
+
+func _get_downed_skull_tex() -> ImageTexture:
+	if _downed_skull_tex != null:
+		return _downed_skull_tex
+	_downed_skull_tex = _make_pixel_icon([
+		"..kkkkk..",
+		".kBBBBBk.",
+		"kBHHHHHBk",
+		"kBkkkkkBk",
+		"kBkBBBkBk",
+		"kBBBBBBBk",
+		".kBBkBBk.",
+		".kBDDDdk.",
+		"..kDkDk..",
+		"..kkkkk..",
+	], {
+		"k": Color(0.06, 0.03, 0.05, 1.0),
+		"H": Color(1.0, 0.98, 0.94, 1.0),
+		"B": Color(0.92, 0.88, 0.80, 1.0),
+		"D": Color(0.68, 0.62, 0.56, 1.0),
+		"d": Color(0.48, 0.42, 0.38, 1.0),
+	})
+	return _downed_skull_tex
+
+
+func _on_exit_arrows_draw() -> void:
+	if _exit_arrows_overlay == null:
+		return
+	var world: Node = get_parent()
+	if world == null:
+		return
+	var vp_rect: Rect2 = get_viewport().get_visible_rect()
+	var vp_size: Vector2 = vp_rect.size
+	var canvas_xform: Transform2D = get_viewport().get_canvas_transform()
+	var center: Vector2 = vp_size * 0.5
+	var margin: float = 16.0
+	var bob: float = floorf(sin(_exit_arrows_t * 5.2) * 2.0)
+
+	# 1) Off-screen unlocked Exit Door directional arrows
+	var drm: Node = world.get_node_or_null("DungeonRunManager")
+	if drm != null and drm.has_method("get_active_exit_doors"):
+		var doors: Array = drm.call("get_active_exit_doors")
+		for d in doors:
+			var wpos: Vector2 = d.get("world_pos", Vector2.ZERO) as Vector2
+			var spos: Vector2 = canvas_xform * wpos
+			if spos.x >= 18.0 and spos.x <= vp_size.x - 18.0 and spos.y >= 18.0 and spos.y <= vp_size.y - 18.0:
+				continue
+			var dir: Vector2 = spos - center
+			if dir.length() < 1.0:
+				continue
+			dir = dir.normalized()
+			var half_w: float = vp_size.x * 0.5 - margin
+			var half_h: float = vp_size.y * 0.5 - margin
+			var tx: float = (half_w / absf(dir.x)) if absf(dir.x) > 0.001 else 99999.0
+			var ty: float = (half_h / absf(dir.y)) if absf(dir.y) > 0.001 else 99999.0
+			var t_edge: float = minf(tx, ty)
+			var edge_pt: Vector2 = center + dir * (t_edge - 3.0 + bob)
+			edge_pt.x = clampf(floorf(edge_pt.x), margin, vp_size.x - margin)
+			edge_pt.y = clampf(floorf(edge_pt.y), margin, vp_size.y - margin)
+			var col: Color = d.get("color", Color(0.95, 0.85, 0.45, 1.0)) as Color
+			_draw_pixel_edge_arrow(edge_pt, dir, col)
+
+	# 2) Downed Companion off-screen skull + directional pointer around screen edges
+	var skull_tex: ImageTexture = _get_downed_skull_tex()
+	var skull_margin: float = 22.0
+	var skull_pulse: float = 0.70 + 0.30 * sin(_exit_arrows_t * 7.0)
+	var skull_bob: float = floorf(sin(_exit_arrows_t * 6.5) * 1.6)
+	for n in get_tree().get_nodes_in_group("companion"):
+		var comp := n as Node2D
+		if comp == null or not is_instance_valid(comp) or not comp.visible:
+			continue
+		if not (comp.has_method("is_down") and bool(comp.call("is_down"))):
+			continue
+		var spos: Vector2 = canvas_xform * comp.global_position
+		if spos.x >= 18.0 and spos.x <= vp_size.x - 18.0 and spos.y >= 18.0 and spos.y <= vp_size.y - 18.0:
+			continue
+		var dir: Vector2 = spos - center
+		if dir.length() < 1.0:
+			continue
+		dir = dir.normalized()
+		var half_w: float = vp_size.x * 0.5 - skull_margin
+		var half_h: float = vp_size.y * 0.5 - skull_margin
+		var tx: float = (half_w / absf(dir.x)) if absf(dir.x) > 0.001 else 99999.0
+		var ty: float = (half_h / absf(dir.y)) if absf(dir.y) > 0.001 else 99999.0
+		var t_edge: float = minf(tx, ty)
+		var skull_pt: Vector2 = center + dir * (t_edge - 4.0 + skull_bob)
+		skull_pt.x = clampf(floorf(skull_pt.x), skull_margin, vp_size.x - skull_margin)
+		skull_pt.y = clampf(floorf(skull_pt.y), skull_margin, vp_size.y - skull_margin)
+		# Crimson danger backing pill behind skull
+		_exit_arrows_overlay.draw_rect(Rect2(skull_pt.x - 6.0, skull_pt.y - 6.0, 13.0, 14.0), Color(0.10, 0.02, 0.04, 0.82 * skull_pulse))
+		_exit_arrows_overlay.draw_rect(Rect2(skull_pt.x - 6.0, skull_pt.y - 6.0, 13.0, 14.0), Color(0.92, 0.24, 0.24, 0.90 * skull_pulse), false, 1.0)
+		_exit_arrows_overlay.draw_texture(skull_tex, Vector2(floorf(skull_pt.x - 4.0), floorf(skull_pt.y - 4.0)), Color(1.0, 0.96, 0.94, 0.98))
+		# Directional crimson arrow pointing outward toward the downed companion's body
+		var arrow_pt: Vector2 = skull_pt + dir * 11.0
+		arrow_pt.x = clampf(floorf(arrow_pt.x), 8.0, vp_size.x - 8.0)
+		arrow_pt.y = clampf(floorf(arrow_pt.y), 8.0, vp_size.y - 8.0)
+		_draw_pixel_edge_arrow(arrow_pt, dir, Color(0.96, 0.26, 0.26, 1.0))
+
+
+func _draw_pixel_edge_arrow(pos: Vector2, dir: Vector2, col: Color) -> void:
+	# Crisp 32-bit pixel-art directional arrow snapped to 8 cardinal/diagonal headings
+	var c := Vector2(floorf(pos.x), floorf(pos.y))
+	var ink := Color(0.05, 0.04, 0.07, 0.96)
+	var hi := Color(minf(1.0, col.r + 0.34), minf(1.0, col.g + 0.34), minf(1.0, col.b + 0.34), 1.0)
+	var dk := Color(col.r * 0.52, col.g * 0.52, col.b * 0.52, 1.0)
+	var fwd: Vector2 = dir.normalized()
+	var perp := Vector2(-fwd.y, fwd.x)
+	# Build pixel-stepped arrowhead pointing along fwd
+	var steps: Array[Array] = [
+		[6.0, 0], [5.0, 1], [4.0, 2], [3.0, 3], [2.0, 4], [1.0, 5], [0.0, 5],
+		[-1.0, 2], [-2.0, 2], [-3.0, 2], [-4.0, 2],
+	]
+	# 1px dark outline pass
+	for st in steps:
+		var f_off: float = float(st[0])
+		var half_span: int = int(st[1]) + 1
+		for s in range(-half_span, half_span + 1):
+			var p: Vector2 = c + fwd * f_off + perp * float(s)
+			_exit_arrows_overlay.draw_rect(Rect2(floorf(p.x), floorf(p.y), 2.0, 2.0), ink)
+	# Shaded colored body + bright tip highlight
+	for st in steps:
+		var f_off: float = float(st[0])
+		var half_span: int = int(st[1])
+		for s in range(-half_span, half_span + 1):
+			var p: Vector2 = c + fwd * f_off + perp * float(s)
+			var px_c: Color = hi if (f_off >= 3.0 or s == -half_span) else (dk if (f_off <= -2.0 or s == half_span) else col)
+			_exit_arrows_overlay.draw_rect(Rect2(floorf(p.x), floorf(p.y), 1.0, 1.0), px_c)
