@@ -10,7 +10,11 @@ const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 
 var _on_return_cb: Callable = Callable()
+var _open_tween: Tween = null
+var _input_locked: bool = false
 
+var _bg: ColorRect = null
+var _frame: PanelContainer = null
 var _title_lbl: Label = null
 var _subtitle_lbl: Label = null
 var _overview_lbl: Label = null
@@ -29,7 +33,7 @@ func _ready() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not visible:
+	if not visible or _input_locked:
 		return
 	if event.is_action_pressed("ui_accept") or event.is_action_pressed("ui_cancel"):
 		_trigger_return()
@@ -120,12 +124,43 @@ func open_summary(summary: Dictionary, on_return: Callable) -> void:
 	var stat_str: String = ", ".join(stat_parts) if not stat_parts.is_empty() else "NONE SPENT"
 	_levels_lbl.text = "LEVELS GAINED: +%d   |   STATS CHOSEN: %s" % [lv_gained, stat_str]
 
+	if _open_tween != null and _open_tween.is_running():
+		_open_tween.kill()
+	_input_locked = true
+	if _bg != null:
+		_bg.color = Color(0.03, 0.02, 0.04, 0.0)
+	if _frame != null:
+		_frame.pivot_offset = Vector2(186.0, 118.0)
+		_frame.modulate = Color(1.0, 1.0, 1.0, 0.0)
+		_frame.scale = Vector2(0.88, 0.88)
+		_frame.offset_top = -102.0
+		_frame.offset_bottom = 134.0
+
 	visible = true
 	get_tree().paused = true
 	SfxPlayer.play(self, "quest" if victory else "boss_slam", 0.02)
 
+	_open_tween = create_tween()
+	_open_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_open_tween.set_ignore_time_scale(true)
+	_open_tween.set_parallel(true)
+	if _bg != null:
+		_open_tween.tween_property(_bg, "color:a", 0.78, 0.36).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
+	if _frame != null:
+		_open_tween.tween_property(_frame, "modulate:a", 1.0, 0.42).set_delay(0.08).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
+		_open_tween.tween_property(_frame, "scale", Vector2.ONE, 0.42).set_delay(0.08).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
+		_open_tween.tween_property(_frame, "offset_top", -118.0, 0.42).set_delay(0.08).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
+		_open_tween.tween_property(_frame, "offset_bottom", 118.0, 0.42).set_delay(0.08).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
+	_open_tween.chain().tween_callback(func() -> void:
+		_input_locked = false
+	)
+
 
 func _trigger_return() -> void:
+	if _input_locked:
+		return
+	if _open_tween != null and _open_tween.is_running():
+		_open_tween.kill()
 	visible = false
 	get_tree().paused = false
 	SfxPlayer.play(self, "click", 0.03)
@@ -155,25 +190,26 @@ func _add_row(parent: VBoxContainer, left_txt: String, right_txt: String, col: C
 
 
 func _build_ui() -> void:
-	var bg := ColorRect.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.03, 0.02, 0.04, 0.78)
-	bg.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(bg)
+	_bg = ColorRect.new()
+	_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bg.color = Color(0.03, 0.02, 0.04, 0.78)
+	_bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_bg)
 
-	var frame := PanelContainer.new()
-	frame.set_anchors_preset(Control.PRESET_CENTER)
-	frame.offset_left = -186.0
-	frame.offset_right = 186.0
-	frame.offset_top = -118.0
-	frame.offset_bottom = 118.0
-	UiTheme.apply_to_control(frame)
-	frame.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
-	add_child(frame)
+	_frame = PanelContainer.new()
+	_frame.set_anchors_preset(Control.PRESET_CENTER)
+	_frame.offset_left = -186.0
+	_frame.offset_right = 186.0
+	_frame.offset_top = -118.0
+	_frame.offset_bottom = 118.0
+	_frame.pivot_offset = Vector2(186.0, 118.0)
+	UiTheme.apply_to_control(_frame)
+	_frame.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
+	add_child(_frame)
 
 	var page := PanelContainer.new()
 	page.add_theme_stylebox_override("panel", UiTheme.get_tome_page_style())
-	frame.add_child(page)
+	_frame.add_child(page)
 
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 5)

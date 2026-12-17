@@ -220,6 +220,8 @@ var _parry_dash_timer: float = 0.0
 var _parry_pose_timer: float = 0.0
 var _parry_zoom_bonus: float = 0.0
 var _parry_zoom_tween: Tween = null
+var _death_zoom_bonus: float = 0.0
+var _death_zoom_tween: Tween = null
 var _stand_sheet_tex: Texture2D = null
 var _roll_sheet_tex: ImageTexture = null
 var _empowered_strike_timer: float = 0.0
@@ -2936,11 +2938,11 @@ func _update_torch_light(delta: float) -> void:
 func _update_camera_shake(delta: float) -> void:
 	if _camera == null:
 		return
-	var look_offset := Vector2.ZERO
-	if GameSettings.camera_look_ahead:
-		var to_mouse := get_global_mouse_position() - global_position
+	var look_offset: Vector2 = Vector2.ZERO
+	if GameSettings.camera_look_ahead and not _is_dying_drag and _death_zoom_bonus <= 0.01:
+		var to_mouse: Vector2 = get_global_mouse_position() - global_position
 		look_offset = to_mouse.limit_length(110.0) * 0.14
-	var shake_offset := Vector2.ZERO
+	var shake_offset: Vector2 = Vector2.ZERO
 	if _shake_strength > 0.05:
 		shake_offset = Vector2(
 			randf_range(-_shake_strength, _shake_strength),
@@ -2949,9 +2951,19 @@ func _update_camera_shake(delta: float) -> void:
 		_shake_strength = lerpf(_shake_strength, 0.0, minf(1.0, delta * 18.0))
 	else:
 		_shake_strength = 0.0
-	_camera.offset = _camera.offset.lerp(look_offset, minf(1.0, delta * 8.0)) + shake_offset
-	var target_z: float = clampf(GameSettings.camera_zoom, GameSettings.ZOOM_MIN, GameSettings.ZOOM_MAX) + _parry_zoom_bonus
+	var offset_lerp: float = minf(1.0, delta * (24.0 if _is_dying_drag else 8.0))
+	_camera.offset = _camera.offset.lerp(look_offset, offset_lerp) + shake_offset
+	var target_z: float = clampf(GameSettings.camera_zoom, GameSettings.ZOOM_MIN, GameSettings.ZOOM_MAX) + _parry_zoom_bonus + _death_zoom_bonus
 	_camera.zoom = Vector2(target_z, target_z)
+
+
+func reset_death_camera() -> void:
+	if _death_zoom_tween != null and _death_zoom_tween.is_running():
+		_death_zoom_tween.kill()
+	_death_zoom_tween = null
+	_death_zoom_bonus = 0.0
+	Engine.time_scale = 1.0
+	apply_camera_settings()
 
 
 func _apply_hitstop(duration: float) -> void:
@@ -3549,6 +3561,17 @@ func play_drag_down_death() -> void:
 	if _hurtbox != null:
 		_hurtbox.is_invincible = true
 
+	# Dramatic slow-motion + smooth camera zoom-in on the dying hero
+	if _parry_zoom_tween != null and _parry_zoom_tween.is_running():
+		_parry_zoom_tween.kill()
+	_parry_zoom_bonus = 0.0
+	if _death_zoom_tween != null and _death_zoom_tween.is_running():
+		_death_zoom_tween.kill()
+	Engine.time_scale = 0.22
+	_death_zoom_tween = create_tween()
+	_death_zoom_tween.set_ignore_time_scale(true)
+	_death_zoom_tween.tween_property(self, "_death_zoom_bonus", 0.55, 0.55).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+
 	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0.0, -14.0), "DRAGGED BELOW...", Color(0.74, 0.34, 0.88, 1.0))
 	add_screen_shake(5.5)
 
@@ -3582,28 +3605,34 @@ func play_drag_down_death() -> void:
 	var orig_vis_scale: Vector2 = _visual.scale if _visual != null else Vector2.ONE
 	var orig_vis_mod: Color = _visual.modulate if _visual != null else Color.WHITE
 
-	# Phase 1: Rift tears open & tendrils reach up to grip Hero (0.28s)
+	# Phase 1: Rift tears open & tendrils reach up to grip Hero in slow motion (0.42s real-time)
 	var tw1 := create_tween()
+	tw1.set_ignore_time_scale(true)
 	tw1.set_parallel(true)
-	tw1.tween_property(hole, "scale", Vector2(1.15, 1.0), 0.26).set_ease(Tween.EASE_OUT)
+	tw1.tween_property(hole, "scale", Vector2(1.15, 1.0), 0.42).set_ease(Tween.EASE_OUT)
 	for tr in tendrils:
-		tw1.tween_property(tr, "position:y", -14.0, 0.26).set_ease(Tween.EASE_OUT)
-		tw1.tween_property(tr, "size:y", 15.0, 0.26).set_ease(Tween.EASE_OUT)
+		tw1.tween_property(tr, "position:y", -14.0, 0.42).set_ease(Tween.EASE_OUT)
+		tw1.tween_property(tr, "size:y", 15.0, 0.42).set_ease(Tween.EASE_OUT)
 	await tw1.finished
 
-	# Phase 2: Drag Hero down into the earth & dissolve into the cycle (0.68s)
+	# Phase 2: Drag Hero down into the earth & dissolve into the cycle (0.85s real-time)
 	CombatVfx.spawn_sparks(get_parent(), global_position, Vector2.UP, Color(0.55, 0.22, 0.78, 0.92), 14, PI, 18.0, 48.0)
 	var tw2 := create_tween()
+	tw2.set_ignore_time_scale(true)
 	tw2.set_parallel(true)
 	if _visual != null:
-		tw2.tween_property(_visual, "position:y", orig_vis_pos.y + 15.0, 0.65).set_ease(Tween.EASE_IN)
-		tw2.tween_property(_visual, "scale", Vector2(0.75, 0.12), 0.65).set_ease(Tween.EASE_IN)
-		tw2.tween_property(_visual, "modulate", Color(0.18, 0.06, 0.24, 0.0), 0.65).set_ease(Tween.EASE_IN)
+		tw2.tween_property(_visual, "position:y", orig_vis_pos.y + 15.0, 0.85).set_ease(Tween.EASE_IN)
+		tw2.tween_property(_visual, "scale", Vector2(0.75, 0.12), 0.85).set_ease(Tween.EASE_IN)
+		tw2.tween_property(_visual, "modulate", Color(0.18, 0.06, 0.24, 0.0), 0.85).set_ease(Tween.EASE_IN)
 	for tr in tendrils:
-		tw2.tween_property(tr, "position:y", 2.0, 0.62).set_ease(Tween.EASE_IN)
-		tw2.tween_property(tr, "size:y", 1.0, 0.62).set_ease(Tween.EASE_IN)
-	tw2.tween_property(hole, "scale", Vector2(0.05, 0.05), 0.68).set_ease(Tween.EASE_IN)
+		tw2.tween_property(tr, "position:y", 2.0, 0.80).set_ease(Tween.EASE_IN)
+		tw2.tween_property(tr, "size:y", 1.0, 0.80).set_ease(Tween.EASE_IN)
+	tw2.tween_property(hole, "scale", Vector2(0.05, 0.05), 0.88).set_ease(Tween.EASE_IN)
 	await tw2.finished
+
+	# Hold briefly on the empty rift before the summary sheet transitions in
+	await get_tree().create_timer(0.18, true, false, true).timeout
+	Engine.time_scale = 1.0
 
 	if is_instance_valid(rift):
 		rift.queue_free()

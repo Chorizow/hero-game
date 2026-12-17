@@ -74,38 +74,185 @@ static func _synthesize_track(track_id: String) -> AudioStreamWAV:
 	if track_id == "title":
 		return _synthesize_epic_title_track()
 
-	# Compact, pleasant looping 16-beat fantasy tracks per location
+	# Distinct looping fantasy tracks tailored to each room's mood:
+	# chill (haven/respite/hybrid), wondrous (treasure), somber (shrine/cleared/death),
+	# adventurous (wilds), urgent/intense (defense/ambush/survival/shrine_trial/miniboss/boss).
 	var bpm: float = 96.0
 	var lead: Array[int] = []
 	var bass: Array[int] = []
+	var pad_notes: Array[int] = []
 	var wave_mode: String = "pluck"
+	var perc_mode: String = "none" # "none", "light", "march", "intense", "frantic", "boss"
+	var reverb_mix: float = 0.14
+	var lead_gain: float = 0.34
+	var bass_gain: float = 0.38
+	var pad_gain: float = 0.16
 
 	match track_id:
 		"haven":
-			bpm = 92.0
+			# Warm, cozy village hearth lute & gentle bass
+			bpm = 88.0
 			wave_mode = "pluck"
+			perc_mode = "none"
+			reverb_mix = 0.20
 			lead = [67, 71, 74, 71, 76, 74, 71, 67, 69, 72, 76, 72, 74, 71, 69, 67]
 			bass = [55, 0, 55, 59, 48, 0, 48, 52, 50, 0, 50, 54, 55, 0, 50, 0]
+			pad_notes = [55, 48, 50, 55]
+			pad_gain = 0.12
 		"respite":
-			bpm = 72.0
+			# Very chill, peaceful campfire sanctuary
+			bpm = 66.0
 			wave_mode = "pad"
+			perc_mode = "none"
+			reverb_mix = 0.36
 			lead = [72, 0, 76, 0, 79, 0, 76, 0, 74, 0, 77, 0, 76, 0, 72, 0]
 			bass = [48, 0, 0, 0, 53, 0, 0, 0, 50, 0, 0, 0, 55, 0, 0, 0]
-		"miniboss":
-			bpm = 132.0
+			pad_notes = [60, 65, 62, 60]
+			lead_gain = 0.24
+			bass_gain = 0.28
+			pad_gain = 0.24
+		"hybrid":
+			# Chill, wistful wayfarer camp — gentle acoustic pluck over warm drone
+			bpm = 78.0
+			wave_mode = "pluck"
+			perc_mode = "none"
+			reverb_mix = 0.26
+			lead = [69, 0, 72, 74, 76, 0, 72, 69, 67, 0, 71, 74, 72, 0, 69, 0]
+			bass = [45, 0, 52, 0, 48, 0, 55, 0, 43, 0, 50, 0, 45, 0, 52, 0]
+			pad_notes = [57, 60, 55, 57]
+			lead_gain = 0.28
+			pad_gain = 0.18
+		"treasure":
+			# Mysterious, shimmering overgrown vault / reliquary (Lydian bells)
+			bpm = 84.0
+			wave_mode = "bell"
+			perc_mode = "none"
+			reverb_mix = 0.38
+			lead = [72, 76, 78, 79, 83, 79, 78, 76, 74, 78, 81, 79, 76, 74, 72, 0]
+			bass = [48, 0, 0, 55, 50, 0, 0, 57, 52, 0, 0, 59, 48, 0, 55, 0]
+			pad_notes = [60, 62, 64, 60]
+			lead_gain = 0.26
+			bass_gain = 0.28
+			pad_gain = 0.22
+		"shrine":
+			# Somber, eerie, reverent Blood Shrine / Altar of Thorns (D Phrygian)
+			bpm = 62.0
+			wave_mode = "somber"
+			perc_mode = "none"
+			reverb_mix = 0.44
+			lead = [62, 0, 0, 63, 65, 0, 62, 0, 60, 0, 0, 62, 57, 0, 0, 0]
+			bass = [38, 0, 0, 0, 39, 0, 0, 0, 36, 0, 0, 0, 38, 0, 0, 0]
+			pad_notes = [50, 51, 48, 50]
+			lead_gain = 0.26
+			bass_gain = 0.34
+			pad_gain = 0.26
+		"cleared":
+			# Quiet, somber-chill post-battle exhale after clearing a room
+			bpm = 68.0
+			wave_mode = "somber"
+			perc_mode = "none"
+			reverb_mix = 0.40
+			lead = [64, 0, 67, 0, 71, 0, 0, 0, 69, 0, 67, 0, 64, 0, 0, 0]
+			bass = [40, 0, 0, 0, 48, 0, 0, 0, 45, 0, 0, 0, 40, 0, 0, 0]
+			pad_notes = [52, 60, 57, 52]
+			lead_gain = 0.22
+			bass_gain = 0.26
+			pad_gain = 0.24
+		"death":
+			# Deeply somber, mournful funeral elegy on hero death & summary sheet
+			bpm = 56.0
+			wave_mode = "somber"
+			perc_mode = "none"
+			reverb_mix = 0.48
+			lead = [62, 0, 0, 65, 64, 0, 0, 60, 62, 0, 57, 0, 57, 0, 0, 0]
+			bass = [38, 0, 0, 0, 36, 0, 0, 0, 34, 0, 0, 0, 33, 0, 0, 0]
+			pad_notes = [50, 48, 46, 45]
+			lead_gain = 0.28
+			bass_gain = 0.36
+			pad_gain = 0.28
+		"defense":
+			# Urgent, heroic siege march — hold the line and protect the ward
+			bpm = 126.0
+			wave_mode = "brass"
+			perc_mode = "march"
+			reverb_mix = 0.16
+			lead = [64, 64, 67, 71, 72, 71, 67, 64, 66, 66, 69, 71, 74, 71, 69, 66]
+			bass = [40, 40, 47, 40, 48, 48, 55, 48, 42, 42, 49, 42, 47, 47, 54, 47]
+			pad_notes = [52, 60, 54, 59]
+			lead_gain = 0.34
+			bass_gain = 0.40
+			pad_gain = 0.14
+		"ambush":
+			# Tense, aggressive multi-wave crucible assault
+			bpm = 138.0
 			wave_mode = "pulse"
+			perc_mode = "intense"
+			reverb_mix = 0.10
+			lead = [64, 67, 70, 67, 71, 70, 67, 64, 63, 67, 70, 67, 72, 70, 67, 63]
+			bass = [40, 40, 40, 47, 41, 41, 41, 48, 39, 39, 39, 46, 40, 43, 46, 47]
+			pad_notes = [52, 53, 51, 52]
+			lead_gain = 0.34
+			bass_gain = 0.42
+			pad_gain = 0.10
+		"survival":
+			# Frantic, relentless countdown panic
+			bpm = 148.0
+			wave_mode = "pulse"
+			perc_mode = "frantic"
+			reverb_mix = 0.08
+			lead = [69, 72, 75, 72, 76, 75, 72, 69, 70, 73, 76, 73, 77, 76, 73, 70]
+			bass = [45, 45, 52, 45, 45, 52, 45, 50, 46, 46, 53, 46, 48, 53, 52, 49]
+			pad_notes = [57, 57, 58, 60]
+			lead_gain = 0.33
+			bass_gain = 0.42
+			pad_gain = 0.08
+		"shrine_trial":
+			# Dark, ferocious blood-ritual combat
+			bpm = 136.0
+			wave_mode = "brass"
+			perc_mode = "intense"
+			reverb_mix = 0.18
+			lead = [62, 63, 65, 69, 68, 65, 63, 62, 62, 65, 69, 70, 69, 65, 63, 61]
+			bass = [38, 38, 45, 38, 39, 39, 46, 39, 38, 38, 45, 38, 37, 37, 45, 37]
+			pad_notes = [50, 51, 50, 49]
+			lead_gain = 0.35
+			bass_gain = 0.42
+			pad_gain = 0.16
+		"miniboss":
+			# Fierce, heavy duel
+			bpm = 134.0
+			wave_mode = "pulse"
+			perc_mode = "intense"
+			reverb_mix = 0.14
 			lead = [69, 72, 76, 72, 77, 76, 72, 69, 68, 71, 76, 71, 74, 72, 71, 69]
 			bass = [45, 45, 52, 45, 46, 46, 53, 46, 44, 44, 52, 44, 45, 52, 50, 48]
+			pad_notes = [57, 58, 56, 57]
+			lead_gain = 0.35
+			bass_gain = 0.44
+			pad_gain = 0.14
 		"boss":
+			# Epic, thunderous boss battle
 			bpm = 144.0
 			wave_mode = "brass"
+			perc_mode = "boss"
+			reverb_mix = 0.22
 			lead = [62, 65, 69, 70, 69, 65, 64, 61, 62, 69, 74, 73, 74, 70, 69, 65]
 			bass = [38, 38, 50, 38, 38, 38, 49, 38, 41, 41, 53, 41, 45, 45, 49, 45]
-		_: # "wilds"
-			bpm = 116.0
+			pad_notes = [50, 49, 53, 57]
+			lead_gain = 0.36
+			bass_gain = 0.44
+			pad_gain = 0.20
+		_: # "wilds" (standard dungeon combat)
+			bpm = 114.0
 			wave_mode = "adventure"
+			perc_mode = "light"
+			reverb_mix = 0.14
 			lead = [64, 67, 71, 74, 71, 67, 69, 67, 64, 67, 72, 71, 69, 67, 66, 64]
 			bass = [52, 0, 52, 55, 48, 0, 48, 52, 50, 0, 50, 54, 47, 0, 50, 52]
+			pad_notes = [52, 48, 50, 47]
+			lead_gain = 0.32
+			bass_gain = 0.36
+			pad_gain = 0.12
 
 	var step_sec: float = 60.0 / bpm * 0.5
 	var step_samples: int = int(roundf(step_sec * float(SAMPLE_RATE)))
@@ -115,34 +262,117 @@ static func _synthesize_track(track_id: String) -> AudioStreamWAV:
 	var data := PackedByteArray()
 	data.resize(total_samples * 2)
 
+	var rev_delay: int = int(roundf(0.14 * float(SAMPLE_RATE)))
+	var ring := PackedFloat32Array()
+	ring.resize(rev_delay)
+	var r_idx: int = 0
+	var dt: float = 1.0 / float(SAMPLE_RATE)
+	var phase_pad_r: float = 0.0
+	var phase_pad_5: float = 0.0
+	var noise_state: int = 1234567
+
 	for st in range(total_steps):
 		var l_note: int = lead[st]
 		var b_note: int = bass[st]
 		var l_hz: float = _midi_to_hz(l_note) if l_note > 0 else 0.0
 		var b_hz: float = _midi_to_hz(b_note) if b_note > 0 else 0.0
+		var p_note: int = pad_notes[(st / 4) % pad_notes.size()] if not pad_notes.is_empty() else 0
+		var p_hz: float = _midi_to_hz(p_note) if p_note > 0 else 0.0
+		var p5_hz: float = p_hz * 1.4983 # Perfect fifth
+
+		var has_kick: bool = false
+		var has_snare: bool = false
+		var has_hat: bool = false
+		match perc_mode:
+			"light":
+				has_kick = (st % 4 == 0)
+				has_hat = (st % 2 == 1)
+			"march":
+				has_kick = (st % 4 == 0) or (st % 8 == 6)
+				has_snare = (st % 4 == 2)
+				has_hat = (st % 2 == 1)
+			"intense":
+				has_kick = (st % 4 == 0) or (st % 4 == 3)
+				has_snare = (st % 4 == 2)
+				has_hat = true
+			"frantic":
+				has_kick = (st % 2 == 0)
+				has_snare = (st % 4 == 2) or (st == 15)
+				has_hat = true
+			"boss":
+				has_kick = (st % 4 == 0) or (st % 8 == 3) or (st % 8 == 6)
+				has_snare = (st % 4 == 2)
+				has_hat = (st % 2 == 0)
 
 		for i in range(step_samples):
-			var t: float = float(i) / float(SAMPLE_RATE)
+			var t: float = float(i) * dt
 			var u: float = float(i) / float(maxi(1, step_samples))
-			var sample: float = 0.0
+			var dry: float = 0.0
 
+			# 1) Lead voice
 			if l_hz > 0.0:
-				var env: float = minf(1.0, u * 16.0) * exp(-u * (2.6 if wave_mode == "pluck" or wave_mode == "harp" else 1.4))
-				var s_lead: float = sin(TAU * l_hz * t)
-				if wave_mode == "pulse" or wave_mode == "boss" or wave_mode == "brass":
-					s_lead = clampf(s_lead * 1.6 + 0.35 * sin(TAU * l_hz * 2.0 * t), -1.0, 1.0)
-				elif wave_mode == "pluck" or wave_mode == "harp":
+				var decay_k: float = 1.4
+				if wave_mode == "pluck":
+					decay_k = 2.8
+				elif wave_mode == "bell":
+					decay_k = 3.2
+				elif wave_mode == "somber" or wave_mode == "pad":
+					decay_k = 0.85
+				var attack_k: float = 5.0 if (wave_mode == "somber" or wave_mode == "pad") else 18.0
+				var env: float = minf(1.0, u * attack_k) * exp(-u * decay_k)
+				var vib: float = (1.0 + 0.004 * sin(t * 5.0 * TAU)) if (wave_mode == "somber" or wave_mode == "brass") else 1.0
+				var s_lead: float = sin(TAU * l_hz * vib * t)
+				if wave_mode == "pulse":
+					s_lead = clampf(s_lead * 1.7 + 0.35 * sin(TAU * l_hz * 2.0 * t), -1.0, 1.0)
+				elif wave_mode == "brass":
+					s_lead = clampf(s_lead * 1.45 + 0.40 * sin(TAU * l_hz * 2.0 * t) + 0.18 * sin(TAU * l_hz * 3.0 * t), -1.0, 1.0)
+				elif wave_mode == "pluck":
 					s_lead = s_lead * 0.72 + 0.28 * sin(TAU * l_hz * 2.0 * t)
+				elif wave_mode == "bell":
+					s_lead = s_lead * 0.62 + 0.26 * sin(TAU * l_hz * 2.756 * t) + 0.12 * sin(TAU * l_hz * 5.404 * t)
+				elif wave_mode == "somber":
+					s_lead = s_lead * 0.78 + 0.16 * sin(TAU * l_hz * 2.0 * t) + 0.06 * sin(TAU * l_hz * 3.0 * t)
 				elif wave_mode == "adventure":
 					s_lead = s_lead * 0.78 + 0.22 * sin(TAU * l_hz * 3.0 * t)
-				sample += s_lead * env * 0.36
+				dry += s_lead * env * lead_gain
 
+			# 2) Bass voice
 			if b_hz > 0.0:
-				var benv: float = minf(1.0, u * 18.0) * exp(-u * 1.8)
+				var b_decay: float = 1.1 if (wave_mode == "somber" or wave_mode == "pad") else 1.9
+				var benv: float = minf(1.0, u * 18.0) * exp(-u * b_decay)
 				var s_bass: float = sin(TAU * b_hz * t) * 0.75 + 0.25 * sin(TAU * b_hz * 2.0 * t)
-				sample += s_bass * benv * 0.42
+				dry += s_bass * benv * bass_gain
 
-			var val: int = clampi(int(roundf(sample * 24000.0)), -32767, 32767)
+			# 3) Sustained ambient chord pad
+			if p_hz > 0.0 and pad_gain > 0.0:
+				phase_pad_r += TAU * p_hz * dt
+				phase_pad_5 += TAU * p5_hz * dt
+				var s_pad: float = sin(phase_pad_r) * 0.58 + sin(phase_pad_5) * 0.42
+				dry += s_pad * pad_gain
+
+			# 4) Percussion layer (kick/timpani, snare, hi-hat)
+			if has_kick:
+				var k_env: float = exp(-t * 14.0)
+				var k_freq: float = lerpf(110.0, 42.0, minf(1.0, t * 14.0))
+				dry += sin(TAU * k_freq * t) * k_env * (0.38 if perc_mode == "boss" else 0.28)
+			if has_snare or has_hat:
+				noise_state = (noise_state * 1103515245 + 12345) & 0x7FFFFFFF
+				var n_val: float = (float(noise_state % 2000) / 1000.0) - 1.0
+				if has_snare:
+					var s_env: float = exp(-t * 22.0)
+					dry += (n_val * 0.65 + sin(TAU * 185.0 * t) * 0.35) * s_env * 0.20
+				if has_hat:
+					var h_env: float = exp(-t * 58.0)
+					dry += n_val * h_env * 0.07
+
+			var mixed: float = dry
+			if reverb_mix > 0.01:
+				var wet: float = ring[r_idx]
+				mixed = dry + wet * reverb_mix
+				ring[r_idx] = dry * 0.60 + wet * 0.38
+				r_idx = (r_idx + 1) % rev_delay
+
+			var val: int = clampi(int(roundf(tanh(mixed * 1.1) * 25000.0)), -32767, 32767)
 			var byte_idx: int = (st * step_samples + i) * 2
 			data[byte_idx] = val & 0xFF
 			data[byte_idx + 1] = (val >> 8) & 0xFF

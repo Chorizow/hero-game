@@ -706,14 +706,7 @@ func _load_room(idx: int, hero: Node2D) -> void:
 			world.set_lighting_mode(true)
 		var music := world.get_node_or_null("MusicPlayer")
 		if music != null and music.has_method("play_track"):
-			if _room_kind == "boss":
-				music.play_track("boss")
-			elif _room_kind == "miniboss":
-				music.play_track("miniboss")
-			elif _room_kind == "respite":
-				music.play_track("respite")
-			else:
-				music.play_track("wilds")
+			music.play_track(_get_music_track_for_room(_room_kind))
 		var hud := world.get_node_or_null("Hud")
 		if hud != null and hud.has_method("show_biome_banner"):
 			hud.show_biome_banner(_room_title)
@@ -1160,6 +1153,9 @@ func _on_blood_shrine_activated() -> void:
 	_room_total_enemies = _count_alive_enemies()
 	var world := get_parent()
 	if world != null:
+		var music := world.get_node_or_null("MusicPlayer")
+		if music != null and music.has_method("play_track"):
+			music.play_track("shrine_trial")
 		var hud := world.get_node_or_null("Hud")
 		if hud != null and hud.has_method("show_toast"):
 			hud.show_toast("BLOOD TRIAL: DEFEAT THE ELITE PACK!", Color(1.0, 0.38, 0.42, 1.0))
@@ -1238,6 +1234,12 @@ func _finalize_room_clear(toast_msg: String) -> void:
 			comp.start_room_clear_regen()
 	var world := get_parent()
 	if world != null:
+		var music := world.get_node_or_null("MusicPlayer")
+		if music != null and music.has_method("play_track"):
+			if _room_kind == "boss":
+				music.play_track("respite")
+			elif _room_kind in ["combat", "defense", "ambush", "survival", "miniboss", "shrine"]:
+				music.play_track("cleared")
 		var quests := world.get_node_or_null("QuestManager")
 		if quests != null and quests.has_method("record_room_clear"):
 			quests.record_room_clear()
@@ -1248,9 +1250,38 @@ func _finalize_room_clear(toast_msg: String) -> void:
 	_refresh_objective_banner()
 
 
+func _get_music_track_for_room(kind: String) -> String:
+	match kind:
+		"boss":
+			return "boss"
+		"miniboss":
+			return "miniboss"
+		"respite":
+			return "respite"
+		"shrine":
+			return "shrine"
+		"treasure":
+			return "treasure"
+		"hybrid":
+			return "hybrid"
+		"defense":
+			return "defense"
+		"ambush":
+			return "ambush"
+		"survival":
+			return "survival"
+		_:
+			return "wilds"
+
+
 func on_hero_run_death(hero: Node2D) -> void:
 	_hide_boss_bar()
 	_reset_transition_bars()
+	var world_d := get_parent()
+	if world_d != null:
+		var music_d := world_d.get_node_or_null("MusicPlayer")
+		if music_d != null and music_d.has_method("play_track"):
+			music_d.play_track("death")
 	if hero != null and is_instance_valid(hero) and hero.has_method("play_drag_down_death"):
 		await hero.play_drag_down_death()
 	var summary: Dictionary = build_run_summary(false)
@@ -1310,6 +1341,8 @@ func return_to_haven(hero: Node2D, banner_text: String, victory: bool) -> void:
 					chc.reset_health()
 
 	if hero != null and is_instance_valid(hero):
+		if hero.has_method("reset_death_camera"):
+			hero.reset_death_camera()
 		_teleport_party_cleanly(hero, HAVEN_RETURN_POS)
 		var hc := hero.get_node_or_null("HealthComponent")
 		if hc != null and hc.has_method("reset_health"):
