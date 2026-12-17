@@ -75,7 +75,26 @@ func _ready() -> void:
 	_ambient.name = "AmbientProps"
 	add_child(_ambient)
 
+	_play_slow_enter_transition()
 	call_deferred("_populate_world")
+
+
+func _play_slow_enter_transition() -> void:
+	var veil_layer := CanvasLayer.new()
+	veil_layer.name = "EnterTransitionLayer"
+	veil_layer.layer = 96
+	veil_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(veil_layer)
+	var veil := ColorRect.new()
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.color = Color(0.0, 0.0, 0.0, 1.0)
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil_layer.add_child(veil)
+	var tw := veil_layer.create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.tween_interval(0.22)
+	tw.tween_property(veil, "color:a", 0.0, 1.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.finished.connect(veil_layer.queue_free)
 
 
 func _exit_tree() -> void:
@@ -216,6 +235,7 @@ func open_wardrobe_customizer() -> void:
 	if _wardrobe_layer != null and is_instance_valid(_wardrobe_layer):
 		_wardrobe_layer.queue_free()
 	_wardrobe_layer = CanvasLayer.new()
+	_wardrobe_layer.name = "WardrobeLayer"
 	_wardrobe_layer.layer = 29
 	_wardrobe_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	var cust = CustomizerMenuScript.new()
@@ -249,7 +269,8 @@ func _setup_bonfires_and_hub_npcs() -> void:
 		haven_cf.bonfire_name = "Haven Hamlet Waystone"
 
 	# Safe Sanctuary NPCs stationed right at their profession stalls & halls
-	_spawn_hub_npc("Lyraen", "firekeeper", "WAYKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(-54, -32))
+	# Positioned beside HavenCampfire (-56, -24) with clear breathing room so Lyraen is never blocked
+	_spawn_hub_npc("Lyraen", "firekeeper", "WAYKEEPER", "res://assets/textures/npc_firekeeper.png", Vector2(-26, -28))
 	_spawn_hub_npc("Elder Aldric", "guide", "HAVEN GUIDE", "res://assets/textures/npc_elder.png", Vector2(36, -10))
 	_spawn_hub_npc("Borrak", "blacksmith", "BLACKSMITH", "res://assets/textures/npc_blacksmith.png", Vector2(-148, 42))
 	_spawn_hub_npc("Maren", "merchant", "MERCHANT", "res://assets/textures/npc_merchant.png", Vector2(146, 32))

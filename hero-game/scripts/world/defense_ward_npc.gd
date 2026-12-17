@@ -23,6 +23,7 @@ var max_ward_hp: int = 180
 var _health: Node = null
 var _hurtbox: Area2D = null
 var _sprite: Sprite2D = null
+var _overhead_ui: Node2D = null
 var _anim_t: float = 0.0
 var _hit_flash_t: float = 0.0
 var _is_safe: bool = false
@@ -71,6 +72,14 @@ func _ready() -> void:
 
 	WorldShadow.attach(self, 6.0, 2.5, 0.9)
 
+	_overhead_ui = Node2D.new()
+	_overhead_ui.name = "OverheadUi"
+	_overhead_ui.z_index = 26
+	_overhead_ui.material = UiTheme.get_unshaded_material()
+	_overhead_ui.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_overhead_ui.draw.connect(_on_overhead_ui_draw)
+	add_child(_overhead_ui)
+
 	_hurtbox.hurt.connect(_on_hurt)
 	_health.health_changed.connect(_on_health_changed)
 	_health.died.connect(_on_died)
@@ -91,6 +100,8 @@ func _physics_process(delta: float) -> void:
 			_sprite.modulate = Color.WHITE
 			_sprite.position = Vector2(0.0, -10.0 + sin(_anim_t) * 0.8)
 	queue_redraw()
+	if _overhead_ui != null:
+		_overhead_ui.queue_redraw()
 
 
 func _on_hurt(amount: int, _knockback: Vector2, _source: Node2D) -> void:
@@ -153,19 +164,30 @@ func _draw() -> void:
 	for s_off in [Vector2(-21.0, 2.0), Vector2(21.0, 2.0), Vector2(0.0, -10.0), Vector2(0.0, 14.0)]:
 		draw_rect(Rect2(s_off - Vector2(1.0, 1.0), Vector2(2.0, 2.0)), Color(ring_col.r, ring_col.g, ring_col.b, 0.92))
 
-	if _is_fallen:
-		return
+	pass
 
-	# Compact overhead name + HP bar
+
+func _on_overhead_ui_draw() -> void:
+	if _is_fallen or _overhead_ui == null:
+		return
 	var fnt: Font = UiTheme.get_pixel_font()
 	var title_txt: String = "SAVED" if _is_safe else ("PROTECT: " + ward_name)
-	var title_col: Color = Color(0.55, 1.0, 0.72, 1.0) if _is_safe else Color(0.68, 0.94, 1.0, 1.0)
-	draw_string(fnt, Vector2(-34.0, -28.0), title_txt, HORIZONTAL_ALIGNMENT_CENTER, 68, 4, title_col)
+	var title_col: Color = Color(0.55, 1.0, 0.72, 1.0) if _is_safe else Color(0.76, 0.96, 1.0, 1.0)
+	_overhead_ui.draw_string(fnt, Vector2(-48.0, -37.0), title_txt, HORIZONTAL_ALIGNMENT_CENTER, 96, 5, Color(0.04, 0.03, 0.06, 0.96))
+	_overhead_ui.draw_string(fnt, Vector2(-48.0, -38.0), title_txt, HORIZONTAL_ALIGNMENT_CENTER, 96, 5, title_col)
 
 	var bar_w: float = 34.0
-	var bar_r := Rect2(Vector2(-bar_w * 0.5, -24.0), Vector2(bar_w, 4.0))
-	draw_rect(bar_r.grow(1.0), Color(0.05, 0.04, 0.07, 0.95))
-	draw_rect(bar_r, Color(0.18, 0.14, 0.16, 0.95))
+	var bar_h: float = 4.0
+	var bar_r := Rect2(Vector2(-bar_w * 0.5, -34.0), Vector2(bar_w, bar_h))
+	_overhead_ui.draw_rect(bar_r.grow(2.0), Color(0.05, 0.04, 0.07, 0.96))
+	_overhead_ui.draw_rect(bar_r.grow(1.0), Color(0.52, 0.44, 0.28, 0.92))
+	_overhead_ui.draw_rect(bar_r, Color(0.14, 0.10, 0.13, 0.96))
 	var ratio: float = get_hp_ratio()
-	var fill_col: Color = Color(0.34, 0.92, 0.58, 1.0) if ratio > 0.5 else (Color(0.98, 0.78, 0.28, 1.0) if ratio > 0.25 else Color(0.96, 0.28, 0.28, 1.0))
-	draw_rect(Rect2(bar_r.position, Vector2(bar_w * ratio, 4.0)), fill_col)
+	var fill_w: float = roundf(bar_w * ratio)
+	if fill_w > 0.0:
+		var hi_col: Color = Color(0.58, 0.98, 0.72, 1.0) if ratio > 0.5 else (Color(1.0, 0.88, 0.46, 1.0) if ratio > 0.25 else Color(1.0, 0.50, 0.44, 1.0))
+		var mid_col: Color = Color(0.28, 0.82, 0.48, 1.0) if ratio > 0.5 else (Color(0.92, 0.64, 0.18, 1.0) if ratio > 0.25 else Color(0.84, 0.20, 0.22, 1.0))
+		var lo_col: Color = Color(0.14, 0.50, 0.28, 1.0) if ratio > 0.5 else (Color(0.58, 0.36, 0.08, 1.0) if ratio > 0.25 else Color(0.48, 0.08, 0.10, 1.0))
+		_overhead_ui.draw_rect(Rect2(bar_r.position, Vector2(fill_w, 1.0)), hi_col)
+		_overhead_ui.draw_rect(Rect2(bar_r.position + Vector2(0.0, 1.0), Vector2(fill_w, 2.0)), mid_col)
+		_overhead_ui.draw_rect(Rect2(bar_r.position + Vector2(0.0, 3.0), Vector2(fill_w, 1.0)), lo_col)

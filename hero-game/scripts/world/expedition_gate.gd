@@ -9,9 +9,12 @@ const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
+const QuestMarkerScript = preload("res://scripts/vfx/quest_marker.gd")
 
 var interact_radius: float = 58.0
 var _prompt: Control = null
+var _marker: Node2D = null
+var _interacted_once: bool = false
 var _hero: Node2D = null
 var _sprite: Sprite2D = null
 var _portal_light: PointLight2D = null
@@ -52,8 +55,12 @@ func _ready() -> void:
 	_portal_light.position = Vector2(0.0, -16.0)
 	add_child(_portal_light)
 
-	var prompt_tag: Dictionary = UiTheme.create_world_tag(self, "[E] ENTER VERDANT WILDS", -58.0, Color(0.68, 0.96, 0.82, 1.0), true, 48)
-	_prompt = prompt_tag["root"] as Control
+	_marker = Node2D.new()
+	_marker.set_script(QuestMarkerScript)
+	_marker.position = Vector2(0.0, -40.0)
+	add_child(_marker)
+
+	_prompt = UiTheme.create_keycap_prompt(self, -60.0, "E", 48)
 	_prompt.visible = false
 
 
@@ -91,9 +98,14 @@ func _process(delta: float) -> void:
 	var d_vec: Vector2 = _hero.global_position - global_position
 	var best: Node = InteractFocus.get_best_interactable(get_tree(), _hero)
 	_prompt.visible = (best == self or d_vec.length() <= interact_radius)
+	if _marker != null:
+		_marker.visible = (not _interacted_once) and not _prompt.visible
 
 
 func interact() -> void:
+	_interacted_once = true
+	if _marker != null:
+		_marker.visible = false
 	if can_interact():
 		_enter_portal()
 

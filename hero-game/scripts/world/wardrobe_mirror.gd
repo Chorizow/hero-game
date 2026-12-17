@@ -5,9 +5,12 @@ const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
+const QuestMarkerScript = preload("res://scripts/vfx/quest_marker.gd")
 
 var interact_radius: float = 36.0
 var _prompt: Control = null
+var _marker: Node2D = null
+var _interacted_once: bool = false
 var _sprite: Sprite2D = null
 var _anim_t: float = 0.0
 
@@ -23,10 +26,12 @@ func _ready() -> void:
 	_sprite.position = Vector2(0.0, -14.0)
 	add_child(_sprite)
 
-	UiTheme.create_world_tag(self, "WARDROBE", -36.0, Color(0.84, 0.94, 1.0, 1.0), false, 45)
+	_marker = Node2D.new()
+	_marker.set_script(QuestMarkerScript)
+	_marker.position = Vector2(0.0, -24.0)
+	add_child(_marker)
 
-	var prompt_tag: Dictionary = UiTheme.create_world_tag(self, "[E] CUSTOMIZE", -49.0, Color(1.0, 0.92, 0.45, 1.0), true, 48)
-	_prompt = prompt_tag["root"] as Control
+	_prompt = UiTheme.create_keycap_prompt(self, -44.0, "E", 48)
 	_prompt.visible = false
 
 
@@ -34,6 +39,8 @@ func _process(delta: float) -> void:
 	_anim_t += delta
 	if _prompt != null:
 		_prompt.visible = InteractFocus.is_focused_target(self)
+	if _marker != null:
+		_marker.visible = (not _interacted_once) and (_prompt == null or not _prompt.visible)
 
 
 func can_interact() -> bool:
@@ -45,6 +52,9 @@ func get_interact_radius() -> float:
 
 
 func interact() -> void:
+	_interacted_once = true
+	if _marker != null:
+		_marker.visible = false
 	var world := get_parent()
 	if world != null and world.has_method("open_wardrobe_customizer"):
 		SfxPlayer.play(self, "click", 0.03)

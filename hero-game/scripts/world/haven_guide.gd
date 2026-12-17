@@ -68,14 +68,35 @@ func _build_ui() -> void:
 	vb.add_child(_hint_lbl)
 
 
+func get_current_objective() -> Dictionary:
+	var world := get_parent()
+	if world == null:
+		return {}
+	var inv := world.get_node_or_null("InventoryManager")
+	var party := world.get_node_or_null("PartyManager")
+	var wid: String = inv.get_equipped_weapon_id(true) if (inv != null and inv.has_method("get_equipped_weapon_id")) else "bare_hands"
+	var has_weapon: bool = (wid != "" and wid != "bare_hands")
+	var has_ally: bool = (party != null and "hired_adventurer_idx" in party and int(party.hired_adventurer_idx) >= 0)
+	if _completed:
+		if not has_weapon:
+			return {"title": "PREPARE FOR RUN", "step": "CLAIM A FREE WEAPON FROM MAREN", "hint": "Free Sword & Shield, Bow, or Staff at the East Stall"}
+		return {}
+	if not has_weapon:
+		return {"title": "HAVEN GUIDE · STEP 1/3", "step": "CLAIM A FREE STARTER WEAPON", "hint": "Visit Merchant Maren (East Stall) for Sword, Bow, or Staff"}
+	if not has_ally:
+		return {"title": "HAVEN GUIDE · STEP 2/3", "step": "RECRUIT A COMPANION", "hint": "Talk to Guildmaster Vex (NE Guild Hall)"}
+	return {"title": "HAVEN GUIDE · STEP 3/3", "step": "ENTER THE DUNGEON PORTAL", "hint": "Walk to the North Gate & press [E]"}
+
+
 func _process(_delta: float) -> void:
 	var world := get_parent()
 	if world == null or _panel == null:
 		return
+	# Missions & Haven Guide live in the Tome's Quests [J] tab instead of the top-left HUD
+	_panel.visible = false
 	var drm := world.get_node_or_null("DungeonRunManager")
 	var in_run: bool = drm != null and "is_in_run" in drm and bool(drm.is_in_run)
 	if in_run:
-		_panel.visible = false
 		if not _completed:
 			_completed = true
 			_current_step = 3
@@ -92,32 +113,13 @@ func _process(_delta: float) -> void:
 	var has_weapon: bool = (wid != "" and wid != "bare_hands")
 	var has_ally: bool = (party != null and "hired_adventurer_idx" in party and int(party.hired_adventurer_idx) >= 0)
 
-	if _completed:
+	if not _completed:
 		if not has_weapon:
-			_panel.visible = true
-			_title_lbl.text = "PREPARE FOR RUN"
-			_step_lbl.text = "CLAIM A FREE WEAPON FROM MAREN"
-			_hint_lbl.text = "Free Sword & Shield, Bow, or Staff at the East Stall"
+			_current_step = 0
+		elif not has_ally:
+			_current_step = 1
 		else:
-			_panel.visible = false
-		return
-
-	_panel.visible = true
-	if not has_weapon:
-		_current_step = 0
-		_title_lbl.text = "GUIDE · STEP 1/3"
-		_step_lbl.text = "CLAIM A FREE STARTER WEAPON"
-		_hint_lbl.text = "Visit Merchant Maren (East Stall) for Sword, Bow, or Staff"
-	elif not has_ally:
-		_current_step = 1
-		_title_lbl.text = "GUIDE · STEP 2/3"
-		_step_lbl.text = "RECRUIT A COMPANION"
-		_hint_lbl.text = "Talk to Guildmaster Vex (NE Guild Hall)"
-	else:
-		_current_step = 2
-		_title_lbl.text = "GUIDE · STEP 3/3"
-		_step_lbl.text = "ENTER THE DUNGEON PORTAL"
-		_hint_lbl.text = "Walk to the North Gate & press [E]"
+			_current_step = 2
 
 
 func _is_guide_saved_complete() -> bool:

@@ -139,7 +139,7 @@ func _physics_process(delta: float) -> void:
 
 	var to_t := target.global_position - global_position
 	var dist := to_t.length()
-	if dist <= aggro_range:
+	if not _is_entry_grace_active() and dist <= aggro_range:
 		if not _engaged:
 			_engaged = true
 			_update_hud_bar(true)
@@ -197,7 +197,7 @@ func _choose_move(target: Node2D, dist: float) -> void:
 
 	var world := get_parent()
 	if _pending_move == "timber_sweep":
-		CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 86.0, 0.78, Color(1.0, 0.72, 0.25, 0.44), telegraph)
+		CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 86.0, 0.78, Color(1.0, 0.72, 0.25, 0.44), telegraph, self)
 		CombatVfx.spawn_popup(world, global_position + Vector2(0, -24), "TIMBER SWEEP!", Color(1.0, 0.80, 0.35, 1.0))
 	elif _pending_move == "earthshaker_stomp":
 		_jump_origin = global_position
@@ -208,7 +208,7 @@ func _choose_move(target: Node2D, dist: float) -> void:
 		CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.42, 0.26, 0.90), 12.0, 74.0, telegraph)
 		CombatVfx.spawn_popup(world, global_position + Vector2(0, -24), "CROSS FISSURES!", Color(1.0, 0.52, 0.28, 1.0))
 	elif _pending_move == "miasma_beams":
-		CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 170.0, 0.58, Color(0.68, 0.26, 0.96, 0.46), telegraph)
+		CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 170.0, 0.58, Color(0.68, 0.26, 0.96, 0.46), telegraph, self)
 		CombatVfx.spawn_popup(world, global_position + Vector2(0, -24), "MIASMA BEAMS!", Color(0.78, 0.40, 1.0, 1.0))
 	else:
 		CombatVfx.spawn_ring(world, global_position, Color(1.0, 0.85, 0.42, 0.88), 10.0, 48.0, telegraph * 0.9)
@@ -335,8 +335,18 @@ func _update_visual() -> void:
 	_sprite.position.y = -10.0 - jump_arc - (absf(sin(_anim_t)) * 2.0 if velocity.length() > 8.0 and jump_arc <= 0.1 else 0.0)
 
 
+func _is_entry_grace_active() -> bool:
+	var root: Node = get_tree().current_scene if get_tree() != null else null
+	var drm: Node = root.get_node_or_null("DungeonRunManager") if root != null else null
+	return drm != null and drm.has_method("is_room_entry_grace_active") and bool(drm.is_room_entry_grace_active())
+
+
 func _on_hurt(amount: int, _kb: Vector2, _src: Node2D) -> void:
 	_flash_timer = 0.1
+	var root: Node = get_tree().current_scene if get_tree() != null else null
+	var drm: Node = root.get_node_or_null("DungeonRunManager") if root != null else null
+	if drm != null and drm.has_method("end_room_entry_grace"):
+		drm.end_room_entry_grace()
 	CombatVfx.spawn_popup(get_parent(), global_position + Vector2(0, -16), "-%d" % amount, Color(1.0, 0.9, 0.48, 1.0))
 
 

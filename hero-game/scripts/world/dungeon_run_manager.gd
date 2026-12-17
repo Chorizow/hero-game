@@ -86,7 +86,9 @@ var _obj_title_lbl: Label = null
 var _obj_status_lbl: Label = null
 var _trans_layer: CanvasLayer = null
 var _trans_bars: Array[ColorRect] = []
+var _trans_veil: ColorRect = null
 var _is_transitioning: bool = false
+var room_entry_grace_timer: float = 0.0
 # Drop pools are dynamically generated via ItemData.get_drop_pool_for_tier(1..3)
 
 
@@ -98,7 +100,17 @@ func _ready() -> void:
 	_build_room_transition_overlay()
 
 
+func is_room_entry_grace_active() -> bool:
+	return _is_transitioning or room_entry_grace_timer > 0.0
+
+
+func end_room_entry_grace() -> void:
+	room_entry_grace_timer = 0.0
+
+
 func _process(delta: float) -> void:
+	if room_entry_grace_timer > 0.0 and not _is_transitioning:
+		room_entry_grace_timer = maxf(0.0, room_entry_grace_timer - delta)
 	if not is_in_run or _room_cleared_flag:
 		return
 	if _wave_next_delay > 0.0:
@@ -178,13 +190,19 @@ func _build_room_transition_overlay() -> void:
 	var band_h: float = 360.0 / float(bands)
 	for i in range(bands):
 		var bar := ColorRect.new()
-		bar.color = Color(0.04, 0.03, 0.05, 1.0)
+		bar.color = Color(0.03, 0.03, 0.05, 1.0)
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bar.position = Vector2(0.0, float(i) * band_h)
 		bar.size = Vector2(0.0, band_h + 1.0)
 		bar.visible = false
 		_trans_layer.add_child(bar)
 		_trans_bars.append(bar)
+	_trans_veil = ColorRect.new()
+	_trans_veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_trans_veil.color = Color(0.02, 0.05, 0.05, 0.0)
+	_trans_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_trans_veil.visible = false
+	_trans_layer.add_child(_trans_veil)
 
 
 func _reset_transition_bars() -> void:
@@ -192,6 +210,9 @@ func _reset_transition_bars() -> void:
 		if bar != null and is_instance_valid(bar):
 			bar.visible = false
 			bar.size.x = 0.0
+	if _trans_veil != null and is_instance_valid(_trans_veil):
+		_trans_veil.visible = false
+		_trans_veil.color.a = 0.0
 	_is_transitioning = false
 
 
@@ -246,39 +267,59 @@ func build_run_summary(victory: bool) -> Dictionary:
 	}
 
 
-func _play_room_transition(on_mid: Callable) -> void:
+func _play_room_transition(on_mid: Callable, is_portal: bool = false) -> void:
 	if _is_transitioning:
 		return
 	_is_transitioning = true
+	room_entry_grace_timer = 2.6
 	_pending_cutscene_id = ""
-	SfxPlayer.play(self, "click", 0.04)
-	var tw_in := _trans_layer.create_tween()
-	tw_in.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	tw_in.set_parallel(true)
-	for i in range(_trans_bars.size()):
-		var bar: ColorRect = _trans_bars[i]
-		bar.visible = true
-		bar.position.x = 0.0 if (i % 2 == 0) else 640.0
-		bar.size.x = 0.0
-		if i % 2 == 0:
-			tw_in.tween_property(bar, "size:x", 640.0, 0.16).set_delay(float(i) * 0.012)
-		else:
-			tw_in.tween_property(bar, "position:x", 0.0, 0.16).set_delay(float(i) * 0.012)
-			tw_in.tween_property(bar, "size:x", 640.0, 0.16).set_delay(float(i) * 0.012)
-	await tw_in.finished
-	if on_mid.is_valid():
-		on_mid.call()
-	var tw_out := _trans_layer.create_tween()
-	tw_out.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	tw_out.set_parallel(true)
-	for i in range(_trans_bars.size()):
-		var bar: ColorRect = _trans_bars[i]
-		if i % 2 == 0:
-			tw_out.tween_property(bar, "position:x", 640.0, 0.20).set_delay(float(i) * 0.012)
-		else:
-			tw_out.tween_property(bar, "size:x", 0.0, 0.20).set_delay(float(i) * 0.012)
-	await tw_out.finished
+	SfxPlayer.play(self, "skill" if is_portal else "click", 0.04)
+	if is_portal and _trans_veil != null:
+		_trans_veil.visible = true
+		_trans_veil.color = Color(0.02, 0.05, 0.05, 0.0)
+		var p_in := _trans_layer.create_tween()
+		p_in.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		p_in.tween_property(_trans_veil, "color:a", 1.0, 0.58).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		p_in.tween_interval(0.18)
+		await p_in.finished
+		if on_mid.is_valid():
+			on_mid.call()
+		room_entry_grace_timer = 2.6
+		var p_out := _trans_layer.create_tween()
+		p_out.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		p_out.tween_interval(0.12)
+		p_out.tween_property(_trans_veil, "color:a", 0.0, 0.72).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		await p_out.finished
+	else:
+		var tw_in := _trans_layer.create_tween()
+		tw_in.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw_in.set_parallel(true)
+		for i in range(_trans_bars.size()):
+			var bar: ColorRect = _trans_bars[i]
+			bar.visible = true
+			bar.position.x = 0.0 if (i % 2 == 0) else 640.0
+			bar.size.x = 0.0
+			if i % 2 == 0:
+				tw_in.tween_property(bar, "size:x", 640.0, 0.24).set_delay(float(i) * 0.015)
+			else:
+				tw_in.tween_property(bar, "position:x", 0.0, 0.24).set_delay(float(i) * 0.015)
+				tw_in.tween_property(bar, "size:x", 640.0, 0.24).set_delay(float(i) * 0.015)
+		await tw_in.finished
+		if on_mid.is_valid():
+			on_mid.call()
+		room_entry_grace_timer = 2.4
+		var tw_out := _trans_layer.create_tween()
+		tw_out.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw_out.set_parallel(true)
+		for i in range(_trans_bars.size()):
+			var bar: ColorRect = _trans_bars[i]
+			if i % 2 == 0:
+				tw_out.tween_property(bar, "position:x", 640.0, 0.30).set_delay(0.08 + float(i) * 0.015)
+			else:
+				tw_out.tween_property(bar, "size:x", 0.0, 0.30).set_delay(0.08 + float(i) * 0.015)
+		await tw_out.finished
 	_reset_transition_bars()
+	room_entry_grace_timer = maxf(room_entry_grace_timer, 2.2)
 	if _pending_cutscene_id != "":
 		var cid: String = _pending_cutscene_id
 		_pending_cutscene_id = ""
@@ -366,7 +407,7 @@ func start_expedition(hero: Node2D) -> void:
 		if world != null and world.has_method("set_lighting_mode"):
 			world.set_lighting_mode(true)
 		_load_room(0, hero)
-	)
+	, true)
 
 
 func _opposite_side(side: String) -> String:

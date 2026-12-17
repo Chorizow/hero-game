@@ -24,6 +24,7 @@ var _age: float = 0.0
 var _sprite: Sprite2D = null
 var _tooltip_panel: PanelContainer = null
 var _tooltip_lbl: Label = null
+var _prompt_key: Control = null
 var _beam_light: PointLight2D = null
 var _picked: bool = false
 var _is_gear: bool = false
@@ -81,25 +82,36 @@ func _ready() -> void:
 	var unshaded := UiTheme.get_unshaded_material()
 	_tooltip_panel = PanelContainer.new()
 	_tooltip_panel.visible = false
-	_tooltip_panel.z_index = 48
+	_tooltip_panel.z_index = 50
 	_tooltip_panel.material = unshaded
 	_tooltip_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tooltip_panel.scale = Vector2(0.75, 0.75)
 	UiTheme.apply_to_control(_tooltip_panel)
-	_tooltip_panel.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style() if _is_gear else UiTheme.get_parchment_dialog_style())
+	var compact_sb := StyleBoxFlat.new()
+	compact_sb.bg_color = Color(0.07, 0.06, 0.09, 0.92)
+	compact_sb.border_color = _rarity_color.darkened(0.25) if _is_gear else Color(0.52, 0.44, 0.30, 0.90)
+	compact_sb.set_border_width_all(1)
+	compact_sb.content_margin_left = 4.0
+	compact_sb.content_margin_right = 4.0
+	compact_sb.content_margin_top = 2.0
+	compact_sb.content_margin_bottom = 2.0
+	_tooltip_panel.add_theme_stylebox_override("panel", compact_sb)
 
 	_tooltip_lbl = Label.new()
 	_tooltip_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tooltip_lbl.material = unshaded
 	_tooltip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_tooltip_lbl.add_theme_font_size_override("font_size", 5)
-	_tooltip_lbl.add_theme_color_override("font_color", _rarity_color if _is_gear else Color(0.14, 0.10, 0.07, 1.0))
-	if _is_gear:
-		_tooltip_lbl.add_theme_color_override("font_shadow_color", Color(0.02, 0.02, 0.04, 1.0))
-		_tooltip_lbl.add_theme_constant_override("shadow_offset_x", 1)
-		_tooltip_lbl.add_theme_constant_override("shadow_offset_y", 1)
+	_tooltip_lbl.add_theme_font_size_override("font_size", 4)
+	_tooltip_lbl.add_theme_color_override("font_color", _rarity_color if _is_gear else Color(0.92, 0.88, 0.76, 1.0))
+	_tooltip_lbl.add_theme_color_override("font_shadow_color", Color(0.02, 0.02, 0.04, 1.0))
+	_tooltip_lbl.add_theme_constant_override("shadow_offset_x", 1)
+	_tooltip_lbl.add_theme_constant_override("shadow_offset_y", 1)
 	_tooltip_panel.add_child(_tooltip_lbl)
-	_tooltip_panel.position = Vector2(-56.0, -48.0)
+	_tooltip_panel.position = Vector2(-42.0, -34.0)
 	add_child(_tooltip_panel)
+	if _is_gear:
+		_prompt_key = UiTheme.create_keycap_prompt(self, -24.0, "E", 48)
+		_prompt_key.visible = false
 	_refresh_tooltip_text()
 
 
@@ -190,7 +202,9 @@ func _process(delta: float) -> void:
 		queue_redraw()
 		var focused: bool = InteractFocus.is_focused_target(self)
 		var hovered: bool = global_position.distance_to(get_global_mouse_position()) <= 18.0
-		_tooltip_panel.visible = (focused or hovered) and _age >= 0.25
+		_tooltip_panel.visible = hovered and _age >= 0.25
+		if _prompt_key != null:
+			_prompt_key.visible = focused and (not hovered) and _age >= 0.25
 		if _tooltip_panel.visible:
 			_refresh_tooltip_text()
 		return
@@ -242,11 +256,13 @@ func _refresh_tooltip_text() -> void:
 		var wb_desc: String = String(cfg.get("weapon_buff_desc", ""))
 		if wb_desc != "":
 			lines.append(wb_desc)
-	lines.append("[E] SWAP")
 	_tooltip_lbl.text = "\n".join(lines)
 	_tooltip_lbl.add_theme_color_override("font_color", _rarity_color)
 	if _tooltip_panel != null:
-		_tooltip_panel.position = Vector2(-68.0, -58.0 if lines.size() >= 4 else -48.0)
+		_tooltip_panel.reset_size()
+		var tw: float = _tooltip_panel.size.x * _tooltip_panel.scale.x
+		var th: float = _tooltip_panel.size.y * _tooltip_panel.scale.y
+		_tooltip_panel.position = Vector2(-tw * 0.5, -18.0 - th)
 
 
 func _compute_stat_delta_text(cfg: Dictionary) -> String:

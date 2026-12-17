@@ -6,12 +6,10 @@ const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
-const MinimapScript = preload("res://scripts/ui/minimap_panel.gd")
-
-# Simplified 3-Tab Icon & Keyword Tome (v0.10.0 — No Grid Backpack):
+# 3-Tab Leather-Bound Adventurer's Tome with Silk Bookmark Ribbons:
 # 0 = GEAR & STATS [I / TAB]
 # 1 = PASSIVE SKILLS [K]
-# 2 = MAP [M]
+# 2 = QUESTS [J]
 var _active_tab: int = 0
 
 var _inv: Node = null
@@ -42,8 +40,8 @@ var _tree_hovered_nid: String = ""
 var _tree_node_icons: Dictionary = {}
 var _tree_anim_t: float = 0.0
 
-# Tab 2: Map
-var _full_map_ctrl = null
+# Tab 2: Quests & Missions Flyer Board
+var _quests_grid: GridContainer = null
 
 
 func _ready() -> void:
@@ -89,8 +87,6 @@ func _bind_refs() -> void:
 		if not _inv.inventory_changed.is_connected(_on_inventory_changed):
 			_inv.inventory_changed.connect(_on_inventory_changed)
 		_sync_hero_gear()
-	if _full_map_ctrl != null and _full_map_ctrl.has_method("bind"):
-		_full_map_ctrl.bind(world as Node2D, _hero as Node2D, _quests)
 	_apply_passives_to_hero()
 
 
@@ -136,6 +132,12 @@ func _is_settings_blocking() -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+	if focus_owner is LineEdit or focus_owner is TextEdit:
+		return
+	var world: Node = get_parent()
+	if world != null and world.get_node_or_null("WardrobeLayer") != null:
+		return
 	if _is_settings_blocking():
 		return
 	var target_tab: int = -1
@@ -143,8 +145,6 @@ func _input(event: InputEvent) -> void:
 		target_tab = 0
 	elif event.is_action_pressed("open_skill_tree"):
 		target_tab = 1
-	elif event.is_action_pressed("open_map"):
-		target_tab = 2
 
 	if target_tab == -1 and event is InputEventKey:
 		var ke := event as InputEventKey
@@ -153,7 +153,7 @@ func _input(event: InputEvent) -> void:
 				target_tab = 0
 			elif ke.keycode == KEY_K or ke.physical_keycode == KEY_K:
 				target_tab = 1
-			elif ke.keycode == KEY_M or ke.physical_keycode == KEY_M:
+			elif ke.keycode == KEY_J or ke.physical_keycode == KEY_J:
 				target_tab = 2
 
 	if target_tab != -1:
@@ -162,9 +162,10 @@ func _input(event: InputEvent) -> void:
 				close_menu()
 			else:
 				open_tab(target_tab)
+			get_viewport().set_input_as_handled()
 		elif not get_tree().paused:
 			open_tab(target_tab)
-		get_viewport().set_input_as_handled()
+			get_viewport().set_input_as_handled()
 
 
 func _build_ui() -> void:
@@ -176,33 +177,34 @@ func _build_ui() -> void:
 
 	var book_wrap := HBoxContainer.new()
 	book_wrap.set_anchors_preset(Control.PRESET_CENTER)
-	book_wrap.offset_left = -248.0
-	book_wrap.offset_top = -120.0
-	book_wrap.offset_right = 248.0
-	book_wrap.offset_bottom = 120.0
+	book_wrap.offset_left = -266.0
+	book_wrap.offset_top = -152.0
+	book_wrap.offset_right = 266.0
+	book_wrap.offset_bottom = 152.0
 	book_wrap.add_theme_constant_override("separation", 0)
 	add_child(book_wrap)
 
-	# 3 Clean Side Bookmark Tabs
+	# 4 Woven Silk Ribbon Bookmarks tucked flush against the left leather spine
 	var tab_col := VBoxContainer.new()
-	tab_col.custom_minimum_size = Vector2(54, 0)
-	tab_col.add_theme_constant_override("separation", 5)
+	tab_col.custom_minimum_size = Vector2(48, 0)
+	tab_col.add_theme_constant_override("separation", 4)
 	var sp_top := Control.new()
-	sp_top.custom_minimum_size = Vector2(0, 14)
+	sp_top.custom_minimum_size = Vector2(0, 16)
 	tab_col.add_child(sp_top)
 	book_wrap.add_child(tab_col)
 
 	var tab_defs := [
-		["GEAR\n[I]", Color(0.68, 0.36, 0.24, 1.0)],
-		["SKILLS\n[K]", Color(0.32, 0.56, 0.72, 1.0)],
-		["MAP\n[M]", Color(0.36, 0.62, 0.42, 1.0)],
+		["GEAR\n[I]", Color(0.62, 0.22, 0.18, 1.0)],
+		["SKILLS\n[K]", Color(0.24, 0.42, 0.56, 1.0)],
+		["QUESTS\n[J]", Color(0.68, 0.48, 0.18, 1.0)],
 	]
 	_tab_buttons.clear()
 	for i in range(tab_defs.size()):
 		var tbtn := Button.new()
 		tbtn.text = tab_defs[i][0]
-		tbtn.custom_minimum_size = Vector2(52, 36)
-		tbtn.add_theme_font_size_override("font_size", 5)
+		tbtn.custom_minimum_size = Vector2(48, 32)
+		tbtn.size_flags_horizontal = Control.SIZE_SHRINK_END
+		tbtn.add_theme_font_size_override("font_size", 4)
 		UiTheme.apply_to_control(tbtn)
 		var idx: int = i
 		tbtn.pressed.connect(func() -> void: open_tab(idx))
@@ -223,28 +225,28 @@ func _build_ui() -> void:
 	cover.add_child(page)
 
 	var main_vbox := VBoxContainer.new()
-	main_vbox.add_theme_constant_override("separation", 5)
+	main_vbox.add_theme_constant_override("separation", 6)
 	page.add_child(main_vbox)
 
 	var hdr_bar := PanelContainer.new()
-	hdr_bar.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
+	hdr_bar.add_theme_stylebox_override("panel", UiTheme.get_stat_pill_style())
 	main_vbox.add_child(hdr_bar)
 
 	var hdr_row := HBoxContainer.new()
-	hdr_row.add_theme_constant_override("separation", 6)
+	hdr_row.add_theme_constant_override("separation", 8)
 	hdr_bar.add_child(hdr_row)
 
 	_header_title = Label.new()
 	_header_title.text = "GEAR"
 	_header_title.add_theme_font_size_override("font_size", 6)
-	_header_title.add_theme_color_override("font_color", Color(1.0, 0.90, 0.50, 1.0))
+	_header_title.add_theme_color_override("font_color", Color(0.32, 0.14, 0.06, 1.0))
 	hdr_row.add_child(_header_title)
 
 	_header_sub = Label.new()
 	_header_sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_header_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_header_sub.add_theme_font_size_override("font_size", 5)
-	_header_sub.add_theme_color_override("font_color", Color(0.88, 0.90, 0.94, 0.95))
+	_header_sub.add_theme_color_override("font_color", Color(0.24, 0.16, 0.09, 1.0))
 	hdr_row.add_child(_header_sub)
 
 	var close_btn := Button.new()
@@ -261,78 +263,100 @@ func _build_ui() -> void:
 	_tab_pages.clear()
 	_tab_pages.append(_build_gear_page(stack))
 	_tab_pages.append(_build_skills_page(stack))
-	_tab_pages.append(_build_map_page(stack))
+	_tab_pages.append(_build_quests_page(stack))
 
 
 func _build_gear_page(parent: Control) -> Control:
 	var page := HBoxContainer.new()
 	page.set_anchors_preset(Control.PRESET_FULL_RECT)
-	page.add_theme_constant_override("separation", 8)
+	page.add_theme_constant_override("separation", 6)
 	parent.add_child(page)
 
-	# Left: Equipped Gear (5 Slots with Icons)
+	# Left: Equipped Gear (5 Slots with Icons) + Scroll-safe Tattered Parchment Inspect Box
 	var left_frame := PanelContainer.new()
 	left_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left_frame.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
+	left_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_frame.clip_contents = true
+	left_frame.add_theme_stylebox_override("panel", UiTheme.get_parchment_card_style())
 	page.add_child(left_frame)
 
 	var left_v := VBoxContainer.new()
-	left_v.add_theme_constant_override("separation", 5)
+	left_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_v.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left_v.add_theme_constant_override("separation", 3)
 	left_frame.add_child(left_v)
 
 	var eq_hdr := Label.new()
 	eq_hdr.text = "EQUIPPED  (GROUND SWAP [E])"
 	eq_hdr.add_theme_font_size_override("font_size", 5)
-	eq_hdr.add_theme_color_override("font_color", Color(1.0, 0.88, 0.48, 1.0))
+	eq_hdr.add_theme_color_override("font_color", Color(0.36, 0.16, 0.07, 1.0))
 	left_v.add_child(eq_hdr)
 
 	_equip_list = VBoxContainer.new()
-	_equip_list.add_theme_constant_override("separation", 4)
+	_equip_list.add_theme_constant_override("separation", 2)
 	left_v.add_child(_equip_list)
 
 	_skills_lbl = Label.new()
 	_skills_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_skills_lbl.add_theme_font_size_override("font_size", 5)
-	_skills_lbl.add_theme_color_override("font_color", Color(0.70, 0.92, 1.0, 1.0))
+	_skills_lbl.add_theme_font_size_override("font_size", 4)
+	_skills_lbl.add_theme_color_override("font_color", Color(0.14, 0.28, 0.48, 1.0))
 	left_v.add_child(_skills_lbl)
 
 	var insp_frame := PanelContainer.new()
+	insp_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	insp_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	insp_frame.add_theme_stylebox_override("panel", UiTheme.get_slot_box_style())
+	insp_frame.clip_contents = true
+	insp_frame.add_theme_stylebox_override("panel", UiTheme.get_parchment_dialog_style())
 	left_v.add_child(insp_frame)
 
+	var insp_scroll := ScrollContainer.new()
+	insp_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	insp_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	insp_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	insp_frame.add_child(insp_scroll)
+
+	var insp_pad := MarginContainer.new()
+	insp_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	insp_pad.add_theme_constant_override("margin_right", 6)
+	insp_scroll.add_child(insp_pad)
+
 	_gear_inspect_lbl = Label.new()
+	_gear_inspect_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_gear_inspect_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_gear_inspect_lbl.add_theme_font_size_override("font_size", 4)
-	_gear_inspect_lbl.add_theme_color_override("font_color", Color(0.95, 0.91, 0.80, 1.0))
+	_gear_inspect_lbl.add_theme_color_override("font_color", Color(0.18, 0.12, 0.07, 1.0))
 	_gear_inspect_lbl.text = "HOVER ANY EQUIPPED SLOT FOR FULL STATS"
-	insp_frame.add_child(_gear_inspect_lbl)
+	insp_pad.add_child(_gear_inspect_lbl)
 
-	# Right: Compact Hero Stat Grid + Duo Ally
+	# Right: Compact Hero Stat Grid + Party
 	var right_frame := PanelContainer.new()
-	right_frame.custom_minimum_size = Vector2(188, 0)
-	right_frame.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
+	right_frame.custom_minimum_size = Vector2(192, 0)
+	right_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_frame.clip_contents = true
+	right_frame.add_theme_stylebox_override("panel", UiTheme.get_parchment_card_style())
 	page.add_child(right_frame)
 
 	var right_v := VBoxContainer.new()
-	right_v.add_theme_constant_override("separation", 6)
+	right_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_v.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_v.add_theme_constant_override("separation", 4)
 	right_frame.add_child(right_v)
 
 	var st_hdr := Label.new()
-	st_hdr.text = "STATS"
+	st_hdr.text = "STATS & RESOURCES"
 	st_hdr.add_theme_font_size_override("font_size", 5)
-	st_hdr.add_theme_color_override("font_color", Color(1.0, 0.88, 0.48, 1.0))
+	st_hdr.add_theme_color_override("font_color", Color(0.36, 0.16, 0.07, 1.0))
 	right_v.add_child(st_hdr)
 
 	_stats_grid = GridContainer.new()
 	_stats_grid.columns = 2
-	_stats_grid.add_theme_constant_override("h_separation", 5)
-	_stats_grid.add_theme_constant_override("v_separation", 4)
+	_stats_grid.add_theme_constant_override("h_separation", 4)
+	_stats_grid.add_theme_constant_override("v_separation", 3)
 	right_v.add_child(_stats_grid)
 
 	_ally_lbl = Label.new()
-	_ally_lbl.add_theme_font_size_override("font_size", 5)
-	_ally_lbl.add_theme_color_override("font_color", Color(0.58, 0.96, 0.82, 1.0))
+	_ally_lbl.add_theme_font_size_override("font_size", 4)
+	_ally_lbl.add_theme_color_override("font_color", Color(0.12, 0.36, 0.24, 1.0))
 	right_v.add_child(_ally_lbl)
 
 	return page
@@ -348,10 +372,7 @@ func _build_skills_page(parent: Control) -> Control:
 	_tree_header_lbl.text = "PERMANENT XP: 0   |   INVESTED: 0   |   SCROLL FOR TIERS I-V"
 	_tree_header_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_tree_header_lbl.add_theme_font_size_override("font_size", 5)
-	_tree_header_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.52, 1.0))
-	_tree_header_lbl.add_theme_color_override("font_shadow_color", Color(0.03, 0.02, 0.05, 1.0))
-	_tree_header_lbl.add_theme_constant_override("shadow_offset_x", 1)
-	_tree_header_lbl.add_theme_constant_override("shadow_offset_y", 1)
+	_tree_header_lbl.add_theme_color_override("font_color", Color(0.26, 0.14, 0.07, 1.0))
 	page.add_child(_tree_header_lbl)
 
 	var canvas_frame := PanelContainer.new()
@@ -399,44 +420,176 @@ func _build_skills_page(parent: Control) -> Control:
 	return page
 
 
-func _build_map_page(parent: Control) -> Control:
+func _build_quests_page(parent: Control) -> Control:
 	var page := VBoxContainer.new()
 	page.set_anchors_preset(Control.PRESET_FULL_RECT)
-	page.add_theme_constant_override("separation", 4)
+	page.add_theme_constant_override("separation", 5)
 	parent.add_child(page)
 
-	var map_frame := PanelContainer.new()
-	map_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	map_frame.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
-	page.add_child(map_frame)
+	# Dark aged-wood notice board backing so pinned parchment flyers pop cleanly on a grid
+	var board_frame := PanelContainer.new()
+	board_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	board_frame.clip_contents = true
+	board_frame.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
+	page.add_child(board_frame)
 
-	_full_map_ctrl = MinimapScript.new()
-	_full_map_ctrl.full_map_mode = true
-	_full_map_ctrl.custom_minimum_size = Vector2(440, 200)
-	_full_map_ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_full_map_ctrl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	map_frame.add_child(_full_map_ctrl)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	board_frame.add_child(scroll)
 
-	var legend := Label.new()
-	legend.text = "WHITE:HERO   CYAN:ALLY   ORANGE:WAYSTONE   RED:BOSS"
-	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	legend.add_theme_font_size_override("font_size", 5)
-	legend.add_theme_color_override("font_color", Color(0.92, 0.90, 0.82, 1.0))
-	legend.add_theme_color_override("font_shadow_color", Color(0.03, 0.02, 0.05, 1.0))
-	legend.add_theme_constant_override("shadow_offset_x", 1)
-	legend.add_theme_constant_override("shadow_offset_y", 1)
-	page.add_child(legend)
+	var grid_pad := MarginContainer.new()
+	grid_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid_pad.add_theme_constant_override("margin_left", 4)
+	grid_pad.add_theme_constant_override("margin_right", 6)
+	grid_pad.add_theme_constant_override("margin_top", 4)
+	grid_pad.add_theme_constant_override("margin_bottom", 4)
+	scroll.add_child(grid_pad)
+
+	_quests_grid = GridContainer.new()
+	_quests_grid.columns = 2
+	_quests_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_quests_grid.add_theme_constant_override("h_separation", 8)
+	_quests_grid.add_theme_constant_override("v_separation", 8)
+	grid_pad.add_child(_quests_grid)
+
+	var tip_lbl := Label.new()
+	tip_lbl.text = "ACCEPT MORE CONTRACTS AT THE HAVEN QUEST BOARD OR BY TALKING TO VILLAGERS."
+	tip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tip_lbl.add_theme_font_size_override("font_size", 4)
+	tip_lbl.add_theme_color_override("font_color", Color(0.32, 0.20, 0.11, 1.0))
+	page.add_child(tip_lbl)
 
 	return page
 
 
+func _refresh_quests_tab() -> void:
+	if _quests_grid == null:
+		return
+	for ch in _quests_grid.get_children():
+		ch.queue_free()
+
+	var ink_muted := Color(0.46, 0.34, 0.22, 1.0)
+
+	# 1) Current Haven Preparation / Guide Objective
+	var world := get_parent()
+	var guide := world.get_node_or_null("HavenGuide") if world != null else null
+	if guide != null and guide.has_method("get_current_objective"):
+		var obj: Dictionary = guide.call("get_current_objective")
+		if not obj.is_empty():
+			_add_quest_flyer(String(obj.get("title", "HAVEN GUIDE")), String(obj.get("step", "")), String(obj.get("hint", "")), "GUIDE", Color(0.56, 0.32, 0.06, 1.0), "")
+
+	# 2) Ready, Active, and Claimed Quests pinned as parchment flyers on the 2-column grid
+	var any_quests: bool = false
+	if _quests != null and "quests" in _quests:
+		var q_arr: Array = _quests.quests
+		for status_pass in ["ready", "active", "claimed"]:
+			for q_v in q_arr:
+				var q: Dictionary = q_v as Dictionary
+				if String(q.get("status", "")) != status_pass:
+					continue
+				any_quests = true
+				var qid: String = String(q.get("id", ""))
+				var title_s: String = String(q.get("title", "CONTRACT"))
+				var prog_s: String = "%d/%d  ·  %s" % [int(q.get("progress", 0)), int(q.get("goal", 1)), String(q.get("region", "Wilds")).to_upper()]
+				var rew_s: String = "%dG  %dXP" % [int(q.get("gold", 0)), int(q.get("xp", 0))]
+				if int(q.get("ore", 0)) > 0:
+					rew_s += "  %dO" % int(q.get("ore", 0))
+				if int(q.get("ember", 0)) > 0:
+					rew_s += "  %dA" % int(q.get("ember", 0))
+				var badge: String = "READY" if status_pass == "ready" else ("ACTIVE" if status_pass == "active" else "DONE")
+				var bcol: Color = Color(0.14, 0.44, 0.18, 1.0) if status_pass == "ready" else (Color(0.54, 0.22, 0.10, 1.0) if status_pass == "active" else ink_muted)
+				_add_quest_flyer(title_s, prog_s, rew_s, badge, bcol, qid if status_pass == "ready" else "")
+
+	if not any_quests and _quests_grid.get_child_count() == 0:
+		_add_quest_flyer("NO ACTIVE CONTRACTS", "HAVEN BOARD", "Visit the Haven Quest Board or speak with villagers for bounties.", "EMPTY", ink_muted, "")
+
+
+func _add_quest_flyer(title_s: String, sub_s: String, rew_s: String, badge_s: String, badge_col: Color, claim_id: String) -> void:
+	var flyer := PanelContainer.new()
+	flyer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	flyer.custom_minimum_size = Vector2(0, 62)
+	flyer.add_theme_stylebox_override("panel", UiTheme.get_parchment_card_style())
+	_quests_grid.add_child(flyer)
+
+	var vb := VBoxContainer.new()
+	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_theme_constant_override("separation", 3)
+	flyer.add_child(vb)
+
+	# Top Pin + Status Tag Row
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", 4)
+	vb.add_child(top_row)
+
+	var pin := ColorRect.new()
+	pin.custom_minimum_size = Vector2(4, 4)
+	pin.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pin.color = badge_col
+	top_row.add_child(pin)
+
+	var badge_lbl := Label.new()
+	badge_lbl.text = badge_s
+	badge_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	badge_lbl.add_theme_font_size_override("font_size", 4)
+	badge_lbl.add_theme_color_override("font_color", badge_col)
+	top_row.add_child(badge_lbl)
+
+	var tl := Label.new()
+	tl.text = title_s.to_upper()
+	tl.clip_text = true
+	tl.add_theme_font_size_override("font_size", 5)
+	tl.add_theme_color_override("font_color", Color(0.18, 0.10, 0.05, 1.0))
+	vb.add_child(tl)
+
+	var sl := Label.new()
+	sl.text = sub_s
+	sl.clip_text = true
+	sl.add_theme_font_size_override("font_size", 4)
+	sl.add_theme_color_override("font_color", Color(0.32, 0.21, 0.12, 0.96))
+	vb.add_child(sl)
+
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(sp)
+
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 4)
+	vb.add_child(foot)
+
+	if rew_s != "":
+		var hl := Label.new()
+		hl.text = rew_s
+		hl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		hl.clip_text = true
+		hl.add_theme_font_size_override("font_size", 4)
+		hl.add_theme_color_override("font_color", Color(0.44, 0.24, 0.06, 1.0))
+		foot.add_child(hl)
+
+	if claim_id != "" and _quests != null and _quests.has_method("claim_quest"):
+		var cbtn := Button.new()
+		cbtn.text = "CLAIM"
+		cbtn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		cbtn.add_theme_font_size_override("font_size", 4)
+		UiTheme.apply_to_control(cbtn)
+		var cid := claim_id
+		cbtn.pressed.connect(func() -> void:
+			_quests.claim_quest(cid)
+			_refresh_active_tab()
+		)
+		foot.add_child(cbtn)
+
+
 func _refresh_active_tab() -> void:
 	var tab_colors := [
-		Color(0.68, 0.36, 0.24, 1.0),
-		Color(0.32, 0.56, 0.72, 1.0),
-		Color(0.36, 0.62, 0.42, 1.0),
+		Color(0.62, 0.22, 0.18, 1.0),
+		Color(0.24, 0.42, 0.56, 1.0),
+		Color(0.68, 0.48, 0.18, 1.0),
 	]
-	var titles := ["GEAR & STATS", "PASSIVE SKILLS", "WORLD MAP"]
+	var titles := ["GEAR & STATS", "PASSIVE SKILLS", "QUEST BOARD"]
 	_header_title.text = titles[_active_tab]
 	var coins_str: String = String(_inv.format_coins()) if (_inv != null and _inv.has_method("format_coins")) else "0G"
 	var lv: int = int(_prog.level) if (_prog != null and "level" in _prog) else 1
@@ -445,6 +598,7 @@ func _refresh_active_tab() -> void:
 
 	for i in range(_tab_buttons.size()):
 		var is_act: bool = (i == _active_tab)
+		_tab_buttons[i].custom_minimum_size = Vector2(48, 32) if is_act else Vector2(42, 30)
 		_tab_buttons[i].add_theme_stylebox_override("normal", UiTheme.get_bookmark_tab_style(is_act, tab_colors[i]))
 		_tab_buttons[i].add_theme_stylebox_override("hover", UiTheme.get_bookmark_tab_style(is_act, tab_colors[i].lightened(0.12)))
 	for i in range(_tab_pages.size()):
@@ -456,8 +610,7 @@ func _refresh_active_tab() -> void:
 		1:
 			_refresh_skills_tab()
 		2:
-			if _full_map_ctrl != null:
-				_full_map_ctrl.queue_redraw()
+			_refresh_quests_tab()
 
 
 func _refresh_gear_tab() -> void:
@@ -483,19 +636,19 @@ func _refresh_gear_tab() -> void:
 			_equip_list.add_child(row)
 
 			var box := PanelContainer.new()
-			box.custom_minimum_size = Vector2(22, 22)
+			box.custom_minimum_size = Vector2(18, 18)
 			box.add_theme_stylebox_override("panel", UiTheme.get_slot_box_style())
 			row.add_child(box)
 
 			var nm_txt: String = "--"
-			var nm_col := Color(0.98, 0.95, 0.86, 1.0)
+			var nm_col := Color(0.38, 0.28, 0.18, 0.90)
 			var stat_txt: String = ""
 			if not item_d.is_empty():
 				var iid: String = String(item_d.get("id", ""))
 				var cfg: Dictionary = ItemData.get_item(iid)
 				var rar: int = ItemData.get_item_rarity(iid)
 				nm_txt = String(cfg.get("name", "--")).to_upper()
-				nm_col = ItemData.get_rarity_color(rar)
+				nm_col = UiTheme.get_ink_rarity_color(rar)
 				if int(cfg.get("damage", 0)) > 0:
 					stat_txt = "%d ATK" % int(cfg.get("damage", 0))
 				elif int(cfg.get("armor", 0)) > 0:
@@ -504,20 +657,23 @@ func _refresh_gear_tab() -> void:
 				if tex != null:
 					var tr := TextureRect.new()
 					tr.texture = tex
+					tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+					tr.custom_minimum_size = Vector2(14, 14)
 					tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 					tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 					box.add_child(tr)
 
 			var kl := Label.new()
 			kl.text = slbl
-			kl.custom_minimum_size = Vector2(36, 0)
+			kl.custom_minimum_size = Vector2(28, 0)
 			kl.add_theme_font_size_override("font_size", 5)
-			kl.add_theme_color_override("font_color", Color(0.84, 0.78, 0.64, 0.92))
+			kl.add_theme_color_override("font_color", Color(0.36, 0.24, 0.14, 1.0))
 			row.add_child(kl)
 
 			var nl := Label.new()
 			nl.text = nm_txt
 			nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			nl.clip_text = true
 			nl.add_theme_font_size_override("font_size", 5)
 			nl.add_theme_color_override("font_color", nm_col)
 			row.add_child(nl)
@@ -525,7 +681,7 @@ func _refresh_gear_tab() -> void:
 			var stl := Label.new()
 			stl.text = stat_txt
 			stl.add_theme_font_size_override("font_size", 5)
-			stl.add_theme_color_override("font_color", Color(0.62, 0.96, 0.72, 1.0))
+			stl.add_theme_color_override("font_color", Color(0.12, 0.42, 0.20, 1.0))
 			row.add_child(stl)
 
 			if not item_d.is_empty():
@@ -585,14 +741,14 @@ func _add_stat_chip(k_txt: String, v_txt: String) -> void:
 	kl.text = k_txt
 	kl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	kl.add_theme_font_size_override("font_size", 5)
-	kl.add_theme_color_override("font_color", Color(0.86, 0.82, 0.72, 1.0))
+	kl.add_theme_color_override("font_color", Color(0.28, 0.19, 0.11, 1.0))
 	hb.add_child(kl)
 
 	var vl := Label.new()
 	vl.text = v_txt
 	vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	vl.add_theme_font_size_override("font_size", 5)
-	vl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.56, 1.0))
+	vl.add_theme_color_override("font_color", Color(0.42, 0.18, 0.06, 1.0))
 	hb.add_child(vl)
 
 

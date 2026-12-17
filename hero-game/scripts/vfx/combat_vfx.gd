@@ -2,6 +2,7 @@ extends Node
 
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
+const TelegraphOverlayScript = preload("res://scripts/vfx/telegraph_overlay.gd")
 
 
 class _PixelRingVfx extends Node2D:
@@ -29,12 +30,33 @@ class _TaperedBeamVfx extends Node2D:
 	var beam_color: Color = Color.WHITE
 
 	func _draw() -> void:
-		var half_t := roundf(beam_thickness * 0.5)
-		# Crisp stepped pixel beam (no smooth taper curves)
-		draw_rect(Rect2(Vector2(4.0, -half_t - 1.0), Vector2(beam_length, beam_thickness + 2.0)), Color(0.08, 0.06, 0.08, 0.72))
-		draw_rect(Rect2(Vector2(4.0, -half_t), Vector2(beam_length, beam_thickness)), beam_color)
-		var core_h := maxf(2.0, roundf(beam_thickness * 0.42))
-		draw_rect(Rect2(Vector2(6.0, -core_h * 0.5), Vector2(beam_length - 4.0, core_h)), Color(1.0, 0.98, 0.90, 0.95))
+		# Stepped pixel-art energy beam that smoothly tapers and fades out toward the tip
+		var seg_count: int = clampi(int(ceilf(beam_length / 10.0)), 6, 22)
+		var seg_len: float = beam_length / float(seg_count)
+		for i in range(seg_count):
+			var t0: float = float(i) / float(seg_count)
+			var t_mid: float = (float(i) + 0.5) / float(seg_count)
+			# Smooth natural falloff: full intensity near muzzle, tapering width & alpha to 0 at tip
+			var falloff: float = pow(1.0 - t_mid, 1.35)
+			var alpha: float = clampf(falloff * 1.15, 0.0, 1.0)
+			if alpha <= 0.04:
+				continue
+			var seg_h: float = maxf(2.0, roundf(beam_thickness * lerpf(0.28, 1.0, pow(1.0 - t_mid, 0.85))))
+			var half_h: float = floorf(seg_h * 0.5)
+			var x0: float = roundf(4.0 + t0 * beam_length)
+			var sw: float = ceilf(seg_len) + 1.0
+
+			# Subtle dark outline that fades cleanly with the beam
+			var out_a: float = 0.58 * alpha * alpha
+			if out_a > 0.05:
+				draw_rect(Rect2(Vector2(x0, -half_h - 1.0), Vector2(sw, seg_h + 2.0)), Color(0.06, 0.05, 0.08, out_a))
+			# Main beam body fading out along length
+			draw_rect(Rect2(Vector2(x0, -half_h), Vector2(sw, seg_h)), Color(beam_color.r, beam_color.g, beam_color.b, beam_color.a * alpha))
+			# Bright hot core concentrated in the first ~72% of the beam
+			var core_a: float = clampf((1.0 - t_mid * 1.32), 0.0, 1.0)
+			if core_a > 0.08 and seg_h >= 3.0:
+				var core_h: float = maxf(1.0, roundf(seg_h * 0.42))
+				draw_rect(Rect2(Vector2(x0, -floorf(core_h * 0.5)), Vector2(sw, core_h)), Color(1.0, 0.98, 0.90, 0.94 * core_a))
 
 
 class _SlashCrescentVfx extends Node2D:
@@ -84,28 +106,46 @@ class _ConeTelegraphVfx extends Node2D:
 	var fill_progress: float = 0.0
 
 	func _draw() -> void:
-		# Pixel-stepped faceted danger zone (6-facet fan, zero smooth anti-aliased curves)
-		var segs: int = 6
+		# Stylized crisp-outlined danger fan with charge sweep & warning chevrons
+		var segs: int = 10
 		var poly := PackedVector2Array([Vector2.ZERO])
 		for i in range(segs + 1):
 			var a: float = lerpf(-half_angle, half_angle, float(i) / float(segs))
 			var pt := Vector2.from_angle(a) * radius
 			poly.append(Vector2(roundf(pt.x), roundf(pt.y)))
-		draw_colored_polygon(poly, Color(cone_color.r, cone_color.g, cone_color.b, cone_color.a * 0.52))
+		draw_colored_polygon(poly, Color(cone_color.r, cone_color.g, cone_color.b, 0.18))
 
-		if fill_progress > 0.04:
+		if fill_progress > 0.03:
 			var r_fill: float = roundf(radius * clampf(fill_progress, 0.0, 1.0))
 			var fpoly := PackedVector2Array([Vector2.ZERO])
 			for i in range(segs + 1):
 				var a: float = lerpf(-half_angle, half_angle, float(i) / float(segs))
 				var pt2 := Vector2.from_angle(a) * r_fill
 				fpoly.append(Vector2(roundf(pt2.x), roundf(pt2.y)))
-			draw_colored_polygon(fpoly, Color(cone_color.r, cone_color.g, cone_color.b, cone_color.a * 0.92))
+			draw_colored_polygon(fpoly, Color(cone_color.r, cone_color.g, cone_color.b, lerpf(0.24, 0.54, fill_progress)))
+			var lead_col := Color(1.0, 0.96, 0.84, 0.94) if fill_progress >= 0.72 else Color(cone_color.r, cone_color.g, cone_color.b, 0.92)
+			for i in range(1, fpoly.size() - 1):
+				draw_line(fpoly[i], fpoly[i + 1], lead_col, 1.8, false)
 
-		var edge_col := Color(cone_color.r, cone_color.g, cone_color.b, 0.95)
+		# Centerline directional chevrons
+		var chev_n: int = maxi(1, int(radius / 20.0))
+		for c in range(1, chev_n + 1):
+			var cr: float = (float(c) / float(chev_n + 1)) * radius
+			var span: float = minf(half_angle * 0.52, 0.32)
+			var tip := Vector2(cr + 4.0, 0.0)
+			var p_top := Vector2.from_angle(-span) * (cr - 2.0)
+			var p_bot := Vector2.from_angle(span) * (cr - 2.0)
+			var chev_col := Color(1.0, 0.96, 0.84, 0.78 if (cr / radius) <= fill_progress else 0.34)
+			draw_line(p_top, tip, chev_col, 1.3, false)
+			draw_line(p_bot, tip, chev_col, 1.3, false)
+
+		var dark_out := Color(0.08, 0.04, 0.06, 0.86)
+		var edge_col := Color(1.0, 0.94, 0.74, 0.98) if fill_progress >= 0.78 else Color(cone_color.r, cone_color.g, cone_color.b, 0.96)
 		for i in range(poly.size() - 1):
-			draw_line(poly[i], poly[i + 1], edge_col, 2.0, false)
-		draw_line(poly[poly.size() - 1], poly[0], edge_col, 2.0, false)
+			draw_line(poly[i], poly[i + 1], dark_out, 3.0, false)
+			draw_line(poly[i], poly[i + 1], edge_col, 1.5, false)
+		draw_line(poly[poly.size() - 1], poly[0], dark_out, 3.0, false)
+		draw_line(poly[poly.size() - 1], poly[0], edge_col, 1.5, false)
 
 
 class _SanctuaryZoneVfx extends Node2D:
@@ -249,23 +289,32 @@ static func spawn_ground_fissure(scene_root: Node, origin: Vector2, dir: Vector2
 	tw.finished.connect(fis.queue_free)
 
 
-static func spawn_cone_telegraph(scene_root: Node, origin: Vector2, dir: Vector2, radius: float, half_angle: float, color: Color, duration: float) -> Node2D:
+static func spawn_cone_telegraph(scene_root: Node, origin: Vector2, dir: Vector2, radius: float, half_angle: float, color: Color, duration: float, caster: Node = null) -> Node2D:
 	if scene_root == null:
 		return null
-	var cone := _ConeTelegraphVfx.new()
+	var cone: Node2D = TelegraphOverlayScript.new()
 	cone.global_position = origin
 	cone.rotation = dir.angle()
-	cone.radius = radius
-	cone.half_angle = half_angle
-	cone.cone_color = color
 	cone.z_index = 22
 	scene_root.add_child(cone)
+	cone.call("show_cone", radius, half_angle, color)
 
-	var tw := cone.create_tween()
+	if caster != null and is_instance_valid(caster):
+		var cleanup := func() -> void:
+			if is_instance_valid(cone):
+				cone.queue_free()
+		caster.tree_exiting.connect(cleanup, CONNECT_ONE_SHOT)
+		var hc := caster.get_node_or_null("HealthComponent")
+		if hc != null and hc.has_signal("died"):
+			hc.died.connect(cleanup, CONNECT_ONE_SHOT)
+
+	var tw: Tween = cone.create_tween()
 	tw.tween_method(func(v: float) -> void:
 		if is_instance_valid(cone):
-			cone.fill_progress = v
-			cone.queue_redraw()
+			if caster != null and not is_instance_valid(caster):
+				cone.queue_free()
+				return
+			cone.call("update_state", v, v >= 0.72, false)
 	, 0.0, 1.0, maxf(0.05, duration))
 	tw.finished.connect(func() -> void:
 		if is_instance_valid(cone):

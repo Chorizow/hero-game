@@ -17,21 +17,33 @@ var _active_campfire: Node2D = null
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	UiTheme.apply_to_control(_panel)
+	_panel.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
+	var vbox: Node = _panel.get_node_or_null("VBox")
+	if vbox != null:
+		vbox.add_theme_constant_override("separation", 6)
+		var page := PanelContainer.new()
+		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		page.add_theme_stylebox_override("panel", UiTheme.get_tome_page_style())
+		_panel.remove_child(vbox)
+		_panel.add_child(page)
+		page.add_child(vbox)
 	UiTheme.apply_button_icon(_rest_btn, "res://assets/textures/icons/icon_flask.png")
 	_rest_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_rest_btn.text = "REST & SAVE"
 	_close_btn.text = "LEAVE [ESC]"
+	_status_label.add_theme_color_override("font_color", Color(0.24, 0.14, 0.07, 1.0))
 	# Duo party hiring lives at the Haven Guild Hall — hide legacy 4-party buttons
 	_pawn_btn.visible = false
 	_npc1_btn.visible = false
 	_npc2_btn.visible = false
-	# Lock a consistent fixed panel size so changing status text on Rest & Save never shrinks the box
-	_status_label.custom_minimum_size = Vector2(228.0, 12.0)
-	_panel.custom_minimum_size = Vector2(248.0, 86.0)
-	_panel.offset_left = -124.0
-	_panel.offset_right = 124.0
-	_panel.offset_top = -43.0
-	_panel.offset_bottom = 43.0
+	# Lock a consistent fixed panel size with generous tome margins
+	_status_label.custom_minimum_size = Vector2(236.0, 12.0)
+	_panel.custom_minimum_size = Vector2(288.0, 136.0)
+	_panel.offset_left = -144.0
+	_panel.offset_right = 144.0
+	_panel.offset_top = -68.0
+	_panel.offset_bottom = 68.0
 	visible = false
 	_rest_btn.pressed.connect(_on_rest_pressed)
 	_close_btn.pressed.connect(close_menu)

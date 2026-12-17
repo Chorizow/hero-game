@@ -14,8 +14,7 @@ var _label: Control = null
 
 func _ready() -> void:
 	add_to_group("death_pile")
-	var tag: Dictionary = UiTheme.create_world_tag(self, "[E] RECOVER SOULS", -26.0, Color(0.65, 1.0, 0.82, 1.0), true, 48)
-	_label = tag["root"] as Control
+	_label = UiTheme.create_keycap_prompt(self, -26.0, "E", 48)
 	_label.visible = false
 
 

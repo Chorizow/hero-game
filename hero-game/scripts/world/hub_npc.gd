@@ -10,6 +10,7 @@ const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 const PixelDraw = preload("res://scripts/vfx/pixel_draw.gd")
+const QuestMarkerScript = preload("res://scripts/vfx/quest_marker.gd")
 
 const OUTLINE_SHADER_CODE: String = """
 shader_type canvas_item;
@@ -36,6 +37,7 @@ void fragment() {
 """
 
 static var _outline_shader: Shader = null
+const NPC_IDLE_SEQ: Array[int] = [0, 1, 2, 1, 0, 3]
 
 var npc_name: String = "NPC"
 var npc_role: String = "firekeeper"
@@ -46,6 +48,8 @@ var interact_radius: float = 48.0
 var _sprite: Sprite2D = null
 var _shader_mat: ShaderMaterial = null
 var _prompt: Control = null
+var _marker: Node2D = null
+var _talked_once: bool = false
 var _hero: Node2D = null
 var _bob_t: float = 0.0
 var _hovered: bool = false
@@ -64,7 +68,15 @@ func _ready() -> void:
 	shadow.queue_redraw()
 
 	_sprite = Sprite2D.new()
-	_sprite.texture = TextureLoader.load_tex(texture_path)
+	var sheet_path: String = texture_path.replace(".png", "_sheet.png")
+	var sheet_tex: Texture2D = TextureLoader.load_tex(sheet_path)
+	if sheet_tex != null and sheet_tex.get_width() >= sheet_tex.get_height() * 3:
+		_sprite.texture = sheet_tex
+		_sprite.hframes = 4
+		_sprite.vframes = 1
+		_sprite.frame = 0
+	else:
+		_sprite.texture = TextureLoader.load_tex(texture_path)
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_sprite.position = Vector2(0, -6)
 	if _outline_shader == null:
@@ -77,9 +89,14 @@ func _ready() -> void:
 	_sprite.material = _shader_mat
 	add_child(_sprite)
 
-	# Keep world clean: no permanent nameplate above head; only show compact [E] TALK prompt when Hero is close
-	var prompt_tag: Dictionary = UiTheme.create_world_tag(self, "[E] TALK", -26.0, Color(1.0, 0.94, 0.56, 1.0), true, 48)
-	_prompt = prompt_tag["root"] as Control
+	# Start-of-game discovery (!) marker above every talkable NPC until spoken to
+	_marker = Node2D.new()
+	_marker.set_script(QuestMarkerScript)
+	_marker.position = Vector2(0.0, -14.0)
+	add_child(_marker)
+
+	# Uniform E keyboard keycap prompt when Hero is close
+	_prompt = UiTheme.create_keycap_prompt(self, -34.0, "E", 48)
 	_prompt.visible = false
 
 
@@ -118,9 +135,15 @@ func _npc_id_key() -> String:
 
 
 func _process(delta: float) -> void:
-	_bob_t += delta * 2.5
+	_bob_t += delta * 2.4
 	if _sprite != null:
-		_sprite.position.y = -6.0 + sin(_bob_t) * 0.8
+		if _sprite.hframes == 4:
+			var seq_idx: int = int(floor(_bob_t * 0.85)) % NPC_IDLE_SEQ.size()
+			_sprite.frame = NPC_IDLE_SEQ[seq_idx]
+		var breath: float = sin(_bob_t) * 0.024
+		_sprite.position.y = -6.0 + sin(_bob_t) * 0.65
+		_sprite.scale = Vector2(1.0 - breath * 0.45, 1.0 + breath)
+		_sprite.rotation = sin(_bob_t * 0.65) * 0.018
 
 	# White 1px border outline when mouse cursor hovers over the NPC
 	var mouse_world: Vector2 = get_global_mouse_position()
@@ -140,6 +163,8 @@ func _process(delta: float) -> void:
 			_sprite.flip_h = _hero.global_position.x < global_position.x
 		var best := InteractFocus.get_best_interactable(get_tree(), _hero)
 		_prompt.visible = (best == self)
+	if _marker != null:
+		_marker.visible = (not _talked_once) and (_prompt == null or not _prompt.visible)
 
 
 func get_interact_radius() -> float:
@@ -164,6 +189,9 @@ func _find_world_node(node_name: String) -> Node:
 
 
 func interact() -> void:
+	_talked_once = true
+	if _marker != null:
+		_marker.visible = false
 	SfxPlayer.play(self, "click", 0.04)
 	var pbox: Node = _find_world_node("PortraitDialogBox")
 	if pbox != null and pbox.has_method("open_for_npc"):

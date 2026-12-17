@@ -300,7 +300,8 @@ func _build_ui() -> void:
 
 	_portrait = TextureRect.new()
 	_portrait.custom_minimum_size = Vector2(68, 68)
-	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_portrait_frame.add_child(_portrait)
 

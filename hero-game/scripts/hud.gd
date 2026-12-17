@@ -40,14 +40,20 @@ var _inv_manager = null
 var _slot_companions: Array = [null, null, null]
 var _biome_tween: Tween = null
 
-# Compact stylized bottom-center Hero bars + optional Duo Ally pill
+# Custom-drawn 32-bit iron-and-brass bottom-center Hero status bars
 var _bars_root: Control = null
-var _hp_fill_dd: ColorRect = null
-var _hp_trail_dd: ColorRect = null
-var _st_fill_dd: ColorRect = null
-var _mp_fill_dd: ColorRect = null
+var _bars_canvas: Control = null
 var _hp_target_ratio: float = 1.0
-var _weapon_strip_lbl: Label = null
+var _hp_trail_ratio: float = 1.0
+var _st_ratio: float = 1.0
+var _mp_ratio: float = 1.0
+var _weapon_title_text: String = "BARE HANDS"
+var _weapon_title_col: Color = Color(0.92, 0.86, 0.72, 0.96)
+
+# Low-HP pulsing crimson side vignette + branching veins overlay
+var _low_hp_overlay: Control = null
+var _low_hp_pulse_t: float = 0.0
+var _low_hp_was_active: bool = false
 
 # Bottom-right circular ornate Skill Medallions ([1] [2] [3] [R])
 var _cross_root: Control = null
@@ -68,9 +74,13 @@ var _minimap_biome_lbl: Label = null
 var _minimap_rpg_row: HBoxContainer = null
 var _minimap_lv_lbl: Label = null
 var _minimap_gold_lbl: Label = null
+var _minimap_ore_lbl: Label = null
+var _minimap_aeth_lbl: Label = null
 var _minimap_status_lbl: Label = null
 var _skill_bar_reveal_timer: float = 0.0
+var _action_reveal_timer: float = 0.0
 var _in_combat_hud_hidden: bool = false
+var _last_hp_val: int = -1
 
 var _tracker_panel: PanelContainer = null
 var _tracker_label: Label = null
@@ -79,7 +89,9 @@ var _crypt_vignette: ColorRect = null
 var _settings_menu = null
 var _custom_cursor = null
 
-# Left-side slide-in Companion Dialogue Toast (portrait + typewriter + subtle talk SFX)
+# Left-side slide-in Stacked Companion Dialogue Card Deck (portrait + typewriter + card-flip)
+var _comp_dlg_deck: Control = null
+var _comp_dlg_back_cards: Array[PanelContainer] = []
 var _comp_dlg_panel: PanelContainer = null
 var _comp_dlg_portrait: TextureRect = null
 var _comp_dlg_name: Label = null
@@ -89,13 +101,17 @@ var _comp_dlg_char_f: float = 0.0
 var _comp_dlg_last_char: int = 0
 var _comp_dlg_hold_t: float = 0.0
 var _comp_dlg_active: bool = false
+var _comp_dlg_flipping: bool = false
 var _comp_dlg_tween: Tween = null
-var _comp_dlg_width: float = 96.0
+var _comp_dlg_width: float = 118.0
+var _comp_dlg_height: float = 42.0
+var _comp_dlg_queue: Array[Dictionary] = []
+var _comp_dlg_current_speaker: String = ""
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	GameSettings.load_settings()
+	GameSettings.ensure_loaded()
 
 	UiTheme.apply_to_control(_party_panel)
 	UiTheme.apply_to_control(_wave_panel)
@@ -145,6 +161,7 @@ func _ready() -> void:
 	_hint_panel.offset_bottom = 22.0
 
 	_build_crypt_vignette()
+	_build_low_hp_overlay()
 	_build_compact_bottom_center_bars()
 	_build_circular_skill_bar()
 	_build_floorplan_minimap()
@@ -167,135 +184,233 @@ func _build_crypt_vignette() -> void:
 	move_child(_crypt_vignette, 0)
 
 
+func _build_low_hp_overlay() -> void:
+	_low_hp_overlay = Control.new()
+	_low_hp_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_low_hp_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_low_hp_overlay.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_low_hp_overlay.draw.connect(_on_low_hp_overlay_draw)
+	add_child(_low_hp_overlay)
+	move_child(_low_hp_overlay, 1)
+
+
+func _on_low_hp_overlay_draw() -> void:
+	if _low_hp_overlay == null or _hp_target_ratio >= 0.50 or _hp_target_ratio <= 0.0:
+		return
+	var sz: Vector2 = _low_hp_overlay.size
+	if sz.x <= 4.0 or sz.y <= 4.0:
+		return
+	var is_critical: bool = _hp_target_ratio <= 0.25
+	var sev: float = clampf((0.50 - _hp_target_ratio) / 0.25, 0.0, 1.0)
+	var crit: float = clampf((0.25 - _hp_target_ratio) / 0.25, 0.0, 1.0)
+	var pulse: float = 0.0
+	if is_critical:
+		# Double-beat heartbeat pulse (lub-dub)
+		var phase: float = fmod(_low_hp_pulse_t * 1.45, 1.0)
+		var lub: float = exp(-pow((phase - 0.14) * 14.0, 2.0))
+		var dub: float = 0.74 * exp(-pow((phase - 0.30) * 16.0, 2.0))
+		pulse = 0.56 + 0.44 * maxf(lub, dub)
+	else:
+		pulse = 0.62 + 0.38 * (0.5 + 0.5 * sin(_low_hp_pulse_t * 3.4))
+
+	var side_w: float = (44.0 + 22.0 * crit) if is_critical else (24.0 + 18.0 * sev)
+	var base_alpha: float = ((0.36 + 0.20 * crit) if is_critical else (0.14 + 0.14 * sev)) * pulse
+	var steps: int = 8
+	var strip_w: float = ceilf(side_w / float(steps))
+	for i in range(steps):
+		var t: float = 1.0 - (float(i) / float(steps))
+		var a: float = base_alpha * t * t
+		var col: Color = Color(0.62, 0.03, 0.05, a) if is_critical else Color(0.72, 0.06, 0.07, a)
+		var x_left: float = float(i) * strip_w
+		_low_hp_overlay.draw_rect(Rect2(x_left, 0.0, strip_w + 1.0, sz.y), col)
+		_low_hp_overlay.draw_rect(Rect2(sz.x - x_left - strip_w - 1.0, 0.0, strip_w + 1.0, sz.y), col)
+
+	# Subtle top & bottom crimson edge bleed when critical
+	if is_critical:
+		var edge_h: float = 14.0 + 8.0 * crit
+		var h_steps: int = 4
+		var band_h: float = ceilf(edge_h / float(h_steps))
+		for j in range(h_steps):
+			var ht: float = 1.0 - (float(j) / float(h_steps))
+			var ha: float = base_alpha * 0.48 * ht * ht
+			var hcol: Color = Color(0.56, 0.02, 0.04, ha)
+			var y_top: float = float(j) * band_h
+			_low_hp_overlay.draw_rect(Rect2(0.0, y_top, sz.x, band_h + 1.0), hcol)
+			_low_hp_overlay.draw_rect(Rect2(0.0, sz.y - y_top - band_h - 1.0, sz.x, band_h + 1.0), hcol)
+
+		# Organic branching pixel-art crimson veins creeping inward from left & right edges
+		var vein_alpha: float = clampf((0.46 + 0.36 * crit) * (0.72 + 0.28 * pulse), 0.0, 0.90)
+		var reach: float = (30.0 + 28.0 * crit) * (0.88 + 0.12 * pulse)
+		var y_fracs: Array[float] = [0.10, 0.24, 0.39, 0.54, 0.70, 0.86]
+		for side in [-1.0, 1.0]:
+			var start_x: float = 0.0 if side > 0.0 else sz.x
+			for idx in range(y_fracs.size()):
+				var seed_f: float = float(idx) * 1.73 + (0.0 if side > 0.0 else 3.17)
+				var root_y: float = sz.y * y_fracs[idx]
+				var v_reach: float = reach * (0.78 + 0.28 * sin(seed_f * 2.1))
+				_draw_vein_branch(Vector2(start_x, root_y), side, v_reach, seed_f, vein_alpha, 2.0, 0)
+
+
+func _draw_vein_branch(origin: Vector2, dir_x: float, length: float, seed_val: float, alpha: float, width: float, depth: int) -> void:
+	if depth > 2 or length < 5.0 or alpha < 0.06:
+		return
+	var segs: int = 4 if depth == 0 else 3
+	var cur: Vector2 = origin
+	var step_x: float = (length / float(segs)) * dir_x
+	var dark_col: Color = Color(0.32, 0.01, 0.03, alpha)
+	var glow_col: Color = Color(0.84, 0.09, 0.11, alpha * 0.78)
+	for s in range(segs):
+		var jitter_y: float = sin(seed_val * 3.7 + float(s) * 2.3 + float(depth) * 1.9) * (6.5 if depth == 0 else 4.5)
+		var nxt: Vector2 = Vector2(roundf(cur.x + step_x), roundf(cur.y + jitter_y))
+		_low_hp_overlay.draw_line(cur, nxt, dark_col, width)
+		if width >= 1.5:
+			_low_hp_overlay.draw_line(cur, nxt, glow_col, 1.0)
+		if depth < 2 and (s == 1 or s == 2):
+			var fork_dir_y: float = 1.0 if ((s + depth + int(seed_val * 10.0)) % 2 == 0) else -1.0
+			var fork_tip: Vector2 = Vector2(roundf(nxt.x + step_x * 0.65), roundf(nxt.y + fork_dir_y * (7.0 + 4.0 * float(2 - depth))))
+			_low_hp_overlay.draw_line(nxt, fork_tip, dark_col, maxf(1.0, width - 0.6))
+			_draw_vein_branch(fork_tip, dir_x, length * 0.44, seed_val + float(s) * 1.3 + 0.9, alpha * 0.74, 1.0, depth + 1)
+		cur = nxt
+
+
 func _build_compact_bottom_center_bars() -> void:
-	# Ultra-slim stylized Hero status bars (138px wide, sleek low-profile frame)
+	# Custom-drawn 32-bit iron-and-brass framed Hero status panel (142x29)
 	_bars_root = Control.new()
 	_bars_root.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	_bars_root.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_bars_root.offset_left = -69.0
-	_bars_root.offset_right = 69.0
-	_bars_root.offset_top = -22.0
+	_bars_root.offset_left = -71.0
+	_bars_root.offset_right = 71.0
+	_bars_root.offset_top = -34.0
 	_bars_root.offset_bottom = -5.0
-	_bars_root.pivot_offset = Vector2(69.0, 17.0)
+	_bars_root.pivot_offset = Vector2(71.0, 29.0)
 	_bars_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_to_control(_bars_root)
 	add_child(_bars_root)
 
-	var frame := PanelContainer.new()
-	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
-	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var slim_sb := StyleBoxFlat.new()
-	slim_sb.bg_color = Color(0.06, 0.05, 0.08, 0.86)
-	slim_sb.border_color = Color(0.56, 0.44, 0.24, 0.92)
-	slim_sb.set_border_width_all(1)
-	slim_sb.content_margin_left = 3.0
-	slim_sb.content_margin_right = 3.0
-	slim_sb.content_margin_top = 2.0
-	slim_sb.content_margin_bottom = 2.0
-	frame.add_theme_stylebox_override("panel", slim_sb)
-	_bars_root.add_child(frame)
+	_bars_canvas = Control.new()
+	_bars_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bars_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bars_canvas.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_bars_canvas.draw.connect(_on_bars_canvas_draw)
+	_bars_root.add_child(_bars_canvas)
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 1)
-	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	frame.add_child(vbox)
 
-	_weapon_strip_lbl = Label.new()
-	_weapon_strip_lbl.text = "BARE HANDS"
-	_weapon_strip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_weapon_strip_lbl.clip_text = true
-	_weapon_strip_lbl.add_theme_font_size_override("font_size", 4)
-	_weapon_strip_lbl.add_theme_color_override("font_color", Color(0.98, 0.90, 0.64, 0.94))
-	_weapon_strip_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UiTheme.apply_to_control(_weapon_strip_lbl)
-	vbox.add_child(_weapon_strip_lbl)
+func _on_bars_canvas_draw() -> void:
+	if _bars_canvas == null:
+		return
+	var w: float = _bars_canvas.size.x
+	var h: float = _bars_canvas.size.y
+	if w <= 4.0 or h <= 4.0:
+		return
 
-	# Thin HP bar with golden damage trail & top bevel sheen
-	var hp_bg := ColorRect.new()
-	hp_bg.custom_minimum_size = Vector2(0, 3)
-	hp_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hp_bg.color = Color(0.14, 0.05, 0.06, 0.98)
-	hp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(hp_bg)
+	# Drop shadow + dark obsidian backing
+	_bars_canvas.draw_rect(Rect2(1.0, 1.0, w, h), Color(0.02, 0.01, 0.03, 0.62))
+	_bars_canvas.draw_rect(Rect2(0.0, 0.0, w, h), Color(0.07, 0.06, 0.09, 0.92))
 
-	_hp_trail_dd = ColorRect.new()
-	_hp_trail_dd.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_hp_trail_dd.color = Color(0.96, 0.78, 0.34, 0.92)
-	_hp_trail_dd.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hp_bg.add_child(_hp_trail_dd)
+	# Layered iron outer frame + beveled weathered-brass inner rim
+	var iron_dark: Color = Color(0.14, 0.11, 0.10, 0.98)
+	var brass_hi: Color = Color(0.64, 0.52, 0.30, 0.94)
+	var brass_lo: Color = Color(0.34, 0.26, 0.16, 0.96)
+	var rivet_col: Color = Color(0.86, 0.72, 0.42, 0.96)
+	_bars_canvas.draw_rect(Rect2(0.0, 0.0, w, h), iron_dark, false, 1.0)
+	_bars_canvas.draw_line(Vector2(1.0, 1.5), Vector2(w - 1.0, 1.5), brass_hi, 1.0)
+	_bars_canvas.draw_line(Vector2(1.5, 1.0), Vector2(1.5, h - 1.0), brass_hi, 1.0)
+	_bars_canvas.draw_line(Vector2(1.0, h - 1.5), Vector2(w - 1.0, h - 1.5), brass_lo, 1.0)
+	_bars_canvas.draw_line(Vector2(w - 1.5, 1.0), Vector2(w - 1.5, h - 1.0), brass_lo, 1.0)
 
-	_hp_fill_dd = ColorRect.new()
-	_hp_fill_dd.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_hp_fill_dd.color = Color(0.84, 0.20, 0.22, 1.0)
-	_hp_fill_dd.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hp_bg.add_child(_hp_fill_dd)
+	# 2x2 brass corner rivets
+	_bars_canvas.draw_rect(Rect2(1.0, 1.0, 2.0, 2.0), rivet_col)
+	_bars_canvas.draw_rect(Rect2(w - 3.0, 1.0, 2.0, 2.0), rivet_col)
+	_bars_canvas.draw_rect(Rect2(1.0, h - 3.0, 2.0, 2.0), rivet_col)
+	_bars_canvas.draw_rect(Rect2(w - 3.0, h - 3.0, 2.0, 2.0), rivet_col)
 
-	var hp_sheen := ColorRect.new()
-	hp_sheen.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	hp_sheen.offset_bottom = 1.0
-	hp_sheen.color = Color(1.0, 0.85, 0.85, 0.26)
-	hp_sheen.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hp_fill_dd.add_child(hp_sheen)
+	# Pixel-exact centered weapon title inside the top header strip (y=3..11)
+	var bar_x: float = 7.0
+	var bar_w: float = w - 14.0
+	var pfont: Font = UiTheme.get_pixel_font()
+	if pfont != null and _weapon_title_text != "":
+		_bars_canvas.draw_string(pfont, Vector2(bar_x, 10.0), _weapon_title_text, HORIZONTAL_ALIGNMENT_CENTER, bar_w, 5, Color(0.03, 0.02, 0.04, 0.95))
+		_bars_canvas.draw_string(pfont, Vector2(bar_x, 9.0), _weapon_title_text, HORIZONTAL_ALIGNMENT_CENTER, bar_w, 5, _weapon_title_col)
 
-	# Stamina & Mana side-by-side compact split bar row
-	var sub_row := HBoxContainer.new()
-	sub_row.add_theme_constant_override("separation", 3)
-	sub_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(sub_row)
+	# Subtle engraved header hairline below weapon title
+	_bars_canvas.draw_line(Vector2(6.0, 12.5), Vector2(w - 6.0, 12.5), Color(0.28, 0.22, 0.16, 0.75), 1.0)
 
-	var st_bg := ColorRect.new()
-	st_bg.custom_minimum_size = Vector2(0, 2)
-	st_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	st_bg.color = Color(0.14, 0.11, 0.05, 0.98)
-	st_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sub_row.add_child(st_bg)
+	# 5px 3-band shaded HP bar (x=7..135, y=14..19)
+	var hp_y: float = 14.0
+	var hp_h: float = 5.0
+	_bars_canvas.draw_rect(Rect2(bar_x - 1.0, hp_y - 1.0, bar_w + 2.0, hp_h + 2.0), Color(0.04, 0.03, 0.04, 0.96))
+	_bars_canvas.draw_rect(Rect2(bar_x, hp_y, bar_w, hp_h), Color(0.14, 0.05, 0.06, 0.95))
 
-	_st_fill_dd = ColorRect.new()
-	_st_fill_dd.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_st_fill_dd.color = Color(0.94, 0.76, 0.24, 1.0)
-	_st_fill_dd.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	st_bg.add_child(_st_fill_dd)
+	var trail_w: float = roundf(bar_w * clampf(_hp_trail_ratio, 0.0, 1.0))
+	if trail_w > 0.0:
+		_bars_canvas.draw_rect(Rect2(bar_x, hp_y, trail_w, hp_h), Color(0.84, 0.64, 0.26, 0.92))
 
-	var mp_bg := ColorRect.new()
-	mp_bg.custom_minimum_size = Vector2(0, 2)
-	mp_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mp_bg.color = Color(0.06, 0.10, 0.18, 0.98)
-	mp_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sub_row.add_child(mp_bg)
+	var hp_w: float = roundf(bar_w * clampf(_hp_target_ratio, 0.0, 1.0))
+	if hp_w > 0.0:
+		var low_boost: float = 0.0
+		if _hp_target_ratio < 0.30 and _hp_target_ratio > 0.0:
+			low_boost = 0.14 * (0.5 + 0.5 * sin(_low_hp_pulse_t * 7.0))
+		_bars_canvas.draw_rect(Rect2(bar_x, hp_y, hp_w, 1.0), Color(minf(1.0, 0.92 + low_boost), 0.36 + low_boost * 0.5, 0.32, 1.0))
+		_bars_canvas.draw_rect(Rect2(bar_x, hp_y + 1.0, hp_w, 3.0), Color(minf(1.0, 0.72 + low_boost), 0.15, 0.16, 1.0))
+		_bars_canvas.draw_rect(Rect2(bar_x, hp_y + 4.0, hp_w, 1.0), Color(0.42, 0.07, 0.09, 1.0))
+		if hp_w >= 2.0 and _hp_target_ratio < 0.99:
+			_bars_canvas.draw_rect(Rect2(bar_x + hp_w - 1.0, hp_y, 1.0, hp_h), Color(1.0, 0.72, 0.62, 0.92))
 
-	_mp_fill_dd = ColorRect.new()
-	_mp_fill_dd.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_mp_fill_dd.color = Color(0.28, 0.66, 0.98, 1.0)
-	_mp_fill_dd.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	mp_bg.add_child(_mp_fill_dd)
+	# Quarter notch ticks (25%, 50%, 75%) etched into the HP bar
+	for q in [0.25, 0.50, 0.75]:
+		var tx: float = roundf(bar_x + bar_w * float(q))
+		_bars_canvas.draw_rect(Rect2(tx, hp_y, 1.0, hp_h), Color(0.05, 0.02, 0.03, 0.42))
+
+	# 3px 2-band shaded Stamina & Mana split bars (y=22..25)
+	var sub_y: float = 22.0
+	var sub_h: float = 3.0
+	var gap: float = 4.0
+	var half_w: float = floorf((bar_w - gap) * 0.5)
+
+	# Stamina (left)
+	_bars_canvas.draw_rect(Rect2(bar_x - 1.0, sub_y - 1.0, half_w + 2.0, sub_h + 2.0), Color(0.04, 0.03, 0.04, 0.96))
+	_bars_canvas.draw_rect(Rect2(bar_x, sub_y, half_w, sub_h), Color(0.13, 0.10, 0.05, 0.95))
+	var st_w: float = roundf(half_w * clampf(_st_ratio, 0.0, 1.0))
+	if st_w > 0.0:
+		_bars_canvas.draw_rect(Rect2(bar_x, sub_y, st_w, 1.0), Color(0.90, 0.76, 0.36, 1.0))
+		_bars_canvas.draw_rect(Rect2(bar_x, sub_y + 1.0, st_w, 2.0), Color(0.62, 0.48, 0.18, 1.0))
+
+	# Mana (right)
+	var mp_x: float = bar_x + half_w + gap
+	_bars_canvas.draw_rect(Rect2(mp_x - 1.0, sub_y - 1.0, half_w + 2.0, sub_h + 2.0), Color(0.04, 0.03, 0.04, 0.96))
+	_bars_canvas.draw_rect(Rect2(mp_x, sub_y, half_w, sub_h), Color(0.06, 0.09, 0.15, 0.95))
+	var mp_w: float = roundf(half_w * clampf(_mp_ratio, 0.0, 1.0))
+	if mp_w > 0.0:
+		_bars_canvas.draw_rect(Rect2(mp_x, sub_y, mp_w, 1.0), Color(0.50, 0.78, 0.96, 1.0))
+		_bars_canvas.draw_rect(Rect2(mp_x, sub_y + 1.0, mp_w, 2.0), Color(0.24, 0.46, 0.72, 1.0))
 
 
 
 func _build_circular_skill_bar() -> void:
-	# Sleek Bottom-Right Circular Ornate Brass Skill Medallions: (1) (2) (3) (R)
+	# Compact, low-attention Dark-Fantasy Iron & Bronze Skill Sockets: (1) (2) (3) (R)
 	_cross_root = Control.new()
 	_cross_root.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_cross_root.offset_left = -104.0
-	_cross_root.offset_top = -30.0
-	_cross_root.offset_right = -6.0
-	_cross_root.offset_bottom = -6.0
-	_cross_root.pivot_offset = Vector2(98.0, 24.0)
+	_cross_root.offset_left = -82.0
+	_cross_root.offset_top = -22.0
+	_cross_root.offset_right = -5.0
+	_cross_root.offset_bottom = -5.0
+	_cross_root.pivot_offset = Vector2(77.0, 17.0)
 	_cross_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_to_control(_cross_root)
 	add_child(_cross_root)
 
 	var hbox := HBoxContainer.new()
 	hbox.set_anchors_preset(Control.PRESET_FULL_RECT)
-	hbox.add_theme_constant_override("separation", 3)
+	hbox.add_theme_constant_override("separation", 2)
 	hbox.alignment = BoxContainer.ALIGNMENT_END
 	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cross_root.add_child(hbox)
 
 	_skill_medallions.clear()
 	var accents: Array[Color] = [
-		Color(0.92, 0.72, 0.34, 1.0),
-		Color(0.92, 0.54, 0.30, 1.0),
-		Color(0.54, 0.78, 0.96, 1.0),
+		Color(0.48, 0.41, 0.29, 0.88),
+		Color(0.48, 0.41, 0.29, 0.88),
+		Color(0.44, 0.42, 0.36, 0.88),
 	]
 	for i in range(3):
 		var med = SkillMedallionScript.new()
@@ -309,7 +424,7 @@ func _build_circular_skill_bar() -> void:
 	_flask_tex = TextureLoader.load_tex("res://assets/textures/icons/icon_flask.png")
 	_flask_medallion = SkillMedallionScript.new()
 	_flask_medallion.key_text = "R"
-	_flask_medallion.accent_color = Color(0.92, 0.24, 0.30, 1.0)
+	_flask_medallion.accent_color = Color(0.54, 0.30, 0.28, 0.88)
 	_flask_medallion.is_flask = true
 	_flask_medallion.hovered.connect(_on_medallion_hovered)
 	_flask_medallion.unhovered.connect(_on_medallion_unhovered)
@@ -456,22 +571,84 @@ func _build_floorplan_minimap() -> void:
 		"kYYYYDDk",
 		".kDDDDk.",
 		"..kkkk..",
-	], {"k": Color(0.06, 0.05, 0.08, 1.0), "Y": Color(0.96, 0.78, 0.24, 1.0), "L": Color(1.0, 0.96, 0.68, 1.0), "G": Color(0.84, 0.62, 0.14, 1.0), "D": Color(0.62, 0.42, 0.10, 1.0)})
+	], {"k": Color(0.06, 0.05, 0.08, 1.0), "Y": Color(0.84, 0.68, 0.26, 1.0), "L": Color(0.96, 0.88, 0.58, 1.0), "G": Color(0.72, 0.54, 0.18, 1.0), "D": Color(0.50, 0.36, 0.12, 1.0)})
 	var gold_ico := TextureRect.new()
 	gold_ico.texture = gold_tex
-	gold_ico.custom_minimum_size = Vector2(8, 8)
+	gold_ico.custom_minimum_size = Vector2(7, 7)
 	gold_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	gold_ico.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	gold_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_minimap_rpg_row.add_child(gold_ico)
 
 	_minimap_gold_lbl = Label.new()
-	_minimap_gold_lbl.text = "25"
-	_minimap_gold_lbl.add_theme_font_size_override("font_size", 5)
-	_minimap_gold_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.44, 0.96))
+	_minimap_gold_lbl.text = "25G"
+	_minimap_gold_lbl.add_theme_font_size_override("font_size", 4)
+	_minimap_gold_lbl.add_theme_color_override("font_color", Color(0.90, 0.80, 0.46, 0.92))
 	_minimap_gold_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_to_control(_minimap_gold_lbl)
 	_minimap_rpg_row.add_child(_minimap_gold_lbl)
+
+	var sp_ore := Control.new()
+	sp_ore.custom_minimum_size = Vector2(3, 1)
+	sp_ore.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_minimap_rpg_row.add_child(sp_ore)
+
+	var ore_tex := _make_pixel_icon([
+		"..kkkk..",
+		".kLLLLk.",
+		"kLLMMMDk",
+		"kLMMMMDk",
+		"kMMDDDDk",
+		"kMDDDDDk",
+		".kkkkkk.",
+		"........",
+	], {"k": Color(0.06, 0.05, 0.08, 1.0), "L": Color(0.78, 0.80, 0.84, 1.0), "M": Color(0.54, 0.58, 0.64, 1.0), "D": Color(0.34, 0.36, 0.42, 1.0)})
+	var ore_ico := TextureRect.new()
+	ore_ico.texture = ore_tex
+	ore_ico.custom_minimum_size = Vector2(7, 7)
+	ore_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ore_ico.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	ore_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_minimap_rpg_row.add_child(ore_ico)
+
+	_minimap_ore_lbl = Label.new()
+	_minimap_ore_lbl.text = "0"
+	_minimap_ore_lbl.add_theme_font_size_override("font_size", 4)
+	_minimap_ore_lbl.add_theme_color_override("font_color", Color(0.76, 0.78, 0.84, 0.92))
+	_minimap_ore_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiTheme.apply_to_control(_minimap_ore_lbl)
+	_minimap_rpg_row.add_child(_minimap_ore_lbl)
+
+	var sp_aeth := Control.new()
+	sp_aeth.custom_minimum_size = Vector2(3, 1)
+	sp_aeth.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_minimap_rpg_row.add_child(sp_aeth)
+
+	var aeth_tex := _make_pixel_icon([
+		"...kk...",
+		"..kLLk..",
+		".kLAADk.",
+		"kLAAAADk",
+		"kAAADDDk",
+		".kADDDk.",
+		"..kDDk..",
+		"...kk...",
+	], {"k": Color(0.06, 0.05, 0.08, 1.0), "L": Color(0.78, 0.92, 0.98, 1.0), "A": Color(0.44, 0.74, 0.86, 1.0), "D": Color(0.24, 0.44, 0.62, 1.0)})
+	var aeth_ico := TextureRect.new()
+	aeth_ico.texture = aeth_tex
+	aeth_ico.custom_minimum_size = Vector2(7, 7)
+	aeth_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	aeth_ico.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	aeth_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_minimap_rpg_row.add_child(aeth_ico)
+
+	_minimap_aeth_lbl = Label.new()
+	_minimap_aeth_lbl.text = "0"
+	_minimap_aeth_lbl.add_theme_font_size_override("font_size", 4)
+	_minimap_aeth_lbl.add_theme_color_override("font_color", Color(0.64, 0.84, 0.92, 0.92))
+	_minimap_aeth_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiTheme.apply_to_control(_minimap_aeth_lbl)
+	_minimap_rpg_row.add_child(_minimap_aeth_lbl)
 
 	_minimap_status_lbl = Label.new()
 	_minimap_status_lbl.text = ""
@@ -581,6 +758,11 @@ func _close_topmost_modal() -> bool:
 	var world := get_parent()
 	if world == null:
 		return false
+	var wl := world.get_node_or_null("WardrobeLayer")
+	if wl != null and is_instance_valid(wl):
+		wl.queue_free()
+		get_tree().paused = false
+		return true
 	for mname in ["TomeMenu", "CampfireMenu", "NpcDialogMenu", "QuestBoardMenu", "RpgMenu", "InventoryMenu", "SkillTreeMenu"]:
 		var m = world.get_node_or_null(mname)
 		if m != null and "visible" in m and m.visible:
@@ -599,6 +781,12 @@ func _input(event: InputEvent) -> void:
 		var ke := event as InputEventKey
 		if ke.pressed and not ke.echo and (ke.keycode == KEY_ESCAPE or ke.physical_keycode == KEY_ESCAPE):
 			is_esc = true
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+	if focus_owner is LineEdit or focus_owner is TextEdit:
+		if is_esc:
+			focus_owner.release_focus()
+			get_viewport().set_input_as_handled()
+		return
 	if is_esc:
 		var world_node := get_parent()
 		if world_node != null:
@@ -622,15 +810,36 @@ func _input(event: InputEvent) -> void:
 	if event.is_action_pressed("toggle_legend"):
 		_legend_panel.visible = not _legend_panel.visible
 		SfxPlayer.play(self, "click", 0.03)
+	if event.is_action_pressed("attack") or event.is_action_pressed("heavy_attack") or event.is_action_pressed("dodge") or event.is_action_pressed("block"):
+		_action_reveal_timer = 4.0
+	if event.is_action_pressed("skill_1") or event.is_action_pressed("skill_2") or event.is_action_pressed("skill_3") or event.is_action_pressed("use_flask"):
+		_action_reveal_timer = 4.0
+		_skill_bar_reveal_timer = 3.2
 
 
 func _process(delta: float) -> void:
 	_refresh_skill_bar()
-	if _hp_trail_dd != null:
-		if _hp_trail_dd.anchor_right > _hp_target_ratio:
-			_hp_trail_dd.anchor_right = lerpf(_hp_trail_dd.anchor_right, _hp_target_ratio, minf(1.0, delta * 5.0))
-		else:
-			_hp_trail_dd.anchor_right = _hp_target_ratio
+	var redraw_bars: bool = false
+	if _hp_trail_ratio > _hp_target_ratio + 0.001:
+		_hp_trail_ratio = lerpf(_hp_trail_ratio, _hp_target_ratio, minf(1.0, delta * 5.0))
+		redraw_bars = true
+	elif _hp_trail_ratio != _hp_target_ratio:
+		_hp_trail_ratio = _hp_target_ratio
+		redraw_bars = true
+	var low_hp_active: bool = _hp_target_ratio < 0.50 and _hp_target_ratio > 0.0
+	if low_hp_active:
+		_low_hp_pulse_t += delta
+		_low_hp_was_active = true
+		if _low_hp_overlay != null:
+			_low_hp_overlay.queue_redraw()
+		if _hp_target_ratio < 0.30:
+			redraw_bars = true
+	elif _low_hp_was_active:
+		_low_hp_was_active = false
+		if _low_hp_overlay != null:
+			_low_hp_overlay.queue_redraw()
+	if redraw_bars and _bars_canvas != null:
+		_bars_canvas.queue_redraw()
 	_update_companion_dialog_toast(delta)
 	_update_combat_hud_visibility(delta)
 
@@ -641,20 +850,37 @@ func show_toast(msg: String, color: Color = Color(1.0, 0.94, 0.62, 1.0)) -> void
 	if _toast_box.get_child_count() >= 4:
 		_toast_box.get_child(0).queue_free()
 	var pill := PanelContainer.new()
+	pill.size_flags_horizontal = Control.SIZE_SHRINK_END
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UiTheme.apply_to_control(pill)
-	pill.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.08, 0.07, 0.10, 0.92)
+	sb.border_color = Color(0.54, 0.44, 0.26, 0.94)
+	sb.border_width_top = 1
+	sb.border_width_right = 1
+	sb.border_width_bottom = 1
+	sb.border_width_left = 2
+	sb.content_margin_left = 6.0
+	sb.content_margin_right = 6.0
+	sb.content_margin_top = 3.0
+	sb.content_margin_bottom = 3.0
+	pill.add_theme_stylebox_override("panel", sb)
 	var lbl := Label.new()
 	lbl.text = msg
 	lbl.add_theme_font_size_override("font_size", 5)
 	lbl.add_theme_color_override("font_color", color)
+	lbl.add_theme_color_override("font_shadow_color", Color(0.02, 0.02, 0.04, 0.95))
+	lbl.add_theme_constant_override("shadow_offset_x", 0)
+	lbl.add_theme_constant_override("shadow_offset_y", 1)
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pill.add_child(lbl)
+	pill.modulate.a = 0.0
 	_toast_box.add_child(pill)
 
 	var tw := create_tween()
-	tw.tween_interval(2.4)
-	tw.tween_property(pill, "modulate:a", 0.0, 0.5)
+	tw.tween_property(pill, "modulate:a", 1.0, 0.14)
+	tw.tween_interval(2.1)
+	tw.tween_property(pill, "modulate:a", 0.0, 0.45)
 	tw.finished.connect(pill.queue_free)
 
 
@@ -754,21 +980,9 @@ func _bind_scene_nodes() -> void:
 
 
 func _refresh_quest_tracker() -> void:
-	if _tracker_label == null or _quest_manager == null:
-		return
-	var q: Dictionary = _quest_manager.get_tracked_quest() if _quest_manager.has_method("get_tracked_quest") else {}
-	if q.is_empty():
-		if _tracker_panel != null:
-			_tracker_panel.visible = false
-		return
+	# Missions live in the Tome's Quests [J] tab instead of cluttering the top of the HUD
 	if _tracker_panel != null:
-		_tracker_panel.visible = true
-	if q["status"] == "ready":
-		_tracker_label.text = "CLAIM: " + q["title"]
-		_tracker_label.add_theme_color_override("font_color", Color(0.45, 1.0, 0.62, 1.0))
-	else:
-		_tracker_label.text = "%s %d/%d" % [q["title"], q["progress"], q["goal"]]
-		_tracker_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.56, 1.0))
+		_tracker_panel.visible = false
 
 
 func _refresh_skill_bar() -> void:
@@ -776,12 +990,16 @@ func _refresh_skill_bar() -> void:
 		return
 	if not ("equipped_skills" in _hero and "skill_cooldowns" in _hero):
 		return
-	if _weapon_strip_lbl != null and "equipped_weapon_id" in _hero:
+	if "equipped_weapon_id" in _hero:
 		var wcfg: Dictionary = ItemData.get_item(_hero.equipped_weapon_id)
 		var wname: String = String(wcfg.get("name", "WEAPON")).to_upper()
 		var wrarity: int = ItemData.get_item_rarity(_hero.equipped_weapon_id)
-		_weapon_strip_lbl.text = wname
-		_weapon_strip_lbl.add_theme_color_override("font_color", ItemData.get_rarity_color(wrarity))
+		var wcol: Color = ItemData.get_rarity_color(wrarity)
+		if wname != _weapon_title_text or wcol != _weapon_title_col:
+			_weapon_title_text = wname
+			_weapon_title_col = wcol
+			if _bars_canvas != null:
+				_bars_canvas.queue_redraw()
 
 	for i in range(mini(_skill_medallions.size(), _hero.equipped_skills.size())):
 		var skill_id: String = _hero.equipped_skills[i]
@@ -896,19 +1114,37 @@ func _refresh_companion_row(slot_idx: int) -> void:
 
 
 func _on_hero_hp_changed(current_hp: int, max_hp: int) -> void:
-	if max_hp > 0 and _hp_fill_dd != null:
+	if _last_hp_val >= 0 and current_hp != _last_hp_val:
+		_action_reveal_timer = 4.0
+	_last_hp_val = current_hp
+	if max_hp > 0:
 		_hp_target_ratio = clampf(float(current_hp) / float(max_hp), 0.0, 1.0)
-		_hp_fill_dd.anchor_right = _hp_target_ratio
+		if _hp_target_ratio > _hp_trail_ratio:
+			_hp_trail_ratio = _hp_target_ratio
+		if _bars_canvas != null:
+			_bars_canvas.queue_redraw()
+		if _low_hp_overlay != null:
+			_low_hp_overlay.queue_redraw()
 
 
 func _on_hero_stamina_changed(current_stamina: float, max_stamina: float) -> void:
-	if max_stamina > 0.0 and _st_fill_dd != null:
-		_st_fill_dd.anchor_right = clampf(current_stamina / max_stamina, 0.0, 1.0)
+	if max_stamina > 0.0:
+		var ratio: float = clampf(current_stamina / max_stamina, 0.0, 1.0)
+		if ratio < 0.98:
+			_action_reveal_timer = maxf(_action_reveal_timer, 3.0)
+		_st_ratio = ratio
+		if _bars_canvas != null:
+			_bars_canvas.queue_redraw()
 
 
 func _on_hero_mana_changed(current_mana: float, max_mana: float) -> void:
-	if max_mana > 0.0 and _mp_fill_dd != null:
-		_mp_fill_dd.anchor_right = clampf(current_mana / max_mana, 0.0, 1.0)
+	if max_mana > 0.0:
+		var ratio: float = clampf(current_mana / max_mana, 0.0, 1.0)
+		if ratio < 0.98:
+			_action_reveal_timer = maxf(_action_reveal_timer, 3.0)
+		_mp_ratio = ratio
+		if _bars_canvas != null:
+			_bars_canvas.queue_redraw()
 
 
 func _on_hero_flasks_changed(current_flasks: int, _max_flasks: int) -> void:
@@ -945,10 +1181,15 @@ func _on_progression_changed() -> void:
 		_minimap_lv_lbl.text = "%d%s" % [_prog_manager.level, badge]
 	if _minimap_gold_lbl != null:
 		_minimap_gold_lbl.text = "%dG" % gold_val
+	if _minimap_ore_lbl != null:
+		_minimap_ore_lbl.text = str(int(_prog_manager.resources.get("iron_ore", 0)))
+	if _minimap_aeth_lbl != null:
+		_minimap_aeth_lbl.text = str(int(_prog_manager.resources.get("ember_shard", 0)))
 
 
 func _on_hero_skill_used(_slot_idx: int) -> void:
-	_skill_bar_reveal_timer = 2.6
+	_skill_bar_reveal_timer = 3.2
+	_action_reveal_timer = 4.0
 
 
 func _fit_skill_tooltip() -> void:
@@ -981,66 +1222,99 @@ func set_room_status(room_title: String, status_text: String, is_cleared: bool) 
 func _update_combat_hud_visibility(delta: float) -> void:
 	if _skill_bar_reveal_timer > 0.0:
 		_skill_bar_reveal_timer = maxf(0.0, _skill_bar_reveal_timer - delta)
+	if _action_reveal_timer > 0.0:
+		_action_reveal_timer = maxf(0.0, _action_reveal_timer - delta)
+	var in_run := false
 	var in_active_combat := false
 	var world := get_parent()
 	if world != null:
 		var drm = world.get_node_or_null("DungeonRunManager")
-		if drm != null and bool(drm.is_in_run) and drm.has_method("is_room_cleared"):
-			in_active_combat = not bool(drm.is_room_cleared())
+		if drm != null and bool(drm.is_in_run):
+			in_run = true
+			if drm.has_method("is_room_cleared"):
+				in_active_combat = not bool(drm.is_room_cleared())
+	if _minimap_ctrl != null:
+		_minimap_ctrl.visible = in_run
 	_in_combat_hud_hidden = in_active_combat
-	var aux_target: float = 0.0 if in_active_combat else 1.0
-	var fade_spd: float = minf(1.0, delta * 7.5)
+	var aux_target: float = 0.0 if in_active_combat else 0.86
+	var fade_spd: float = minf(1.0, delta * 5.5)
 	if _minimap_root != null:
 		_minimap_root.modulate.a = lerpf(_minimap_root.modulate.a, aux_target, fade_spd)
 	if _tracker_panel != null and _tracker_panel.visible:
 		_tracker_panel.modulate.a = lerpf(_tracker_panel.modulate.a, aux_target, fade_spd)
-	# Skills only show briefly when used (or hovered) during combat; fade out shortly after
-	var show_skills := (not in_active_combat) or (_skill_bar_reveal_timer > 0.0) or (_hovered_medallion != null)
-	var skill_target: float = 1.0 if show_skills else 0.0
+	# Health/Stamina/Mana are persistent during active combat rooms; fade out once room is cleared until you act
+	var show_bars: bool = in_active_combat or (_action_reveal_timer > 0.0)
+	if _bars_root != null:
+		var bar_target: float = 0.92 if show_bars else 0.0
+		_bars_root.modulate.a = lerpf(_bars_root.modulate.a, bar_target, fade_spd)
+	# Skills appear when you use a skill (or while cooling down / hovered) and fade away afterward
+	var any_cd: bool = false
+	if _hero != null and is_instance_valid(_hero) and "skill_cooldowns" in _hero:
+		for cd_v in _hero.skill_cooldowns:
+			if float(cd_v) > 0.05:
+				any_cd = true
+				break
+	var show_skills: bool = (_skill_bar_reveal_timer > 0.0) or any_cd or (_hovered_medallion != null)
+	var skill_target: float = 0.90 if show_skills else 0.0
 	if _cross_root != null:
 		_cross_root.modulate.a = lerpf(_cross_root.modulate.a, skill_target, fade_spd)
 
 
 func _build_companion_dialog_toast() -> void:
+	_comp_dlg_deck = Control.new()
+	_comp_dlg_deck.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	_comp_dlg_deck.offset_left = -160.0
+	_comp_dlg_deck.offset_right = -10.0
+	_comp_dlg_deck.offset_top = -24.0
+	_comp_dlg_deck.offset_bottom = 24.0
+	_comp_dlg_deck.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_comp_dlg_deck.visible = false
+	add_child(_comp_dlg_deck)
+
+	var toast_sb: StyleBox = UiTheme.get_parchment_dialog_style().duplicate()
+	toast_sb.content_margin_left = 7.0
+	toast_sb.content_margin_right = 8.0
+	toast_sb.content_margin_top = 6.0
+	toast_sb.content_margin_bottom = 6.0
+
+	# 2 peeking parchment back-cards behind the active card when multiple companions speak
+	_comp_dlg_back_cards.clear()
+	for b_idx in range(2):
+		var back_card := PanelContainer.new()
+		back_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		back_card.visible = false
+		UiTheme.apply_to_control(back_card)
+		back_card.add_theme_stylebox_override("panel", toast_sb)
+		back_card.modulate = Color(0.72, 0.68, 0.62, 0.88) if b_idx == 0 else Color(0.85, 0.82, 0.76, 0.94)
+		_comp_dlg_deck.add_child(back_card)
+		_comp_dlg_back_cards.append(back_card)
+
 	_comp_dlg_panel = PanelContainer.new()
-	_comp_dlg_panel.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	_comp_dlg_panel.offset_left = -120.0
-	_comp_dlg_panel.offset_right = -10.0
-	_comp_dlg_panel.offset_top = -12.0
-	_comp_dlg_panel.offset_bottom = 12.0
 	_comp_dlg_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_comp_dlg_panel.visible = false
 	UiTheme.apply_to_control(_comp_dlg_panel)
-	var compact_sb := StyleBoxFlat.new()
-	compact_sb.bg_color = Color(0.07, 0.06, 0.10, 0.90)
-	compact_sb.border_color = Color(0.76, 0.62, 0.30, 0.96)
-	compact_sb.set_border_width_all(1)
-	compact_sb.content_margin_left = 4.0
-	compact_sb.content_margin_right = 6.0
-	compact_sb.content_margin_top = 3.0
-	compact_sb.content_margin_bottom = 3.0
-	_comp_dlg_panel.add_theme_stylebox_override("panel", compact_sb)
-	add_child(_comp_dlg_panel)
+	_comp_dlg_panel.add_theme_stylebox_override("panel", toast_sb)
+	_comp_dlg_deck.add_child(_comp_dlg_panel)
 
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 4)
+	hb.add_theme_constant_override("separation", 6)
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_comp_dlg_panel.add_child(hb)
 
 	var p_frame := PanelContainer.new()
-	p_frame.custom_minimum_size = Vector2(18, 18)
+	p_frame.custom_minimum_size = Vector2(24, 24)
 	p_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	p_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var pf_sb := StyleBoxFlat.new()
-	pf_sb.bg_color = Color(0.11, 0.10, 0.16, 0.95)
-	pf_sb.border_color = Color(0.58, 0.48, 0.26, 0.90)
-	pf_sb.set_border_width_all(1)
-	pf_sb.set_content_margin_all(1.0)
+	var pf_sb: StyleBox = UiTheme.get_slate_frame_style().duplicate()
+	pf_sb.content_margin_left = 2.0
+	pf_sb.content_margin_right = 2.0
+	pf_sb.content_margin_top = 2.0
+	pf_sb.content_margin_bottom = 2.0
 	p_frame.add_theme_stylebox_override("panel", pf_sb)
 	hb.add_child(p_frame)
 
 	_comp_dlg_portrait = TextureRect.new()
-	_comp_dlg_portrait.custom_minimum_size = Vector2(16, 16)
+	_comp_dlg_portrait.custom_minimum_size = Vector2(18, 18)
+	_comp_dlg_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_comp_dlg_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_comp_dlg_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_comp_dlg_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1049,56 +1323,139 @@ func _build_companion_dialog_toast() -> void:
 	var vb := VBoxContainer.new()
 	vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	vb.add_theme_constant_override("separation", 1)
+	vb.add_theme_constant_override("separation", 2)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(vb)
 
 	_comp_dlg_name = Label.new()
-	_comp_dlg_name.add_theme_font_size_override("font_size", 4)
-	_comp_dlg_name.add_theme_color_override("font_color", Color(0.68, 0.94, 1.0, 1.0))
+	_comp_dlg_name.add_theme_font_size_override("font_size", 5)
+	_comp_dlg_name.add_theme_color_override("font_color", Color(0.42, 0.14, 0.10, 1.0))
 	_comp_dlg_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_comp_dlg_name)
 
 	_comp_dlg_text = Label.new()
 	_comp_dlg_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_comp_dlg_text.add_theme_font_size_override("font_size", 4)
-	_comp_dlg_text.add_theme_color_override("font_color", Color(0.95, 0.92, 0.84, 1.0))
+	_comp_dlg_text.add_theme_color_override("font_color", Color(0.17, 0.11, 0.07, 1.0))
 	_comp_dlg_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_comp_dlg_text)
 
 
-func show_companion_dialogue(comp_name: String, portrait_tex: Texture2D, line: String, tint_col: Color = Color(0.68, 0.94, 1.0, 1.0)) -> void:
-	if _comp_dlg_panel == null:
-		return
-	if _comp_dlg_tween != null and _comp_dlg_tween.is_running():
-		_comp_dlg_tween.kill()
+func _layout_comp_dlg_cards(w: float, h: float) -> void:
+	_comp_dlg_width = w
+	_comp_dlg_height = h
+	if _comp_dlg_deck != null:
+		_comp_dlg_deck.offset_top = -h * 0.5 - 4.0
+		_comp_dlg_deck.offset_bottom = h * 0.5 + 10.0
+	if _comp_dlg_panel != null:
+		_comp_dlg_panel.position = Vector2.ZERO
+		_comp_dlg_panel.size = Vector2(w, h)
+		_comp_dlg_panel.pivot_offset = Vector2(w * 0.5, h * 0.5)
+	var q_count: int = _comp_dlg_queue.size()
+	if _comp_dlg_back_cards.size() >= 2:
+		var deep_card: PanelContainer = _comp_dlg_back_cards[0]
+		var near_card: PanelContainer = _comp_dlg_back_cards[1]
+		deep_card.visible = q_count >= 2
+		deep_card.position = Vector2(8.0, 6.0)
+		deep_card.size = Vector2(w, h)
+		near_card.visible = q_count >= 1
+		near_card.position = Vector2(4.0, 3.0)
+		near_card.size = Vector2(w, h)
+
+
+func _apply_comp_dlg_entry(entry: Dictionary) -> void:
+	var comp_name: String = String(entry.get("name", "ALLY"))
+	var portrait_tex: Texture2D = entry.get("portrait", null) as Texture2D
+	var line: String = String(entry.get("line", ""))
+	var tint_col: Color = entry.get("tint", Color(0.42, 0.14, 0.10, 1.0))
+	_comp_dlg_current_speaker = comp_name
 	_comp_dlg_name.text = comp_name.to_upper()
-	_comp_dlg_name.add_theme_color_override("font_color", tint_col)
+	var ink_col: Color = tint_col
+	if ink_col.get_luminance() > 0.42:
+		ink_col = Color(ink_col.r * 0.42, ink_col.g * 0.34, ink_col.b * 0.36, 1.0)
+	_comp_dlg_name.add_theme_color_override("font_color", ink_col)
 	_comp_dlg_portrait.texture = portrait_tex
 	_comp_dlg_full_text = line
 	_comp_dlg_text.text = line
 	_comp_dlg_text.visible_characters = 0
 	_comp_dlg_char_f = 0.0
 	_comp_dlg_last_char = 0
-	_comp_dlg_hold_t = 3.0
-	_comp_dlg_active = true
+	_comp_dlg_hold_t = 2.0 if not _comp_dlg_queue.is_empty() else 2.8
 	var max_chars: int = maxi(comp_name.length(), line.length())
-	_comp_dlg_width = clampf(32.0 + float(max_chars) * 4.2, 72.0, 124.0)
-	var box_h: float = 24.0 if line.length() <= 21 else 30.0
-	_comp_dlg_panel.offset_top = -box_h * 0.5
-	_comp_dlg_panel.offset_bottom = box_h * 0.5
-	_comp_dlg_panel.visible = true
-	_comp_dlg_panel.modulate.a = 0.0
-	_comp_dlg_panel.offset_left = -_comp_dlg_width - 8.0
-	_comp_dlg_panel.offset_right = -8.0
+	var w: float = clampf(50.0 + float(max_chars) * 4.6, 108.0, 154.0)
+	var h: float = 38.0 if line.length() <= 22 else 46.0
+	_layout_comp_dlg_cards(w, h)
+
+
+func show_companion_dialogue(comp_name: String, portrait_tex: Texture2D, line: String, tint_col: Color = Color(0.42, 0.14, 0.10, 1.0)) -> void:
+	if _comp_dlg_panel == null or _comp_dlg_deck == null:
+		return
+	var entry := {
+		"name": comp_name,
+		"portrait": portrait_tex,
+		"line": line,
+		"tint": tint_col,
+	}
+	if _comp_dlg_active:
+		if _comp_dlg_current_speaker == comp_name and _comp_dlg_full_text == line:
+			return
+		for q in _comp_dlg_queue:
+			if String(q.get("name", "")) == comp_name and String(q.get("line", "")) == line:
+				return
+		if _comp_dlg_queue.size() < 4:
+			_comp_dlg_queue.append(entry)
+			_comp_dlg_hold_t = minf(_comp_dlg_hold_t, 1.8)
+			_layout_comp_dlg_cards(_comp_dlg_width, _comp_dlg_height)
+		return
+
+	_comp_dlg_active = true
+	_comp_dlg_flipping = false
+	_apply_comp_dlg_entry(entry)
+	if _comp_dlg_tween != null and _comp_dlg_tween.is_running():
+		_comp_dlg_tween.kill()
+	_comp_dlg_deck.visible = true
+	_comp_dlg_deck.modulate.a = 0.0
+	_comp_dlg_deck.offset_left = -_comp_dlg_width - 14.0
+	_comp_dlg_deck.offset_right = -14.0
+	_comp_dlg_panel.scale = Vector2.ONE
+	_comp_dlg_panel.modulate.a = 1.0
 	_comp_dlg_tween = create_tween().set_parallel(true)
-	_comp_dlg_tween.tween_property(_comp_dlg_panel, "offset_left", 6.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_comp_dlg_tween.tween_property(_comp_dlg_panel, "offset_right", 6.0 + _comp_dlg_width, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_comp_dlg_tween.tween_property(_comp_dlg_panel, "modulate:a", 1.0, 0.18)
+	_comp_dlg_tween.tween_property(_comp_dlg_deck, "offset_left", 6.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_comp_dlg_tween.tween_property(_comp_dlg_deck, "offset_right", 6.0 + _comp_dlg_width + 12.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_comp_dlg_tween.tween_property(_comp_dlg_deck, "modulate:a", 1.0, 0.18)
+
+
+func _flip_to_next_comp_dlg_card() -> void:
+	if _comp_dlg_queue.is_empty():
+		return
+	_comp_dlg_flipping = true
+	var next_entry: Dictionary = _comp_dlg_queue.pop_front()
+	if _comp_dlg_tween != null and _comp_dlg_tween.is_running():
+		_comp_dlg_tween.kill()
+	SfxPlayer.play(self, "click", 0.06, -12.0)
+	_comp_dlg_tween = create_tween()
+	_comp_dlg_tween.set_parallel(true)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "position", Vector2(-10.0, -8.0), 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "scale:y", 0.18, 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "modulate:a", 0.0, 0.13)
+	_comp_dlg_tween.chain().tween_callback(func() -> void:
+		_apply_comp_dlg_entry(next_entry)
+		_comp_dlg_deck.offset_right = 6.0 + _comp_dlg_width + 12.0
+		_comp_dlg_panel.position = Vector2(5.0, 4.0)
+		_comp_dlg_panel.scale = Vector2(0.96, 0.22)
+		_comp_dlg_panel.modulate.a = 0.7
+	)
+	_comp_dlg_tween.chain().set_parallel(true)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "position", Vector2.ZERO, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_comp_dlg_tween.tween_property(_comp_dlg_panel, "modulate:a", 1.0, 0.14)
+	_comp_dlg_tween.chain().tween_callback(func() -> void:
+		_comp_dlg_flipping = false
+	)
 
 
 func _update_companion_dialog_toast(delta: float) -> void:
-	if not _comp_dlg_active or _comp_dlg_panel == null:
+	if not _comp_dlg_active or _comp_dlg_panel == null or _comp_dlg_deck == null or _comp_dlg_flipping:
 		return
 	var total_len: int = _comp_dlg_full_text.length()
 	if _comp_dlg_last_char < total_len:
@@ -1112,14 +1469,17 @@ func _update_companion_dialog_toast(delta: float) -> void:
 	else:
 		_comp_dlg_hold_t -= delta
 		if _comp_dlg_hold_t <= 0.0:
+			if not _comp_dlg_queue.is_empty():
+				_flip_to_next_comp_dlg_card()
+				return
 			_comp_dlg_active = false
 			if _comp_dlg_tween != null and _comp_dlg_tween.is_running():
 				_comp_dlg_tween.kill()
 			_comp_dlg_tween = create_tween().set_parallel(true)
-			_comp_dlg_tween.tween_property(_comp_dlg_panel, "offset_left", -_comp_dlg_width - 8.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-			_comp_dlg_tween.tween_property(_comp_dlg_panel, "offset_right", -8.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-			_comp_dlg_tween.tween_property(_comp_dlg_panel, "modulate:a", 0.0, 0.22)
+			_comp_dlg_tween.tween_property(_comp_dlg_deck, "offset_left", -_comp_dlg_width - 14.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_comp_dlg_tween.tween_property(_comp_dlg_deck, "offset_right", -14.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+			_comp_dlg_tween.tween_property(_comp_dlg_deck, "modulate:a", 0.0, 0.22)
 			_comp_dlg_tween.finished.connect(func() -> void:
-				if not _comp_dlg_active and _comp_dlg_panel != null:
-					_comp_dlg_panel.visible = false
+				if not _comp_dlg_active and _comp_dlg_deck != null:
+					_comp_dlg_deck.visible = false
 			)

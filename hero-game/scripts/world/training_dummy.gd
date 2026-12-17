@@ -13,6 +13,7 @@ const PostureScript = preload("res://scripts/components/posture_component.gd")
 
 var _health: Node = null
 var _sprite: Sprite2D = null
+var _dps_root: Control = null
 var _dps_label: Label = null
 var _hit_log: Array[Dictionary] = [] # {t, dmg}
 var _wobble: float = 0.0
@@ -67,8 +68,10 @@ func _ready() -> void:
 	posture.bar_y_offset = -27.0
 	add_child(posture)
 
-	var tag: Dictionary = UiTheme.create_world_tag(self, "TRAINING DUMMY", -41.0, Color(1.0, 0.92, 0.58, 1.0), false, 45)
+	var tag: Dictionary = UiTheme.create_world_tag(self, "", -41.0, Color(1.0, 0.92, 0.58, 1.0), false, 45)
+	_dps_root = tag["root"] as Control
 	_dps_label = tag["label"] as Label
+	_dps_root.visible = false
 
 	WorldShadow.attach(self, 7.5, 3.0, 6.0)
 
@@ -107,5 +110,8 @@ func _process(delta: float) -> void:
 	_hit_log = fresh
 	if total > 0:
 		_dps_label.text = "DPS: %d" % int(roundf(float(total) / 3.0))
+		if _dps_root != null:
+			_dps_root.visible = true
 	else:
-		_dps_label.text = "TRAINING DUMMY"
+		if _dps_root != null:
+			_dps_root.visible = false

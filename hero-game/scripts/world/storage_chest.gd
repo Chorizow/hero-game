@@ -5,6 +5,7 @@ const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const UiTheme = preload("res://scripts/ui/ui_theme.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const InteractFocus = preload("res://scripts/world/interact_focus.gd")
+const QuestMarkerScript = preload("res://scripts/vfx/quest_marker.gd")
 
 var chest_title: String = "HAVEN STORAGE CHEST"
 var use_hub_chest: bool = true
@@ -13,6 +14,8 @@ var interact_range: float = 36.0
 
 var _sprite: Sprite2D = null
 var _prompt: Control = null
+var _marker: Node2D = null
+var _interacted_once: bool = false
 
 
 func _ready() -> void:
@@ -25,8 +28,12 @@ func _ready() -> void:
 	_sprite.position = Vector2(0, -4)
 	add_child(_sprite)
 
-	var prompt_tag: Dictionary = UiTheme.create_world_tag(self, "[E] " + chest_title, -26.0, Color(1.0, 0.92, 0.48, 1.0), true, 48)
-	_prompt = prompt_tag["root"] as Control
+	_marker = Node2D.new()
+	_marker.set_script(QuestMarkerScript)
+	_marker.position = Vector2(0.0, -8.0)
+	add_child(_marker)
+
+	_prompt = UiTheme.create_keycap_prompt(self, -26.0, "E", 48)
 	_prompt.visible = false
 
 	if not use_hub_chest and custom_slots.is_empty():
@@ -45,6 +52,9 @@ func get_interact_radius() -> float:
 
 
 func interact() -> void:
+	_interacted_once = true
+	if _marker != null:
+		_marker.visible = false
 	var world := get_parent()
 	if world == null:
 		return
@@ -64,5 +74,8 @@ func interact() -> void:
 
 
 func _process(_delta: float) -> void:
+	var is_foc: bool = InteractFocus.is_focused_target(self)
 	if _prompt != null:
-		_prompt.visible = InteractFocus.is_focused_target(self)
+		_prompt.visible = is_foc
+	if _marker != null:
+		_marker.visible = (not _interacted_once) and not is_foc

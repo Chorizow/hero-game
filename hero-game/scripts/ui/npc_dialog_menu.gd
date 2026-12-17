@@ -68,21 +68,27 @@ func _build_ui() -> void:
 	_panel.add_child(page)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 5)
+	vbox.add_theme_constant_override("separation", 7)
 	page.add_child(vbox)
 
 	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 6)
+	top.add_theme_constant_override("separation", 8)
 	vbox.add_child(top)
 
 	var p_frame := PanelContainer.new()
-	p_frame.custom_minimum_size = Vector2(30, 30)
+	p_frame.custom_minimum_size = Vector2(42, 42)
 	p_frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	p_frame.add_theme_stylebox_override("panel", UiTheme.get_slate_frame_style())
+	var pf_sb := StyleBoxFlat.new()
+	pf_sb.bg_color = Color(0.15, 0.11, 0.08, 1.0)
+	pf_sb.border_color = Color(0.56, 0.43, 0.24, 1.0)
+	pf_sb.set_border_width_all(1)
+	pf_sb.set_content_margin_all(3.0)
+	p_frame.add_theme_stylebox_override("panel", pf_sb)
 	top.add_child(p_frame)
 
 	_portrait_rect = TextureRect.new()
-	_portrait_rect.custom_minimum_size = Vector2(26, 26)
+	_portrait_rect.custom_minimum_size = Vector2(34, 34)
+	_portrait_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_portrait_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_portrait_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	p_frame.add_child(_portrait_rect)
@@ -90,23 +96,23 @@ func _build_ui() -> void:
 	var title_col := VBoxContainer.new()
 	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	title_col.add_theme_constant_override("separation", 1)
+	title_col.add_theme_constant_override("separation", 2)
 	top.add_child(title_col)
 
 	_title_lbl = Label.new()
 	_title_lbl.add_theme_font_size_override("font_size", 6)
-	_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.48, 1.0))
+	_title_lbl.add_theme_color_override("font_color", Color(0.32, 0.13, 0.05, 1.0))
 	title_col.add_child(_title_lbl)
 
 	_subtitle_lbl = Label.new()
 	_subtitle_lbl.add_theme_font_size_override("font_size", 4)
-	_subtitle_lbl.add_theme_color_override("font_color", Color(0.80, 0.84, 0.90, 0.92))
+	_subtitle_lbl.add_theme_color_override("font_color", Color(0.34, 0.23, 0.14, 0.96))
 	title_col.add_child(_subtitle_lbl)
 
 	_coin_lbl = Label.new()
 	_coin_lbl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_coin_lbl.add_theme_font_size_override("font_size", 6)
-	_coin_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35, 1.0))
+	_coin_lbl.add_theme_color_override("font_color", Color(0.46, 0.26, 0.04, 1.0))
 	top.add_child(_coin_lbl)
 
 	var close_btn := Button.new()
@@ -121,14 +127,22 @@ func _build_ui() -> void:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vbox.add_child(scroll)
 
+	var scroll_pad := MarginContainer.new()
+	scroll_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_pad.add_theme_constant_override("margin_left", 2)
+	scroll_pad.add_theme_constant_override("margin_right", 6)
+	scroll_pad.add_theme_constant_override("margin_top", 2)
+	scroll_pad.add_theme_constant_override("margin_bottom", 4)
+	scroll.add_child(scroll_pad)
+
 	_content_box = VBoxContainer.new()
 	_content_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_content_box.add_theme_constant_override("separation", 3)
-	scroll.add_child(_content_box)
+	_content_box.add_theme_constant_override("separation", 5)
+	scroll_pad.add_child(_content_box)
 
 	_status_lbl = Label.new()
 	_status_lbl.add_theme_font_size_override("font_size", 5)
-	_status_lbl.add_theme_color_override("font_color", Color(0.55, 1.0, 0.72, 1.0))
+	_status_lbl.add_theme_color_override("font_color", Color(0.12, 0.42, 0.20, 1.0))
 	vbox.add_child(_status_lbl)
 
 
@@ -187,28 +201,28 @@ func _rebuild() -> void:
 func _resize_for_role(role: String) -> void:
 	if _panel == null:
 		return
-	var hw: float = 132.0
-	var hh: float = 78.0
+	var hw: float = 158.0
+	var hh: float = 98.0
 	match role:
 		"firekeeper":
-			hw = 186.0
-			hh = 90.0
+			hw = 212.0
+			hh = 114.0
 		"blacksmith":
-			hw = 168.0
-			hh = 106.0
+			hw = 196.0
+			hh = 128.0
 		"guildmaster":
-			hw = 152.0
-			hh = 88.0
+			hw = 182.0
+			hh = 112.0
 		"merchant":
-			hw = 148.0
-			hh = 74.0
+			hw = 178.0
+			hh = 102.0
 	_panel.offset_left = -hw
 	_panel.offset_right = hw
 	_panel.offset_top = -hh
 	_panel.offset_bottom = hh
 
 
-func _make_icon_row(icon_path: String, primary_txt: String, badge_txt: String, btn_txt: String, btn_disabled: bool, on_press: Callable, tip_txt: String = "", title_col: Color = Color(0.96, 0.93, 0.84, 1.0)) -> HBoxContainer:
+func _make_icon_row(icon_path: String, primary_txt: String, badge_txt: String, btn_txt: String, btn_disabled: bool, on_press: Callable, tip_txt: String = "", title_col: Color = Color(0.16, 0.10, 0.06, 1.0)) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	if tip_txt != "":
@@ -220,6 +234,7 @@ func _make_icon_row(icon_path: String, primary_txt: String, badge_txt: String, b
 			var tr := TextureRect.new()
 			tr.texture = tex
 			tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			tr.custom_minimum_size = Vector2(18, 18)
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			if tip_txt != "":
@@ -230,6 +245,7 @@ func _make_icon_row(icon_path: String, primary_txt: String, badge_txt: String, b
 	var lbl := Label.new()
 	lbl.text = primary_txt
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.clip_text = true
 	lbl.add_theme_font_size_override("font_size", 5)
 	lbl.add_theme_color_override("font_color", title_col)
 	if tip_txt != "":
@@ -241,7 +257,7 @@ func _make_icon_row(icon_path: String, primary_txt: String, badge_txt: String, b
 		var b_lbl := Label.new()
 		b_lbl.text = badge_txt
 		b_lbl.add_theme_font_size_override("font_size", 5)
-		b_lbl.add_theme_color_override("font_color", Color(0.75, 0.90, 1.0, 0.95))
+		b_lbl.add_theme_color_override("font_color", Color(0.16, 0.30, 0.46, 1.0))
 		if tip_txt != "":
 			b_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 			b_lbl.tooltip_text = tip_txt
@@ -299,7 +315,7 @@ func _build_firekeeper(world: Node, prog: Node, inv: Node) -> void:
 	hdr.text = "%s  |  %s  (PERMANENT)" % [lv_txt, cost_info]
 	hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_theme_font_size_override("font_size", 5)
-	hdr.add_theme_color_override("font_color", Color(0.54, 0.96, 1.0, 1.0) if total_pending > 0 else Color(1.0, 0.88, 0.48, 1.0))
+	hdr.add_theme_color_override("font_color", Color(0.14, 0.32, 0.48, 1.0) if total_pending > 0 else Color(0.34, 0.16, 0.06, 1.0))
 	top_bar.add_child(hdr)
 
 	var tree_btn := Button.new()
@@ -342,14 +358,14 @@ func _build_firekeeper(world: Node, prog: Node, inv: Node) -> void:
 		name_l.text = String(sd[1])
 		name_l.custom_minimum_size = Vector2(24, 0)
 		name_l.add_theme_font_size_override("font_size", 5)
-		name_l.add_theme_color_override("font_color", Color(1.0, 0.90, 0.56, 1.0))
+		name_l.add_theme_color_override("font_color", Color(0.34, 0.16, 0.06, 1.0))
 		row.add_child(name_l)
 
 		var desc_l := Label.new()
 		desc_l.text = String(sd[2])
 		desc_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		desc_l.add_theme_font_size_override("font_size", 4)
-		desc_l.add_theme_color_override("font_color", Color(0.74, 0.78, 0.86, 0.90))
+		desc_l.add_theme_color_override("font_color", Color(0.34, 0.24, 0.16, 0.95))
 		row.add_child(desc_l)
 
 		var val_l := Label.new()
@@ -357,7 +373,7 @@ func _build_firekeeper(world: Node, prog: Node, inv: Node) -> void:
 		val_l.custom_minimum_size = Vector2(36, 0)
 		val_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		val_l.add_theme_font_size_override("font_size", 5)
-		val_l.add_theme_color_override("font_color", Color(0.45, 0.96, 1.0, 1.0) if add_v > 0 else Color(0.96, 0.94, 0.88, 1.0))
+		val_l.add_theme_color_override("font_color", Color(0.12, 0.36, 0.54, 1.0) if add_v > 0 else Color(0.16, 0.10, 0.06, 1.0))
 		row.add_child(val_l)
 
 		var minus_b := Button.new()
@@ -462,7 +478,7 @@ func _build_firekeeper_haven_blessings(world: Node, prog: Node) -> void:
 	hdr.text = "PERMANENT SOUL BLESSINGS (XP)  |  GOLD LEVEL-UP IN DUNGEON"
 	hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_theme_font_size_override("font_size", 4)
-	hdr.add_theme_color_override("font_color", Color(0.68, 0.94, 1.0, 1.0))
+	hdr.add_theme_color_override("font_color", Color(0.16, 0.32, 0.46, 1.0))
 	top_bar.add_child(hdr)
 
 	var tree_btn := Button.new()
@@ -525,7 +541,7 @@ func _build_guide(prog: Node) -> void:
 		l.text = t
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		l.add_theme_font_size_override("font_size", 5)
-		l.add_theme_color_override("font_color", Color(0.95, 0.92, 0.84, 1.0))
+		l.add_theme_color_override("font_color", Color(0.18, 0.12, 0.07, 1.0))
 		_content_box.add_child(l)
 
 
@@ -536,7 +552,7 @@ func _build_merchant(world: Node, prog: Node, inv: Node) -> void:
 	var intro := Label.new()
 	intro.text = "FREE STARTER ARMS  ·  GUILD TIER %d (UPGRADE AT LYRAEN)" % stock_tier
 	intro.add_theme_font_size_override("font_size", 4)
-	intro.add_theme_color_override("font_color", Color(0.86, 0.88, 0.94, 0.92))
+	intro.add_theme_color_override("font_color", Color(0.32, 0.22, 0.13, 0.96))
 	_content_box.add_child(intro)
 
 	# Basic 3 starters are FREE (0G); higher tiers unlock via Lyraen's Merchant Guild XP blessing!
@@ -564,7 +580,7 @@ func _build_merchant(world: Node, prog: Node, inv: Node) -> void:
 		var already: bool = (cur_wid == iid)
 		var price_txt: String = "EQUIPPED" if already else ("FREE" if cost <= 0 else "%dG" % cost)
 		var m_rar: int = ItemData.get_item_rarity(iid)
-		var m_col: Color = ItemData.get_rarity_color(m_rar)
+		var m_col: Color = UiTheme.get_ink_rarity_color(m_rar)
 		var m_tip: String = ItemData.format_tooltip(iid)
 		var row := _make_icon_row(
 			icon_p,
@@ -624,13 +640,13 @@ func _build_blacksmith(prog: Node, _inv: Node) -> void:
 	var intro_lbl := Label.new()
 	intro_lbl.text = "UNLOCK PERMANENT BLUEPRINTS WITH XP + MATERIALS"
 	intro_lbl.add_theme_font_size_override("font_size", 4)
-	intro_lbl.add_theme_color_override("font_color", Color(0.84, 0.88, 0.94, 0.92))
+	intro_lbl.add_theme_color_override("font_color", Color(0.32, 0.22, 0.13, 0.96))
 	_content_box.add_child(intro_lbl)
 
 	var mat_lbl := Label.new()
 	mat_lbl.text = "XP: %d   |   ORE: %d   |   AETHER: %d" % [int(prog.xp), ore, emb]
 	mat_lbl.add_theme_font_size_override("font_size", 5)
-	mat_lbl.add_theme_color_override("font_color", Color(1.0, 0.82, 0.45, 1.0))
+	mat_lbl.add_theme_color_override("font_color", Color(0.42, 0.20, 0.05, 1.0))
 	_content_box.add_child(mat_lbl)
 
 	# Permanent Weapon Blueprints use XP (+ Ore / Aether) instead of Run Gold
@@ -645,7 +661,7 @@ func _build_blacksmith(prog: Node, _inv: Node) -> void:
 		var wcfg: Dictionary = ItemData.get_item(wid)
 		var wname: String = String(wcfg.get("name", wid)).to_upper()
 		var wrar: int = ItemData.get_item_rarity(wid)
-		var wcol: Color = ItemData.get_rarity_color(wrar)
+		var wcol: Color = UiTheme.get_ink_rarity_color(wrar)
 		var prefix: String = "★ " if wrar >= 5 else ""
 		var crt_pct: int = int(roundf(float(wcfg.get("crit_chance", 0.05)) * 100.0))
 		var unlocked: bool = prog.is_blueprint_unlocked(wid) if prog.has_method("is_blueprint_unlocked") else false
@@ -692,7 +708,7 @@ func _build_guildmaster(party: Node, inv: Node) -> void:
 	st_lbl.text = "PARTY: %s" % (party.get_hired_label() if party.has_method("get_hired_label") else "SOLO (1/4)")
 	st_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	st_lbl.add_theme_font_size_override("font_size", 5)
-	st_lbl.add_theme_color_override("font_color", Color(0.62, 0.96, 0.84, 1.0))
+	st_lbl.add_theme_color_override("font_color", Color(0.12, 0.38, 0.24, 1.0))
 	hdr_row.add_child(st_lbl)
 
 	if has_any:
@@ -709,7 +725,7 @@ func _build_guildmaster(party: Node, inv: Node) -> void:
 	var hint_lbl := Label.new()
 	hint_lbl.text = "RECRUIT UP TO 3 ALLIES  ·  [Z]GO [X]COME [C]HELP [Q]CYCLE"
 	hint_lbl.add_theme_font_size_override("font_size", 4)
-	hint_lbl.add_theme_color_override("font_color", Color(0.84, 0.86, 0.92, 0.90))
+	hint_lbl.add_theme_color_override("font_color", Color(0.34, 0.24, 0.15, 0.95))
 	_content_box.add_child(hint_lbl)
 
 	for i in range(VocationData.NPC_ROSTER.size()):

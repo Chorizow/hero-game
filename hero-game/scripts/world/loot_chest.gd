@@ -35,6 +35,7 @@ const RARE_GEAR_POOL: Array[String] = [
 @export var interact_radius: float = 30.0
 
 var is_opened: bool = false
+var _prompt_key: Control = null
 
 @onready var _visual: Sprite2D = $Visual
 @onready var _prompt: Label = $PromptLabel
@@ -45,9 +46,11 @@ func _ready() -> void:
 	add_to_group("loot_chest")
 	TextureLoader.ensure_texture(_visual, "res://assets/textures/chest_closed.png")
 	_visual.position = Vector2(0.0, -10.0)
-	UiTheme.apply_to_control(_prompt)
 	WorldShadow.attach(self, 13.0, 4.8, 2.0)
-	_prompt.visible = false
+	if _prompt != null:
+		_prompt.visible = false
+	_prompt_key = UiTheme.create_keycap_prompt(self, -24.0, "E", 48)
+	_prompt_key.visible = false
 
 
 func can_interact() -> bool:
@@ -65,12 +68,15 @@ func interact() -> void:
 
 func _process(_delta: float) -> void:
 	if _prompt != null:
-		_prompt.visible = (not is_opened) and InteractFocus.is_focused_target(self)
+		_prompt.visible = false
+	if _prompt_key != null:
+		_prompt_key.visible = (not is_opened) and InteractFocus.is_focused_target(self)
 
 
 func _open_chest() -> void:
 	is_opened = true
-	_prompt.visible = false
+	if _prompt_key != null:
+		_prompt_key.visible = false
 	TextureLoader.ensure_texture(_visual, "res://assets/textures/chest_open.png")
 	SfxPlayer.play(self, "chest", 0.04)
 

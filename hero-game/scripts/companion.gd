@@ -413,6 +413,7 @@ func _physics_process(delta: float) -> void:
 					_enter_state(State.FOLLOW)
 
 	move_and_slide()
+	_clamp_inside_hub_walls()
 	_anim_time += delta * (10.0 if velocity.length() > 14.0 else 2.5)
 	_update_visuals()
 
@@ -605,13 +606,14 @@ func _update_visuals() -> void:
 		else:
 			_visual.self_modulate = COLOR_NORMAL
 		var anim_frame := 0
+		var spd_c := velocity.length()
 		if state == State.DOWN:
 			anim_frame = 0
-		elif velocity.length() > 14.0:
-			var step_idx := int(floor(_anim_time * 0.9)) % 4
+		elif spd_c > 14.0:
+			var step_idx := int(floor(_anim_time * 1.1)) % 4
 			anim_frame = 1 if step_idx == 1 else (3 if step_idx == 3 else 0)
 		else:
-			anim_frame = 2 if fmod(_anim_time, 9.0) > 8.6 else 0
+			anim_frame = 2 if sin(_anim_time * 0.85) > 0.15 else 0
 
 		var dir_row := 0
 		var face_flip := false
@@ -633,7 +635,19 @@ func _update_visuals() -> void:
 			if absf(dir.x) > 0.1:
 				_visual.flip_h = dir.x < 0.0
 		if state != State.DOWN:
-			_visual.position.y = -4.0 - (absf(sin(_anim_time)) * 1.1 if velocity.length() > 14.0 else 0.0)
+			if spd_c > 14.0:
+				var sw := sin(_anim_time * 1.1)
+				_visual.position.y = -4.0 - absf(sw) * 1.6
+				_visual.rotation = sw * 0.055
+				_visual.scale = Vector2(1.0 - absf(sw) * 0.02, 1.0 + absf(sw) * 0.04)
+			else:
+				var br := sin(_anim_time * 0.85) * 0.028
+				_visual.position.y = -4.0
+				_visual.rotation = sin(_anim_time * 0.5) * 0.015
+				_visual.scale = Vector2(1.0 - br * 0.35, 1.0 + br)
+		else:
+			_visual.rotation = 0.0
+			_visual.scale = Vector2.ONE
 	if _facing_indicator != null:
 		var offset := dir * 6.0
 		_facing_indicator.position = offset - (_facing_indicator.size * 0.5)
@@ -742,8 +756,31 @@ func _pick_explore_target(hero: Node2D) -> void:
 	var ang := randf_range(0.0, TAU)
 	var rad := randf_range(40.0, 102.0)
 	_explore_target = hero.global_position + Vector2.from_angle(ang) * rad
+	if _is_in_hub():
+		_explore_target.x = clampf(_explore_target.x, -180.0, 180.0)
+		_explore_target.y = clampf(_explore_target.y, -132.0, 132.0)
 	_has_explore_target = true
 	_explore_retarget_timer = randf_range(3.5, 6.2)
+
+
+func _is_in_hub() -> bool:
+	var world := get_parent()
+	if world == null:
+		return false
+	var drm := world.get_node_or_null("DungeonRunManager")
+	if drm != null and "is_in_run" in drm and bool(drm.is_in_run):
+		return false
+	return world.get_node_or_null("HavenSanctuaryWalls") != null
+
+
+func _clamp_inside_hub_walls() -> void:
+	if not _is_in_hub():
+		return
+	var cx: float = clampf(global_position.x, -184.0, 184.0)
+	var cy: float = clampf(global_position.y, -136.0, 136.0)
+	if cx != global_position.x or cy != global_position.y:
+		global_position = Vector2(cx, cy)
+		_has_explore_target = false
 
 
 func say_chatter(text: String, force: bool = false) -> void:

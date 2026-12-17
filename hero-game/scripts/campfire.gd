@@ -7,6 +7,7 @@ const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 const RadialGlowScript = preload("res://scripts/vfx/radial_glow.gd")
 const AmbientPropsScript = preload("res://scripts/vfx/ambient_props.gd")
+const QuestMarkerScript = preload("res://scripts/vfx/quest_marker.gd")
 
 @export var interact_radius: float = 36.0
 @export var bonfire_name: String = "Haven Hamlet"
@@ -15,6 +16,9 @@ var _flicker_time: float = 0.0
 var _ember_timer: float = 0.0
 var _radial_glow: Node2D = null
 var _point_light: PointLight2D = null
+var _prompt_key: Control = null
+var _quest_marker: Node2D = null
+var _has_interacted: bool = false
 
 @onready var _visual: Sprite2D = $Visual
 @onready var _glow: ColorRect = $Glow
@@ -24,7 +28,6 @@ var _point_light: PointLight2D = null
 func _ready() -> void:
 	add_to_group("interactable")
 	TextureLoader.ensure_texture(_visual, "res://assets/textures/campfire.png")
-	UiTheme.apply_to_control(_prompt)
 	WorldShadow.attach(self, 7.5, 3.5, 5.5)
 	if _glow != null:
 		_glow.visible = false
@@ -47,7 +50,13 @@ func _ready() -> void:
 	_point_light.position = Vector2(0.0, -5.0)
 	add_child(_point_light)
 
-	_prompt.visible = false
+	if _prompt != null:
+		_prompt.visible = false
+	_prompt_key = UiTheme.create_keycap_prompt(self, -24.0, "E", 48)
+	_prompt_key.visible = false
+	_quest_marker = QuestMarkerScript.new()
+	_quest_marker.position = Vector2(0.0, -28.0)
+	add_child(_quest_marker)
 
 
 func can_interact() -> bool:
@@ -59,6 +68,9 @@ func get_interact_radius() -> float:
 
 
 func interact() -> void:
+	_has_interacted = true
+	if _quest_marker != null:
+		_quest_marker.visible = false
 	var cur: Node = get_parent()
 	while cur != null:
 		var menu: Node = cur.get_node_or_null("CampfireMenu")
@@ -93,5 +105,10 @@ func _process(delta: float) -> void:
 		if get_parent() != null:
 			CombatVfx.spawn_sparks(get_parent(), global_position + Vector2(randf_range(-3.0, 3.0), -4.0), Vector2.UP, Color(1.0, 0.62, 0.22, 0.85), 1, 0.5, 10.0, 20.0)
 
+	var focused: bool = InteractFocus.is_focused_target(self)
 	if _prompt != null:
-		_prompt.visible = InteractFocus.is_focused_target(self)
+		_prompt.visible = false
+	if _prompt_key != null:
+		_prompt_key.visible = focused
+	if _quest_marker != null:
+		_quest_marker.visible = (not _has_interacted) and (not focused)

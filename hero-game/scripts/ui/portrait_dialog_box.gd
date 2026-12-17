@@ -24,12 +24,17 @@ var _is_rescue_mode: bool = false
 var _bust_rect: TextureRect = null
 var _portrait_anim_t: float = 0.0
 var _talk_bounce: float = 0.0
-var _bust_base_pos: Vector2 = Vector2(18.0, -212.0)
+var _bust_base_pos: Vector2 = Vector2(-196.0, -154.0)
 
-var _name_icon_lbl: Label = null
+var _name_icon_rect: TextureRect = null
 var _name_lbl: Label = null
 var _hearts_pill: PanelContainer = null
 var _hearts_lbl: Label = null
+var _hearts_row: HBoxContainer = null
+var _heart_rects: Array[TextureRect] = []
+var _tex_heart_full: ImageTexture = null
+var _tex_heart_empty: ImageTexture = null
+var _tex_hero_star: ImageTexture = null
 var _body_lbl: Label = null
 var _status_lbl: Label = null
 var _btn_row: HBoxContainer = null
@@ -62,16 +67,16 @@ func _process(delta: float) -> void:
 
 	# Subtle alive breathing & gentle hop on new dialogue beat
 	var breath: float = sin(_portrait_anim_t * 2.4)
-	var talk_hop: float = sin(_talk_bounce * PI) * 3.5
-	_bust_rect.pivot_offset = Vector2(54.0, 120.0)
-	_bust_rect.offset_top = -212.0 - breath * 1.0 - talk_hop
+	var talk_hop: float = sin(_talk_bounce * PI) * 3.0
+	_bust_rect.pivot_offset = Vector2(36.0, 72.0)
+	_bust_rect.offset_top = -164.0 - breath * 1.0 - talk_hop
 	_bust_rect.offset_bottom = -92.0 - breath * 1.0 - talk_hop
 	_bust_rect.scale = Vector2(1.0 - breath * 0.008, 1.0 + breath * 0.012)
 
 	if _advance_badge != null and _advance_badge.visible:
-		var pulse: float = sin(_portrait_anim_t * 6.0) * 1.5
-		_advance_badge.offset_bottom = -14.0 + pulse
-		_advance_badge.offset_top = -28.0 + pulse
+		var pulse: float = sin(_portrait_anim_t * 6.0) * 1.2
+		_advance_badge.offset_bottom = -18.0 + pulse
+		_advance_badge.offset_top = -31.0 + pulse
 
 
 func _input(event: InputEvent) -> void:
@@ -228,12 +233,12 @@ func _apply_beat_display(speaker: String, expr: String, text: String) -> void:
 	_talk_bounce = 1.0
 
 	if is_hero:
-		_name_icon_lbl.text = "✦"
-		_name_icon_lbl.add_theme_color_override("font_color", Color(0.82, 0.56, 0.14, 1.0))
+		if _name_icon_rect != null:
+			_name_icon_rect.texture = _tex_hero_star
 		_name_lbl.text = _get_hero_display_name()
 	else:
-		_name_icon_lbl.text = "♥"
-		_name_icon_lbl.add_theme_color_override("font_color", Color(0.76, 0.22, 0.24, 1.0))
+		if _name_icon_rect != null:
+			_name_icon_rect.texture = _tex_heart_full
 		var bond_tag: String = ""
 		if _npc_id == "partner":
 			var b: String = RelationshipManager.get_bond("partner")
@@ -246,13 +251,21 @@ func _apply_beat_display(speaker: String, expr: String, text: String) -> void:
 	if _is_rescue_mode:
 		_hearts_pill.visible = true
 		_hearts_lbl.text = "RESCUED"
+		if _hearts_row != null:
+			_hearts_row.visible = false
 	elif _npc_role == "guide" or _npc_role == "elder":
 		_hearts_pill.visible = true
 		_hearts_lbl.text = "HAVEN ELDER"
+		if _hearts_row != null:
+			_hearts_row.visible = false
 	else:
 		_hearts_pill.visible = true
 		var hearts: int = RelationshipManager.get_hearts(_npc_id)
-		_hearts_lbl.text = "%s  %s" % [_role_title, RelationshipManager.get_heart_string(hearts)]
+		_hearts_lbl.text = _role_title
+		if _hearts_row != null:
+			_hearts_row.visible = true
+			for i in range(_heart_rects.size()):
+				_heart_rects[i].texture = _tex_heart_full if i < hearts else _tex_heart_empty
 
 	_set_dialog_text(text)
 	_refresh_beat_footer()
@@ -268,10 +281,10 @@ func _refresh_beat_footer() -> void:
 	if has_more_beats:
 		_btn_row.visible = false
 		_status_lbl.text = "[E] / SPACE TO CONTINUE (%d/%d)" % [_beat_idx + 1, _beats.size()]
-		_status_lbl.add_theme_color_override("font_color", Color(0.76, 0.82, 0.92, 0.90))
+		_status_lbl.add_theme_color_override("font_color", Color(0.36, 0.22, 0.12, 0.95))
 	else:
 		_status_lbl.text = _status_override
-		_status_lbl.add_theme_color_override("font_color", Color(0.94, 0.82, 0.48, 1.0))
+		_status_lbl.add_theme_color_override("font_color", Color(0.46, 0.22, 0.06, 1.0))
 		if typing_done:
 			_btn_row.visible = true
 			_rebuild_action_buttons()
@@ -398,38 +411,18 @@ func _add_btn(label_txt: String, cb: Callable) -> void:
 	_btn_row.add_child(btn)
 
 
-func _make_mistria_box_style() -> StyleBoxFlat:
+func _make_mistria_box_style() -> StyleBox:
+	return UiTheme.get_parchment_dialog_style()
+
+
+func _make_name_pill_style() -> StyleBox:
+	return UiTheme.get_parchment_tag_style()
+
+
+func _make_hearts_pill_style() -> StyleBox:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.08, 0.14, 0.25, 0.96)
-	sb.border_color = Color(0.88, 0.85, 0.78, 1.0)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(0)
-	sb.shadow_color = Color(0.03, 0.04, 0.07, 0.92)
-	sb.shadow_size = 2
-	sb.content_margin_left = 10.0
-	sb.content_margin_right = 10.0
-	sb.content_margin_top = 12.0
-	sb.content_margin_bottom = 6.0
-	return sb
-
-
-func _make_name_pill_style() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.91, 0.88, 0.82, 1.0)
-	sb.border_color = Color(0.14, 0.16, 0.22, 1.0)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(0)
-	sb.content_margin_left = 6.0
-	sb.content_margin_right = 8.0
-	sb.content_margin_top = 2.0
-	sb.content_margin_bottom = 2.0
-	return sb
-
-
-func _make_hearts_pill_style() -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.09, 0.12, 0.20, 0.96)
-	sb.border_color = Color(0.76, 0.68, 0.50, 0.92)
+	sb.bg_color = Color(0.18, 0.12, 0.08, 0.96)
+	sb.border_color = Color(0.58, 0.44, 0.25, 1.0)
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(0)
 	sb.content_margin_left = 6.0
@@ -441,8 +434,8 @@ func _make_hearts_pill_style() -> StyleBoxFlat:
 
 func _make_keycap_style() -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.93, 0.90, 0.84, 1.0)
-	sb.border_color = Color(0.10, 0.12, 0.18, 1.0)
+	sb.bg_color = Color(0.22, 0.15, 0.10, 1.0)
+	sb.border_color = Color(0.66, 0.52, 0.32, 1.0)
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(0)
 	sb.content_margin_left = 3.0
@@ -452,7 +445,69 @@ func _make_keycap_style() -> StyleBoxFlat:
 	return sb
 
 
+func _make_pixel_icon(rows: PackedStringArray, palette: Dictionary) -> ImageTexture:
+	var h: int = rows.size()
+	var w: int = rows[0].length() if h > 0 else 1
+	var img: Image = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	for y in range(h):
+		var row_str: String = rows[y]
+		for x in range(mini(w, row_str.length())):
+			var ch: String = row_str.substr(x, 1)
+			if palette.has(ch):
+				img.set_pixel(x, y, palette[ch] as Color)
+	return ImageTexture.create_from_image(img)
+
+
+func _init_pixel_icons() -> void:
+	_tex_heart_full = _make_pixel_icon(PackedStringArray([
+		".oo...oo.",
+		"oHro.orro",
+		"oHRrorrdo",
+		"orrrrrrdo",
+		".orrrrdo.",
+		"..orrdo..",
+		"...odo...",
+		"....o....",
+	]), {
+		"o": Color(0.18, 0.05, 0.08, 1.0),
+		"H": Color(1.0, 0.72, 0.76, 1.0),
+		"R": Color(0.95, 0.36, 0.40, 1.0),
+		"r": Color(0.86, 0.22, 0.28, 1.0),
+		"d": Color(0.60, 0.12, 0.18, 1.0),
+	})
+	_tex_heart_empty = _make_pixel_icon(PackedStringArray([
+		".oo...oo.",
+		"oeeo.oeeo",
+		"oeeeoeeeo",
+		"oeeeeeeeo",
+		".oeeeeeo.",
+		"..oeeeo..",
+		"...oeo...",
+		"....o....",
+	]), {
+		"o": Color(0.60, 0.40, 0.44, 0.92),
+		"e": Color(0.14, 0.12, 0.18, 0.65),
+	})
+	_tex_hero_star = _make_pixel_icon(PackedStringArray([
+		"....o....",
+		"...oHo...",
+		"..oHggo..",
+		"ooHggggoo",
+		"ooHggddoo",
+		"..ogddo..",
+		"...odo...",
+		"....o....",
+	]), {
+		"o": Color(0.24, 0.14, 0.04, 1.0),
+		"H": Color(1.0, 0.96, 0.74, 1.0),
+		"g": Color(0.94, 0.74, 0.28, 1.0),
+		"d": Color(0.72, 0.48, 0.14, 1.0),
+	})
+
+
 func _build_ui() -> void:
+	_init_pixel_icons()
 	# Light subtle atmospheric tint so the game world remains clearly visible behind the bust
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -464,15 +519,15 @@ func _build_ui() -> void:
 	)
 	add_child(dim)
 
-	# 1) Large 32-bit Waist-Up Bust Portrait standing ABOVE the left lip of the dialogue box
+	# 1) Scaled 32-bit Character Portrait standing ABOVE the left lip of the compact bottom-middle box
 	_bust_rect = TextureRect.new()
-	_bust_rect.anchor_left = 0.0
-	_bust_rect.anchor_right = 0.0
+	_bust_rect.anchor_left = 0.5
+	_bust_rect.anchor_right = 0.5
 	_bust_rect.anchor_top = 1.0
 	_bust_rect.anchor_bottom = 1.0
-	_bust_rect.offset_left = 18.0
-	_bust_rect.offset_right = 126.0
-	_bust_rect.offset_top = -212.0
+	_bust_rect.offset_left = -196.0
+	_bust_rect.offset_right = -124.0
+	_bust_rect.offset_top = -164.0
 	_bust_rect.offset_bottom = -92.0
 	_bust_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_bust_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -480,16 +535,16 @@ func _build_ui() -> void:
 	_bust_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_bust_rect)
 
-	# 2) Wide Bottom Dialogue Box (Fields of Mistria proportions on 640x360)
+	# 2) Compact Bottom-Middle Parchment Dialogue Box (384x76 centered on 640x360)
 	var frame := PanelContainer.new()
-	frame.anchor_left = 0.0
-	frame.anchor_right = 1.0
+	frame.anchor_left = 0.5
+	frame.anchor_right = 0.5
 	frame.anchor_top = 1.0
 	frame.anchor_bottom = 1.0
-	frame.offset_left = 12.0
-	frame.offset_right = -12.0
-	frame.offset_top = -94.0
-	frame.offset_bottom = -8.0
+	frame.offset_left = -192.0
+	frame.offset_right = 192.0
+	frame.offset_top = -86.0
+	frame.offset_bottom = -10.0
 	UiTheme.apply_to_control(frame)
 	frame.add_theme_stylebox_override("panel", _make_mistria_box_style())
 	frame.gui_input.connect(func(ev: InputEvent) -> void:
@@ -501,18 +556,18 @@ func _build_ui() -> void:
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 4)
+	col.add_theme_constant_override("separation", 3)
 	frame.add_child(col)
 
 	_body_lbl = Label.new()
 	_body_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_body_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_body_lbl.add_theme_font_size_override("font_size", 6)
-	_body_lbl.add_theme_color_override("font_color", Color(0.95, 0.94, 0.90, 1.0))
-	_body_lbl.add_theme_color_override("font_shadow_color", Color(0.03, 0.05, 0.10, 0.95))
-	_body_lbl.add_theme_constant_override("shadow_offset_x", 1)
+	_body_lbl.add_theme_color_override("font_color", Color(0.17, 0.11, 0.07, 1.0))
+	_body_lbl.add_theme_color_override("font_shadow_color", Color(0.98, 0.94, 0.84, 0.45))
+	_body_lbl.add_theme_constant_override("shadow_offset_x", 0)
 	_body_lbl.add_theme_constant_override("shadow_offset_y", 1)
-	_body_lbl.add_theme_constant_override("line_spacing", 3)
+	_body_lbl.add_theme_constant_override("line_spacing", 2)
 	col.add_child(_body_lbl)
 
 	var footer := HBoxContainer.new()
@@ -522,25 +577,22 @@ func _build_ui() -> void:
 	_status_lbl = Label.new()
 	_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status_lbl.add_theme_font_size_override("font_size", 4)
-	_status_lbl.add_theme_color_override("font_color", Color(0.94, 0.82, 0.48, 1.0))
-	_status_lbl.add_theme_color_override("font_shadow_color", Color(0.03, 0.04, 0.08, 0.95))
-	_status_lbl.add_theme_constant_override("shadow_offset_x", 1)
-	_status_lbl.add_theme_constant_override("shadow_offset_y", 1)
+	_status_lbl.add_theme_color_override("font_color", Color(0.42, 0.24, 0.12, 1.0))
 	footer.add_child(_status_lbl)
 
 	_btn_row = HBoxContainer.new()
 	_btn_row.add_theme_constant_override("separation", 4)
 	footer.add_child(_btn_row)
 
-	# 3) Tucked Top-Left Nameplate Pill Tab ([♥] Name) overlapping the top lip of the box
+	# 3) Tucked Top-Left Nameplate Pill Tab ([♥] Name) sitting cleanly above the box top lip
 	var name_pill := PanelContainer.new()
-	name_pill.anchor_left = 0.0
-	name_pill.anchor_right = 0.0
+	name_pill.anchor_left = 0.5
+	name_pill.anchor_right = 0.5
 	name_pill.anchor_top = 1.0
 	name_pill.anchor_bottom = 1.0
-	name_pill.offset_left = 18.0
-	name_pill.offset_top = -104.0
-	name_pill.offset_bottom = -88.0
+	name_pill.offset_left = -184.0
+	name_pill.offset_top = -102.0
+	name_pill.offset_bottom = -85.0
 	UiTheme.apply_to_control(name_pill)
 	name_pill.add_theme_stylebox_override("panel", _make_name_pill_style())
 	name_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -551,49 +603,78 @@ func _build_ui() -> void:
 	np_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_pill.add_child(np_row)
 
-	_name_icon_lbl = Label.new()
-	_name_icon_lbl.text = "♥"
-	_name_icon_lbl.add_theme_font_size_override("font_size", 6)
-	_name_icon_lbl.add_theme_color_override("font_color", Color(0.76, 0.22, 0.24, 1.0))
-	np_row.add_child(_name_icon_lbl)
+	_name_icon_rect = TextureRect.new()
+	_name_icon_rect.texture = _tex_heart_full
+	_name_icon_rect.custom_minimum_size = Vector2(9.0, 8.0)
+	_name_icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_name_icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_name_icon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_name_icon_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_name_icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	np_row.add_child(_name_icon_rect)
 
 	_name_lbl = Label.new()
 	_name_lbl.text = "Lyraen"
 	_name_lbl.add_theme_font_size_override("font_size", 6)
-	_name_lbl.add_theme_color_override("font_color", Color(0.14, 0.14, 0.18, 1.0))
+	_name_lbl.add_theme_color_override("font_color", Color(0.18, 0.11, 0.07, 1.0))
 	np_row.add_child(_name_lbl)
 
-	# 4) Top-Right Affinity / Role Pill tucked on top-right lip
+	# 4) Top-Right Affinity / Role Pill sitting cleanly above the box top lip (never overlaps text)
 	_hearts_pill = PanelContainer.new()
-	_hearts_pill.anchor_left = 1.0
-	_hearts_pill.anchor_right = 1.0
+	_hearts_pill.anchor_left = 0.5
+	_hearts_pill.anchor_right = 0.5
 	_hearts_pill.anchor_top = 1.0
 	_hearts_pill.anchor_bottom = 1.0
-	_hearts_pill.offset_left = -196.0
-	_hearts_pill.offset_right = -18.0
-	_hearts_pill.offset_top = -103.0
-	_hearts_pill.offset_bottom = -89.0
+	_hearts_pill.offset_left = 36.0
+	_hearts_pill.offset_right = 184.0
+	_hearts_pill.offset_top = -102.0
+	_hearts_pill.offset_bottom = -85.0
 	UiTheme.apply_to_control(_hearts_pill)
 	_hearts_pill.add_theme_stylebox_override("panel", _make_hearts_pill_style())
 	_hearts_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hearts_pill)
 
+	var hp_row := HBoxContainer.new()
+	hp_row.alignment = BoxContainer.ALIGNMENT_END
+	hp_row.add_theme_constant_override("separation", 4)
+	hp_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hearts_pill.add_child(hp_row)
+
 	_hearts_lbl = Label.new()
 	_hearts_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_hearts_lbl.add_theme_font_size_override("font_size", 5)
-	_hearts_lbl.add_theme_color_override("font_color", Color(0.92, 0.50, 0.52, 1.0))
-	_hearts_pill.add_child(_hearts_lbl)
+	_hearts_lbl.add_theme_color_override("font_color", Color(0.92, 0.85, 0.70, 1.0))
+	hp_row.add_child(_hearts_lbl)
+
+	_hearts_row = HBoxContainer.new()
+	_hearts_row.add_theme_constant_override("separation", 2)
+	_hearts_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_hearts_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_row.add_child(_hearts_row)
+
+	_heart_rects.clear()
+	for _i in range(5):
+		var hr := TextureRect.new()
+		hr.texture = _tex_heart_empty
+		hr.custom_minimum_size = Vector2(9.0, 8.0)
+		hr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		hr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		hr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		hr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hearts_row.add_child(hr)
+		_heart_rects.append(hr)
 
 	# 5) Bottom-Right [E] Keycap Advance Indicator
 	_advance_badge = PanelContainer.new()
-	_advance_badge.anchor_left = 1.0
-	_advance_badge.anchor_right = 1.0
+	_advance_badge.anchor_left = 0.5
+	_advance_badge.anchor_right = 0.5
 	_advance_badge.anchor_top = 1.0
 	_advance_badge.anchor_bottom = 1.0
-	_advance_badge.offset_left = -30.0
-	_advance_badge.offset_right = -17.0
-	_advance_badge.offset_top = -28.0
-	_advance_badge.offset_bottom = -14.0
+	_advance_badge.offset_left = 166.0
+	_advance_badge.offset_right = 180.0
+	_advance_badge.offset_top = -31.0
+	_advance_badge.offset_bottom = -18.0
 	UiTheme.apply_to_control(_advance_badge)
 	_advance_badge.add_theme_stylebox_override("panel", _make_keycap_style())
 	_advance_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -604,7 +685,7 @@ func _build_ui() -> void:
 	_advance_lbl.text = "E"
 	_advance_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_advance_lbl.add_theme_font_size_override("font_size", 5)
-	_advance_lbl.add_theme_color_override("font_color", Color(0.10, 0.12, 0.18, 1.0))
+	_advance_lbl.add_theme_color_override("font_color", Color(0.98, 0.94, 0.82, 1.0))
 	_advance_badge.add_child(_advance_lbl)
 
 

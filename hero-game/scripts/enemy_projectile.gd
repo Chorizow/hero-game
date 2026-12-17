@@ -19,11 +19,36 @@ var _reflected: bool = false
 
 
 func _ready() -> void:
+	add_to_group("enemy_projectile")
 	TextureLoader.ensure_texture(_visual, "res://assets/textures/projectile.png")
 	rotation = direction.angle()
 	z_index = 15
 	area_entered.connect(_on_area_entered)
 	body_entered.connect(_on_body_entered)
+
+
+func is_threatening(target_pos: Vector2, max_dist: float = 128.0) -> bool:
+	if _reflected:
+		return false
+	var to_target: Vector2 = target_pos - global_position
+	var dist: float = to_target.length()
+	if dist > max_dist or dist < 1.0:
+		return false
+	var dir_norm: Vector2 = direction.normalized()
+	var along: float = to_target.dot(dir_norm)
+	if along <= -4.0:
+		return false
+	var perp: float = absf(to_target.cross(dir_norm))
+	if perp > 16.0:
+		return false
+	var tti: float = along / maxf(40.0, speed)
+	return tti <= 0.32
+
+
+func deflect_by_parry(parrier: Node2D) -> void:
+	if _reflected:
+		return
+	_reflect(parrier)
 
 
 func _physics_process(delta: float) -> void:
@@ -54,6 +79,7 @@ func _on_area_entered(area: Area2D) -> void:
 
 func _reflect(parrier: Node2D) -> void:
 	_reflected = true
+	remove_from_group("enemy_projectile")
 	_age = 0.0
 	if shooter != null and is_instance_valid(shooter):
 		direction = (shooter.global_position - global_position).normalized()

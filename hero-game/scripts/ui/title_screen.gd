@@ -31,6 +31,8 @@ var _slot_list_box: VBoxContainer = null
 var _slot_mode: String = "load"
 var _continue_btn: Button = null
 var _continue_sub_lbl: Label = null
+var _fade_veil: ColorRect = null
+var _is_transitioning: bool = false
 
 
 func _ready() -> void:
@@ -63,6 +65,7 @@ func _ready() -> void:
 
 	_build_ui()
 	_refresh_continue_button()
+	_play_opening_transition()
 
 
 func _process(delta: float) -> void:
@@ -88,34 +91,14 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	var w: float = size.x if size.x > 10.0 else 640.0
 	var h: float = size.y if size.y > 10.0 else 360.0
-	var pulse: float = 0.88 + 0.12 * sin(_anim_t * 2.2)
 
-	# 1) Full-bleed panoramic Continent & Hero key art with subtle parallax overscan
-	if _key_art_tex != null:
-		var pad_x: float = 10.0
-		var pad_y: float = 6.0
-		var art_rect := Rect2(
-			Vector2(-pad_x, -pad_y) + _parallax_offset,
-			Vector2(w + pad_x * 2.0, h + pad_y * 2.0)
-		)
-		draw_texture_rect(_key_art_tex, art_rect, false)
-	else:
-		draw_rect(Rect2(0, 0, w, h), Color(0.05, 0.04, 0.08, 1.0))
+	# Pure pitch-black Dark Souls style opening void
+	draw_rect(Rect2(0.0, 0.0, w, h), Color(0.0, 0.0, 0.0, 1.0))
 
-	# 2) Subtle eclipse pulse shimmer over the upper-left eclipse sun
-	var eclipse_c := Vector2(w * 0.362, h * 0.132) + _parallax_offset * 0.85
-	PixelDraw.draw_pixel_diamond(self, eclipse_c, 30.0 * pulse, Color(1.0, 0.72, 0.32, 0.07), 2.0)
-
-	# 3) Soft central atmospheric scrim so centered title & buttons pop cleanly without hiding the art
-	var scrim_w: float = 216.0
-	draw_rect(Rect2((w - scrim_w) * 0.5, 0.0, scrim_w, h), Color(0.03, 0.02, 0.05, 0.24))
-	draw_rect(Rect2(0.0, 0.0, w, 58.0), Color(0.03, 0.02, 0.05, 0.30))
-	draw_rect(Rect2(0.0, h - 22.0, w, 22.0), Color(0.03, 0.02, 0.05, 0.42))
-
-	# 4) Rising cinder embers & drifting ash particles across the scene
+	# Subtle rising bonfire cinders drifting through the darkness
 	for e in _embers:
 		var sz: float = float(e["size"])
-		var col: Color = Color(1.0, 0.62, 0.24, 0.88) if bool(e["hot"]) else Color(0.92, 0.84, 0.74, 0.42)
+		var col: Color = Color(0.95, 0.52, 0.18, 0.48) if bool(e["hot"]) else Color(0.76, 0.70, 0.62, 0.22)
 		draw_rect(Rect2(Vector2(floorf(float(e["x"])), floorf(float(e["y"]))), Vector2(sz, sz)), col)
 
 
@@ -250,10 +233,10 @@ func _build_ui() -> void:
 
 	_slot_panel = PanelContainer.new()
 	_slot_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_slot_panel.offset_left = -158.0
-	_slot_panel.offset_top = -82.0
-	_slot_panel.offset_right = 158.0
-	_slot_panel.offset_bottom = 82.0
+	_slot_panel.offset_left = -184.0
+	_slot_panel.offset_top = -103.0
+	_slot_panel.offset_right = 184.0
+	_slot_panel.offset_bottom = 103.0
 	UiTheme.apply_to_control(_slot_panel)
 	_slot_panel.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
 	_slot_panel.visible = false
@@ -272,7 +255,7 @@ func _build_ui() -> void:
 	_slot_title_lbl = Label.new()
 	_slot_title_lbl.text = "SELECT SAVE SLOT"
 	_slot_title_lbl.add_theme_font_size_override("font_size", 6)
-	_slot_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.48, 1.0))
+	_slot_title_lbl.add_theme_color_override("font_color", Color(0.22, 0.13, 0.08, 1.0))
 	_slot_title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp_hdr.add_child(_slot_title_lbl)
 
@@ -313,13 +296,47 @@ func _refresh_continue_button() -> void:
 		_continue_sub_lbl.visible = false
 
 
+func _play_opening_transition() -> void:
+	_fade_veil = ColorRect.new()
+	_fade_veil.name = "TransitionVeil"
+	_fade_veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade_veil.color = Color(0.0, 0.0, 0.0, 1.0)
+	_fade_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fade_veil.z_index = 200
+	add_child(_fade_veil)
+	var tw := create_tween()
+	tw.tween_interval(0.28)
+	tw.tween_property(_fade_veil, "color:a", 0.0, 1.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+
+
+func _transition_to_scene(target_path: String, fade_dur: float = 1.05) -> void:
+	if _is_transitioning:
+		return
+	_is_transitioning = true
+	if _fade_veil == null or not is_instance_valid(_fade_veil):
+		_fade_veil = ColorRect.new()
+		_fade_veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_fade_veil.color = Color(0.0, 0.0, 0.0, 0.0)
+		_fade_veil.z_index = 200
+		add_child(_fade_veil)
+	_fade_veil.mouse_filter = Control.MOUSE_FILTER_STOP
+	var tw := create_tween()
+	tw.tween_property(_fade_veil, "color:a", 1.0, fade_dur).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_interval(0.18)
+	tw.tween_callback(func() -> void:
+		get_tree().change_scene_to_file(target_path)
+	)
+
+
 func _on_continue_pressed() -> void:
+	if _is_transitioning:
+		return
 	var recent := SaveManager.get_most_recent_slot()
 	if recent <= 0:
 		return
 	SfxPlayer.play(self, "quest", 0.03)
 	if SaveManager.load_slot(recent):
-		get_tree().change_scene_to_file(GAME_SCENE_PATH)
+		_transition_to_scene(GAME_SCENE_PATH, 1.10)
 
 
 func _on_new_journey_pressed() -> void:
@@ -390,13 +407,15 @@ func _rebuild_slot_list() -> void:
 
 
 func _on_slot_selected(slot_idx: int) -> void:
+	if _is_transitioning:
+		return
 	SfxPlayer.play(self, "quest", 0.03)
 	if _slot_mode == "new":
 		SaveManager.start_new_game(slot_idx)
-		get_tree().change_scene_to_file(CUSTOMIZER_SCENE_PATH)
+		_transition_to_scene(CUSTOMIZER_SCENE_PATH, 0.90)
 	else:
 		if SaveManager.load_slot(slot_idx):
-			get_tree().change_scene_to_file(GAME_SCENE_PATH)
+			_transition_to_scene(GAME_SCENE_PATH, 1.10)
 
 
 func _on_slot_deleted(slot_idx: int) -> void:

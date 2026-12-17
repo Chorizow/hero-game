@@ -13,6 +13,7 @@ const HealthScript = preload("res://scripts/components/health_component.gd")
 const HurtboxScript = preload("res://scripts/components/hurtbox_component.gd")
 const PostureScript = preload("res://scripts/components/posture_component.gd")
 const StatusEffectScript = preload("res://scripts/components/status_effect_component.gd")
+const TelegraphOverlayScript = preload("res://scripts/vfx/telegraph_overlay.gd")
 const EnemyProjScene = preload("res://scenes/projectiles/enemy_projectile.tscn")
 
 var archetype: String = "pyromancer" # pyromancer, shieldbearer, miniboss
@@ -38,6 +39,7 @@ var _strafe_sign: float = 1.0
 var _stun_timer: float = 0.0
 var _flash_timer: float = 0.0
 var _anim_t: float = 0.0
+var _stomp_telegraph: Node2D = null
 
 
 func _ready() -> void:
@@ -133,10 +135,17 @@ func modify_incoming_damage(amount: int) -> int:
 	return maxi(1, int(roundf(float(amount) * mult)))
 
 
+func _clear_stomp_telegraph() -> void:
+	if _stomp_telegraph != null and is_instance_valid(_stomp_telegraph):
+		_stomp_telegraph.queue_free()
+	_stomp_telegraph = null
+
+
 func apply_stun(duration: float, _source: Node2D = null) -> void:
 	_stun_timer = maxf(_stun_timer, duration)
 	_windup = 0.0
 	_pending_move = ""
+	_clear_stomp_telegraph()
 	CombatVfx.spawn_popup(get_parent(), global_position, "STUNNED!", Color(1.0, 0.9, 0.42, 1.0))
 
 
@@ -146,14 +155,36 @@ func is_telegraphing() -> bool:
 
 func is_parryable_now() -> bool:
 	if archetype == "shieldbearer":
-		return _windup > 0.0 and _windup <= 0.44
+		return _windup > 0.0 and _windup <= 0.34
 	if archetype == "miniboss":
-		return _pending_move == "cone_cleave" and _windup > 0.0 and _windup <= 0.44
+		return _pending_move == "cone_cleave" and _windup > 0.0 and _windup <= 0.34
 	return false
 
 
 func is_unblockable_now() -> bool:
-	return archetype == "miniboss" and _pending_move == "jump_stomp" and _windup > 0.0 and _windup <= 0.48
+	return archetype == "miniboss" and _pending_move == "jump_stomp" and _windup > 0.0 and _windup <= 0.38
+
+
+func will_hit_point(world_pos: Vector2) -> bool:
+	if _windup <= 0.0:
+		return false
+	match _pending_move:
+		"jump_stomp":
+			return _jump_target.distance_to(world_pos) <= 64.0
+		"cone_cleave":
+			var rel: Vector2 = world_pos - global_position
+			var d: float = rel.length()
+			return d <= 70.0 and (d < 0.01 or (rel / d).dot(_facing) >= cos(0.78))
+		"shield_bash":
+			var rel_s: Vector2 = world_pos - global_position
+			var ds: float = rel_s.length()
+			return ds <= 44.0 and (ds < 0.01 or (rel_s / ds).dot(_facing) >= cos(0.64))
+		"multi_beam":
+			var rel_b: Vector2 = world_pos - global_position
+			var db: float = rel_b.length()
+			return db <= 140.0 and (db < 0.01 or (rel_b / db).dot(_facing) >= cos(0.46))
+		_:
+			return false
 
 
 func get_telegraph_direction() -> Vector2:
@@ -181,7 +212,7 @@ func _physics_process(delta: float) -> void:
 		spd_mod = float(se.get_speed_multiplier())
 
 	var target := _find_nearest_party()
-	if _stun_timer > 0.0 or target == null:
+	if _stun_timer > 0.0 or target == null or _is_entry_grace_active():
 		velocity = _knockback
 		move_and_slide()
 		_update_visual()
@@ -198,9 +229,12 @@ func _physics_process(delta: float) -> void:
 			var prog: float = clampf(1.0 - (_windup / maxf(0.05, _jump_total_t)), 0.0, 1.0)
 			var desired := _jump_origin.lerp(_jump_target, prog)
 			velocity = (desired - global_position) / maxf(0.016, delta)
+			if _stomp_telegraph != null and is_instance_valid(_stomp_telegraph):
+				_stomp_telegraph.update_state(prog, false, is_unblockable_now())
 		else:
 			velocity = _knockback * 0.35
 		if _windup <= 0.0:
+			_clear_stomp_telegraph()
 			_execute_attack(target)
 	elif dist <= aggro_range:
 		if archetype == "pyromancer":
@@ -244,7 +278,7 @@ func _begin_windup(target: Node2D) -> void:
 			_pending_move = "multi_beam"
 			_windup = 0.62
 			_attack_cd = 2.35
-			CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 138.0, 0.42, Color(1.0, 0.48, 0.16, 0.42), 0.60)
+			CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 138.0, 0.42, Color(1.0, 0.48, 0.16, 0.42), 0.60, self)
 		else:
 			_pending_move = "miasma_orb"
 			_windup = 0.46
@@ -259,19 +293,24 @@ func _begin_windup(target: Node2D) -> void:
 			_jump_origin = global_position
 			var to_tar := target.global_position - global_position
 			_jump_target = global_position + to_tar.limit_length(96.0)
-			CombatVfx.spawn_ring(world, _jump_target, Color(1.0, 0.28, 0.22, 0.88), 16.0, 68.0, 0.56)
+			_clear_stomp_telegraph()
+			if world != null:
+				_stomp_telegraph = TelegraphOverlayScript.new()
+				_stomp_telegraph.global_position = _jump_target
+				world.add_child(_stomp_telegraph)
+				_stomp_telegraph.show_circle(62.0, Color(1.0, 0.26, 0.20, 1.0), true)
 			CombatVfx.spawn_popup(world, global_position + Vector2(0, -18), "LEAP STOMP!", Color(1.0, 0.46, 0.24, 1.0))
 		else:
 			_pending_move = "cone_cleave"
 			_windup = 0.54
 			_attack_cd = 1.75
-			CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 68.0, 0.72, Color(1.0, 0.36, 0.20, 0.45), 0.52)
+			CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 68.0, 0.72, Color(1.0, 0.36, 0.20, 0.45), 0.52, self)
 			CombatVfx.spawn_popup(world, global_position + Vector2(0, -18), "HEAVY CLEAVE!", Color(1.0, 0.78, 0.32, 1.0))
 	else:
 		_pending_move = "shield_bash"
 		_windup = 0.44
 		_attack_cd = 1.45
-		CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 42.0, 0.58, Color(0.55, 0.85, 1.0, 0.42), 0.42)
+		CombatVfx.spawn_cone_telegraph(world, global_position, _facing, 42.0, 0.58, Color(0.55, 0.85, 1.0, 0.42), 0.42, self)
 
 
 func _execute_attack(target: Node2D) -> void:
@@ -394,9 +433,19 @@ func _update_visual() -> void:
 	_sprite.position.y = -4.0 - jump_arc - (absf(sin(_anim_t)) * 1.4 if velocity.length() > 10.0 and jump_arc <= 0.1 else 0.0)
 
 
+func _is_entry_grace_active() -> bool:
+	var root: Node = get_tree().current_scene if get_tree() != null else null
+	var drm: Node = root.get_node_or_null("DungeonRunManager") if root != null else null
+	return drm != null and drm.has_method("is_room_entry_grace_active") and bool(drm.is_room_entry_grace_active())
+
+
 func _on_hurt(amount: int, kb: Vector2, _src: Node2D) -> void:
 	_knockback = kb * (0.45 if archetype == "miniboss" else 0.85)
 	_flash_timer = 0.12
+	var root: Node = get_tree().current_scene if get_tree() != null else null
+	var drm: Node = root.get_node_or_null("DungeonRunManager") if root != null else null
+	if drm != null and drm.has_method("end_room_entry_grace"):
+		drm.end_room_entry_grace()
 	CombatVfx.spawn_popup(get_parent(), global_position, "-%d" % amount, Color(1.0, 0.88, 0.52, 1.0))
 
 
@@ -407,5 +456,6 @@ func _on_hp_changed(cur: int, mx: int) -> void:
 
 
 func _on_died() -> void:
+	_clear_stomp_telegraph()
 	CombatVfx.spawn_ring(get_parent(), global_position, Color(1.4, 0.65, 0.35, 0.85), 6.0, 32.0, 0.24)
 	queue_free()

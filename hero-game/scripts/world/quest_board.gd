@@ -9,6 +9,8 @@ const InteractFocus = preload("res://scripts/world/interact_focus.gd")
 @export var interact_radius: float = 36.0
 
 var _marker: Node2D = null
+var _key_prompt: Control = null
+var _interacted_once: bool = false
 
 @onready var _visual: Sprite2D = $Visual
 @onready var _prompt: Label = $PromptLabel
@@ -19,7 +21,10 @@ func _ready() -> void:
 	TextureLoader.ensure_texture(_visual, "res://assets/textures/quest_board.png")
 	UiTheme.apply_to_control(_prompt)
 	WorldShadow.attach(self, 7.5, 3.0, 6.5)
-	_prompt.visible = false
+	if _prompt != null:
+		_prompt.visible = false
+	_key_prompt = UiTheme.create_keycap_prompt(self, -26.0, "E", 48)
+	_key_prompt.visible = false
 
 	_marker = Node2D.new()
 	_marker.set_script(QuestMarkerScript)
@@ -37,6 +42,7 @@ func get_interact_radius() -> float:
 
 
 func interact() -> void:
+	_interacted_once = true
 	var world := get_parent()
 	if world != null:
 		var menu: Node = world.get_node_or_null("QuestBoardMenu")
@@ -69,9 +75,13 @@ func _refresh_marker() -> void:
 		_marker.visible = true
 		_marker.marker_kind = "available"
 	else:
-		_marker.visible = false
+		_marker.visible = not _interacted_once
+		_marker.marker_kind = "available"
 
 
 func _process(_delta: float) -> void:
+	var is_foc: bool = InteractFocus.is_focused_target(self)
+	if _key_prompt != null:
+		_key_prompt.visible = is_foc
 	if _prompt != null:
-		_prompt.visible = InteractFocus.is_focused_target(self)
+		_prompt.visible = false

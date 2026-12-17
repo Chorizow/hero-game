@@ -95,10 +95,10 @@ func _build_ui() -> void:
 
 	_panel = PanelContainer.new()
 	_panel.set_anchors_preset(Control.PRESET_CENTER)
-	_panel.offset_left = -156.0
-	_panel.offset_top = -104.0
-	_panel.offset_right = 156.0
-	_panel.offset_bottom = 104.0
+	_panel.offset_left = -188.0
+	_panel.offset_top = -118.0
+	_panel.offset_right = 188.0
+	_panel.offset_bottom = 118.0
 	UiTheme.apply_to_control(_panel)
 	_panel.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
 	add_child(_panel)
@@ -108,18 +108,18 @@ func _build_ui() -> void:
 	_panel.add_child(inner_page)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 5)
+	vbox.add_theme_constant_override("separation", 6)
 	inner_page.add_child(vbox)
 
 	# Header
 	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 4)
+	header.add_theme_constant_override("separation", 6)
 	vbox.add_child(header)
 
 	var title := Label.new()
 	title.text = "SETTINGS"
 	title.add_theme_font_size_override("font_size", 6)
-	title.add_theme_color_override("font_color", Color(1.0, 0.90, 0.48, 1.0))
+	title.add_theme_color_override("font_color", Color(0.32, 0.13, 0.05, 1.0))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 
@@ -130,7 +130,7 @@ func _build_ui() -> void:
 
 	# Tab Row
 	var tab_row := HBoxContainer.new()
-	tab_row.add_theme_constant_override("separation", 4)
+	tab_row.add_theme_constant_override("separation", 6)
 	vbox.add_child(tab_row)
 	_tab_gen_btn = Button.new()
 	_tab_gen_btn.text = "DISPLAY"
@@ -147,11 +147,20 @@ func _build_ui() -> void:
 	# Scroll Body
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	vbox.add_child(scroll)
+
+	var scroll_pad := MarginContainer.new()
+	scroll_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll_pad.add_theme_constant_override("margin_left", 2)
+	scroll_pad.add_theme_constant_override("margin_right", 8)
+	scroll_pad.add_theme_constant_override("margin_top", 2)
+	scroll_pad.add_theme_constant_override("margin_bottom", 2)
+	scroll.add_child(scroll_pad)
 
 	var body_holder := VBoxContainer.new()
 	body_holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(body_holder)
+	scroll_pad.add_child(body_holder)
 
 	_general_box = VBoxContainer.new()
 	_general_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -300,49 +309,50 @@ func _build_general_tab() -> void:
 func _build_controls_tab() -> void:
 	_rebind_status = Label.new()
 	_rebind_status.text = "CLICK SLOT • KEY/MB • BKSP CLEAR"
-	_rebind_status.add_theme_color_override("font_color", Color(0.95, 0.88, 0.56, 1.0))
+	_rebind_status.add_theme_color_override("font_color", Color(0.42, 0.22, 0.06, 1.0))
 	_controls_box.add_child(_rebind_status)
 
 	var hdr := HBoxContainer.new()
-	hdr.add_theme_constant_override("separation", 4)
+	hdr.add_theme_constant_override("separation", 6)
 	_controls_box.add_child(hdr)
 	var h0 := Label.new()
 	h0.text = "ACTION"
 	h0.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h0.add_theme_color_override("font_color", Color(0.75, 0.68, 0.52, 1.0))
+	h0.add_theme_color_override("font_color", Color(0.36, 0.22, 0.12, 1.0))
 	hdr.add_child(h0)
 	var h1 := Label.new()
 	h1.text = "BIND 1"
-	h1.custom_minimum_size = Vector2(56, 0)
+	h1.custom_minimum_size = Vector2(60, 0)
 	h1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	h1.add_theme_color_override("font_color", Color(0.75, 0.68, 0.52, 1.0))
+	h1.add_theme_color_override("font_color", Color(0.36, 0.22, 0.12, 1.0))
 	hdr.add_child(h1)
 	var h2 := Label.new()
 	h2.text = "BIND 2"
-	h2.custom_minimum_size = Vector2(56, 0)
+	h2.custom_minimum_size = Vector2(60, 0)
 	h2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	h2.add_theme_color_override("font_color", Color(0.75, 0.68, 0.52, 1.0))
+	h2.add_theme_color_override("font_color", Color(0.36, 0.22, 0.12, 1.0))
 	hdr.add_child(h2)
 
 	_rebind_buttons.clear()
 	for entry in GameSettings.REBINDABLE_ACTIONS:
 		var act := String(entry["action"])
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 4)
+		row.add_theme_constant_override("separation", 6)
 		_controls_box.add_child(row)
 
 		var lbl := Label.new()
 		lbl.text = String(entry["label"])
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lbl.add_theme_color_override("font_color", Color(0.18, 0.11, 0.06, 1.0))
 		row.add_child(lbl)
 
 		var b0 := Button.new()
-		b0.custom_minimum_size = Vector2(56, 0)
+		b0.custom_minimum_size = Vector2(60, 0)
 		b0.pressed.connect(_start_rebind.bind(act, 0))
 		row.add_child(b0)
 
 		var b1 := Button.new()
-		b1.custom_minimum_size = Vector2(56, 0)
+		b1.custom_minimum_size = Vector2(60, 0)
 		b1.pressed.connect(_start_rebind.bind(act, 1))
 		row.add_child(b1)
 
@@ -359,24 +369,29 @@ func _start_rebind(action_name: String, slot: int) -> void:
 
 func _add_stepper_row(parent: VBoxContainer, title_txt: String, on_minus: Callable, on_plus: Callable) -> Label:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
+	row.add_theme_constant_override("separation", 6)
 	parent.add_child(row)
 	var lbl := Label.new()
 	lbl.text = title_txt
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_color_override("font_color", Color(0.20, 0.12, 0.07, 1.0))
 	row.add_child(lbl)
 	var minus_b := Button.new()
 	minus_b.text = "-"
-	minus_b.custom_minimum_size = Vector2(20, 0)
+	minus_b.custom_minimum_size = Vector2(22, 0)
 	minus_b.pressed.connect(on_minus)
 	row.add_child(minus_b)
+	var val_pill := PanelContainer.new()
+	val_pill.custom_minimum_size = Vector2(46, 0)
+	val_pill.add_theme_stylebox_override("panel", UiTheme.get_stat_pill_style())
+	row.add_child(val_pill)
 	var val_lbl := Label.new()
-	val_lbl.custom_minimum_size = Vector2(38, 0)
 	val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	row.add_child(val_lbl)
+	val_lbl.add_theme_color_override("font_color", Color(0.34, 0.15, 0.05, 1.0))
+	val_pill.add_child(val_lbl)
 	var plus_b := Button.new()
 	plus_b.text = "+"
-	plus_b.custom_minimum_size = Vector2(20, 0)
+	plus_b.custom_minimum_size = Vector2(22, 0)
 	plus_b.pressed.connect(on_plus)
 	row.add_child(plus_b)
 	return val_lbl

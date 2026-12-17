@@ -17,10 +17,12 @@ static var _cached_tome_page: StyleBox = null
 static var _cached_slate_frame: StyleBox = null
 static var _cached_parchment_tag: StyleBox = null
 static var _cached_parchment_box: StyleBox = null
+static var _cached_parchment_card: StyleBox = null
 static var _cached_hud_frame: StyleBox = null
 static var _cached_unshaded_mat: CanvasItemMaterial = null
 static var _cached_world_tag_bg: StyleBox = null
 static var _cached_world_prompt_bg: StyleBox = null
+static var _cached_keycap_tex: Dictionary = {}
 
 
 static func _make_9slice(tex_path: String, tex_margin: float, pad_x: float, pad_y: float, fallback_bg: Color, fallback_border: Color) -> StyleBox:
@@ -129,11 +131,8 @@ static func get_rpg_theme() -> Theme:
 	theme.default_font = font
 	theme.default_font_size = 5
 
-	# 9-slice Fantasy Iron & Hammered Brass Panel (36x36, 10px ornate clasps)
-	var panel_sb: StyleBox = _make_9slice(
-		"res://assets/textures/ui/ui_frame_ornate.png", 10.0, 8.0, 7.0,
-		Color(0.15, 0.13, 0.17, 0.97), Color(0.76, 0.62, 0.36, 1.0)
-	)
+	# Default menu panel: Stitched mahogany leather-bound book cover with brass clasps
+	var panel_sb: StyleBox = get_tome_cover_style()
 	theme.set_stylebox("panel", "PanelContainer", panel_sb)
 
 	# 9-slice Sculpted Fantasy Wood & Brass Buttons (24x24, 6px corners)
@@ -159,13 +158,22 @@ static func get_rpg_theme() -> Theme:
 	theme.set_stylebox("pressed", "Button", btn_pressed)
 	theme.set_stylebox("disabled", "Button", btn_disabled)
 
-	# LineEdit pixel parchment-ink box
-	var le_sb: StyleBox = _make_9slice(
-		"res://assets/textures/ui/ui_parchment_scroll.png", 10.0, 7.0, 5.0,
-		Color(0.92, 0.86, 0.72, 1.0), Color(0.34, 0.24, 0.16, 1.0)
-	)
+	# LineEdit crisp recessed vellum input box (clean 1px sepia border, no torn overlap)
+	var le_sb := StyleBoxFlat.new()
+	le_sb.bg_color = Color(0.94, 0.89, 0.77, 1.0)
+	le_sb.border_color = Color(0.34, 0.22, 0.13, 1.0)
+	le_sb.set_border_width_all(1)
+	le_sb.set_corner_radius_all(0)
+	le_sb.anti_aliasing = false
+	le_sb.content_margin_left = 6.0
+	le_sb.content_margin_right = 6.0
+	le_sb.content_margin_top = 3.0
+	le_sb.content_margin_bottom = 3.0
+	var le_focus := le_sb.duplicate() as StyleBoxFlat
+	le_focus.border_color = Color(0.58, 0.34, 0.10, 1.0)
 	theme.set_stylebox("normal", "LineEdit", le_sb)
-	theme.set_color("font_color", "LineEdit", Color(0.16, 0.10, 0.08, 1.0))
+	theme.set_stylebox("focus", "LineEdit", le_focus)
+	theme.set_color("font_color", "LineEdit", Color(0.14, 0.09, 0.06, 1.0))
 	theme.set_color("caret_color", "LineEdit", Color(0.55, 0.16, 0.12, 1.0))
 
 	theme.set_color("font_color", "Label", Color(0.96, 0.92, 0.82, 1.0))
@@ -223,9 +231,10 @@ static func get_rpg_theme() -> Theme:
 static func get_tome_cover_style() -> StyleBox:
 	if _cached_tome_cover != null:
 		return _cached_tome_cover
+	# Weathered, stitched mahogany leather grimoire cover with tarnished gold corner clasps
 	_cached_tome_cover = _make_9slice(
-		"res://assets/textures/ui/ui_tome_cover.png", 10.0, 7.0, 7.0,
-		Color(0.32, 0.15, 0.16, 1.0), Color(0.12, 0.06, 0.08, 1.0)
+		"res://assets/textures/ui/ui_tome_cover.png", 12.0, 12.0, 11.0,
+		Color(0.24, 0.12, 0.09, 0.99), Color(0.58, 0.44, 0.24, 1.0)
 	)
 	return _cached_tome_cover
 
@@ -233,9 +242,10 @@ static func get_tome_cover_style() -> StyleBox:
 static func get_tome_page_style() -> StyleBox:
 	if _cached_tome_page != null:
 		return _cached_tome_page
+	# Tattered, deckled, ripped ancient parchment page with generous inner margins clear of ripped edges
 	_cached_tome_page = _make_9slice(
-		"res://assets/textures/ui/ui_tome_page.png", 10.0, 9.0, 8.0,
-		Color(0.22, 0.19, 0.18, 0.98), Color(0.84, 0.72, 0.48, 1.0)
+		"res://assets/textures/ui/ui_tome_page.png", 12.0, 16.0, 14.0,
+		Color(0.81, 0.72, 0.54, 0.99), Color(0.30, 0.20, 0.12, 1.0)
 	)
 	return _cached_tome_page
 
@@ -243,19 +253,32 @@ static func get_tome_page_style() -> StyleBox:
 static func get_parchment_dialog_style() -> StyleBox:
 	if _cached_parchment_box != null:
 		return _cached_parchment_box
+	# Roughed, ripped legendary parchment scroll with clean inner padding clear of jagged border
 	_cached_parchment_box = _make_9slice(
-		"res://assets/textures/ui/ui_parchment_scroll.png", 10.0, 10.0, 8.0,
-		Color(0.91, 0.85, 0.71, 0.99), Color(0.28, 0.18, 0.12, 1.0)
+		"res://assets/textures/ui/ui_parchment_scroll.png", 12.0, 15.0, 12.0,
+		Color(0.82, 0.73, 0.55, 0.99), Color(0.28, 0.18, 0.10, 1.0)
 	)
 	return _cached_parchment_box
+
+
+static func get_parchment_card_style() -> StyleBox:
+	if _cached_parchment_card != null:
+		return _cached_parchment_card
+	# Compact weathered parchment inset card with generous padding clear of torn pixel notches
+	_cached_parchment_card = _make_9slice(
+		"res://assets/textures/ui/ui_parchment_card.png", 8.0, 11.0, 9.0,
+		Color(0.76, 0.67, 0.49, 0.98), Color(0.34, 0.22, 0.13, 1.0)
+	)
+	return _cached_parchment_card
 
 
 static func get_slate_frame_style() -> StyleBox:
 	if _cached_slate_frame != null:
 		return _cached_slate_frame
+	# Weathered dark walnut/iron inset with tarnished brass corners
 	_cached_slate_frame = _make_9slice(
-		"res://assets/textures/ui/ui_frame_ornate.png", 10.0, 12.0, 10.0,
-		Color(0.14, 0.12, 0.15, 0.97), Color(0.68, 0.56, 0.36, 1.0)
+		"res://assets/textures/ui/ui_slate_frame.png", 8.0, 9.0, 8.0,
+		Color(0.16, 0.11, 0.08, 0.98), Color(0.54, 0.41, 0.25, 0.95)
 	)
 	return _cached_slate_frame
 
@@ -263,16 +286,17 @@ static func get_slate_frame_style() -> StyleBox:
 static func get_stat_pill_style() -> StyleBox:
 	if _cached_stat_pill != null:
 		return _cached_stat_pill
+	# Crisp recessed vellum pill (clean 1px sepia border so small stat text is never clipped by torn edges)
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.09, 0.08, 0.12, 0.96)
-	sb.border_color = Color(0.56, 0.46, 0.28, 0.95)
+	sb.bg_color = Color(0.87, 0.80, 0.65, 0.96)
+	sb.border_color = Color(0.44, 0.30, 0.18, 0.90)
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(0)
 	sb.anti_aliasing = false
-	sb.content_margin_left = 7.0
-	sb.content_margin_right = 7.0
-	sb.content_margin_top = 4.0
-	sb.content_margin_bottom = 4.0
+	sb.content_margin_left = 6.0
+	sb.content_margin_right = 6.0
+	sb.content_margin_top = 3.0
+	sb.content_margin_bottom = 3.0
 	_cached_stat_pill = sb
 	return _cached_stat_pill
 
@@ -280,20 +304,63 @@ static func get_stat_pill_style() -> StyleBox:
 static func get_parchment_tag_style() -> StyleBox:
 	if _cached_parchment_tag != null:
 		return _cached_parchment_tag
-	_cached_parchment_tag = _make_9slice(
-		"res://assets/textures/ui/ui_parchment_scroll.png", 8.0, 6.0, 4.0,
-		Color(0.90, 0.84, 0.68, 1.0), Color(0.42, 0.30, 0.18, 1.0)
-	)
+	# Crisp 1px sepia-framed parchment nameplate tag
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.90, 0.83, 0.67, 1.0)
+	sb.border_color = Color(0.28, 0.18, 0.10, 1.0)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(0)
+	sb.anti_aliasing = false
+	sb.content_margin_left = 6.0
+	sb.content_margin_right = 6.0
+	sb.content_margin_top = 2.0
+	sb.content_margin_bottom = 2.0
+	_cached_parchment_tag = sb
 	return _cached_parchment_tag
 
 
 static func get_bookmark_tab_style(active: bool, accent: Color) -> StyleBox:
-	var path: String = "res://assets/textures/ui/ui_btn_hover.png" if active else "res://assets/textures/ui/ui_btn_normal.png"
-	var sb: StyleBox = _make_9slice(path, 6.0, 6.0, 4.0, accent if active else accent.darkened(0.46), Color(0.98, 0.90, 0.58, 1.0))
-	if sb is StyleBoxTexture:
-		var sbt := sb as StyleBoxTexture
-		sbt.modulate_color = accent.lightened(0.22) if active else accent.darkened(0.18)
+	# Frayed swallowtail silk ribbon bookmark tucked flush into the left leather spine
+	var tex_path: String = "res://assets/textures/ui/ui_bookmark_active.png" if active else "res://assets/textures/ui/ui_bookmark_idle.png"
+	var tex: Texture2D = TextureLoader.load_tex(tex_path)
+	if tex != null:
+		var sbt := StyleBoxTexture.new()
+		sbt.texture = tex
+		sbt.draw_center = true
+		sbt.texture_margin_left = 10.0
+		sbt.texture_margin_right = 4.0
+		sbt.texture_margin_top = 4.0
+		sbt.texture_margin_bottom = 4.0
+		sbt.content_margin_left = 9.0 if active else 7.0
+		sbt.content_margin_right = 3.0
+		sbt.content_margin_top = 3.0
+		sbt.content_margin_bottom = 3.0
+		sbt.modulate_color = accent.lightened(0.10) if active else accent.darkened(0.28)
+		return sbt
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = accent if active else accent.darkened(0.38)
+	sb.border_color = Color(0.92, 0.78, 0.42, 1.0) if active else Color(0.30, 0.20, 0.14, 0.96)
+	sb.set_border_width_all(1)
+	sb.content_margin_left = 6.0
+	sb.content_margin_right = 4.0
 	return sb
+
+
+static func get_ink_rarity_color(rarity: int) -> Color:
+	# High-contrast dark-ink rarity colors legible on aged parchment pages
+	match rarity:
+		1:
+			return Color(0.18, 0.12, 0.08, 1.0) # Common: dark espresso ink
+		2:
+			return Color(0.10, 0.36, 0.14, 1.0) # Uncommon: deep forest ink
+		3:
+			return Color(0.10, 0.24, 0.52, 1.0) # Rare: royal sapphire ink
+		4:
+			return Color(0.38, 0.12, 0.48, 1.0) # Epic: deep amethyst ink
+		5:
+			return Color(0.58, 0.26, 0.04, 1.0) # Legendary: burnished amber-ink
+		_:
+			return Color(0.56, 0.08, 0.14, 1.0) # Mythic: wax-crimson ink
 
 
 static func get_active_tab_style() -> StyleBox:
@@ -411,3 +478,61 @@ static func create_world_tag(parent: Node, text: String, y_offset: float, text_c
 	if parent != null:
 		parent.add_child(center)
 	return {"root": center, "label": lbl}
+
+
+static func get_keycap_texture(key_char: String = "E") -> ImageTexture:
+	var k: String = key_char.to_upper()
+	if _cached_keycap_tex.has(k):
+		return _cached_keycap_tex[k] as ImageTexture
+	# Crisp 9x10 pixel-art 3D keyboard keycap (compact, razor-sharp at 640x360)
+	var rows: PackedStringArray = PackedStringArray([
+		".OOOOOOO.",
+		"OTTTTTTTO",
+		"O..GGG..O",
+		"O..G....O",
+		"O..GG...O",
+		"O..G....O",
+		"O..GGG..O",
+		"OBBBBBBBO",
+		"ODDDDDDDO",
+		".OOOOOOO.",
+	])
+	var pal: Dictionary = {
+		"O": Color(0.05, 0.04, 0.06, 0.98),
+		"T": Color(0.58, 0.49, 0.34, 0.98),
+		".": Color(0.11, 0.10, 0.13, 0.96),
+		"G": Color(0.96, 0.93, 0.84, 1.0),
+		"B": Color(0.38, 0.31, 0.22, 0.98),
+		"D": Color(0.20, 0.16, 0.12, 0.98),
+	}
+	var img := Image.create(9, 10, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	for y in range(10):
+		var rs: String = rows[y]
+		for x in range(9):
+			var ch: String = rs.substr(x, 1)
+			if (y == 0 or y == 9) and (x == 0 or x == 8):
+				continue
+			if pal.has(ch):
+				img.set_pixel(x, y, pal[ch] as Color)
+	var tex := ImageTexture.create_from_image(img)
+	_cached_keycap_tex[k] = tex
+	return tex
+
+
+static func create_keycap_prompt(parent: Node, y_offset: float, key_char: String = "E", z_ord: int = 48) -> Control:
+	var unshaded := get_unshaded_material()
+	var tr := TextureRect.new()
+	tr.texture = get_keycap_texture(key_char)
+	tr.position = Vector2(-4.0, y_offset)
+	tr.size = Vector2(9.0, 10.0)
+	tr.custom_minimum_size = Vector2(9.0, 10.0)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.z_index = z_ord
+	tr.material = unshaded
+	if parent != null:
+		parent.add_child(tr)
+	return tr

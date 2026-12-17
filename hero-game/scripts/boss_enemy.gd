@@ -6,6 +6,7 @@ const ProjectileScene = preload("res://scenes/projectiles/enemy_projectile.tscn"
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const SfxPlayer = preload("res://scripts/audio/sfx_player.gd")
 const PostureScript = preload("res://scripts/components/posture_component.gd")
+const TelegraphOverlayScript = preload("res://scripts/vfx/telegraph_overlay.gd")
 
 enum State {
 	IDLE,
@@ -40,6 +41,7 @@ var _knockback_velocity: Vector2 = Vector2.ZERO
 var _hit_flash_timer: float = 0.0
 var _hud_engaged: bool = false
 var _anim_time: float = 0.0
+var _telegraph_overlay: Node2D = null
 
 @onready var _visual: Sprite2D = $Visual
 @onready var _body_collision: CollisionShape2D = $CollisionShape2D
@@ -64,6 +66,10 @@ func _ready() -> void:
 	posture.bar_width = 28.0
 	posture.bar_y_offset = -18.0
 	add_child(posture)
+	_telegraph_overlay = Node2D.new()
+	_telegraph_overlay.name = "TelegraphOverlay"
+	_telegraph_overlay.set_script(TelegraphOverlayScript)
+	add_child(_telegraph_overlay)
 	WorldShadow.attach(self, 9.5, 4.2, 10.5)
 
 
@@ -72,11 +78,23 @@ func is_telegraphing() -> bool:
 
 
 func is_parryable_now() -> bool:
-	return (state == State.TELEGRAPH_CHARGE and _state_timer <= 0.44) or state == State.ATTACK_CHARGE
+	return (state == State.TELEGRAPH_CHARGE and _state_timer <= 0.36) or state == State.ATTACK_CHARGE
 
 
 func is_unblockable_now() -> bool:
-	return state == State.TELEGRAPH_SLAM and _state_timer <= 0.48
+	return state == State.TELEGRAPH_SLAM and _state_timer <= 0.38
+
+
+func will_hit_point(world_pos: Vector2) -> bool:
+	if state == State.TELEGRAPH_SLAM or state == State.ATTACK_SLAM:
+		return global_position.distance_to(world_pos) <= 52.0
+	if state == State.TELEGRAPH_CHARGE or state == State.ATTACK_CHARGE:
+		var rel: Vector2 = world_pos - global_position
+		var dir_n: Vector2 = _attack_dir.normalized()
+		var along: float = rel.dot(dir_n)
+		var perp: float = absf(rel.cross(dir_n))
+		return along >= -6.0 and along <= 104.0 and perp <= 18.0
+	return false
 
 
 func get_telegraph_direction() -> Vector2:
@@ -114,9 +132,10 @@ func _physics_process(delta: float) -> void:
 
 	var target := _find_nearest_target()
 	var dist_to_target := global_position.distance_to(target.global_position) if target != null else INF
+	var entry_grace := _is_entry_grace_active()
 
 	if state != State.DEAD:
-		if not _hud_engaged and dist_to_target <= aggro_range:
+		if not _hud_engaged and not entry_grace and dist_to_target <= aggro_range:
 			_hud_engaged = true
 			_update_hud_boss_bar(true)
 		elif _hud_engaged and global_position.distance_to(_spawn_pos) > leash_range and dist_to_target > leash_range:
@@ -127,7 +146,7 @@ func _physics_process(delta: float) -> void:
 	match state:
 		State.IDLE:
 			velocity = _knockback_velocity
-			if target != null and dist_to_target <= aggro_range:
+			if not entry_grace and target != null and dist_to_target <= aggro_range:
 				_enter_state(State.CHASE)
 
 		State.CHASE:
@@ -151,7 +170,9 @@ func _physics_process(delta: float) -> void:
 		State.TELEGRAPH_SLAM:
 			velocity = _knockback_velocity * 0.2
 			_state_timer -= delta
-			_telegraph_ring.color = Color(accent_color.r, accent_color.g, accent_color.b, lerpf(0.25, 0.72, 1.0 - _state_timer / 0.7))
+			var slam_dur: float = 0.55 if phase == 2 else 0.72
+			if _telegraph_overlay != null and _telegraph_overlay.has_method("update_state"):
+				_telegraph_overlay.update_state(clampf(1.0 - _state_timer / slam_dur, 0.0, 1.0), false, true)
 			if _state_timer <= 0.0:
 				_enter_state(State.ATTACK_SLAM)
 
@@ -164,6 +185,9 @@ func _physics_process(delta: float) -> void:
 		State.TELEGRAPH_CHARGE:
 			velocity = _knockback_velocity * 0.2
 			_state_timer -= delta
+			var chg_dur: float = 0.55 if phase == 2 else 0.70
+			if _telegraph_overlay != null and _telegraph_overlay.has_method("update_state"):
+				_telegraph_overlay.update_state(clampf(1.0 - _state_timer / chg_dur, 0.0, 1.0), is_parryable_now(), false)
 			if _state_timer <= 0.0:
 				_enter_state(State.ATTACK_CHARGE)
 
@@ -190,12 +214,16 @@ func _physics_process(delta: float) -> void:
 
 func _enter_state(new_state: State) -> void:
 	_telegraph_ring.visible = false
+	if _telegraph_overlay != null and _telegraph_overlay.has_method("hide_telegraph"):
+		_telegraph_overlay.hide_telegraph()
 	state = new_state
 
 	match state:
 		State.TELEGRAPH_SLAM:
 			_state_timer = 0.55 if phase == 2 else 0.72
-			_telegraph_ring.visible = true
+			if _telegraph_overlay != null and _telegraph_overlay.has_method("show_circle"):
+				_telegraph_overlay.rotation = 0.0
+				_telegraph_overlay.show_circle(48.0, accent_color, true)
 			CombatVfx.spawn_ring(get_parent(), global_position + Vector2(0, -10), Color(1.0, 0.88, 0.35, 0.9), 4.0, 18.0, 0.18)
 		State.ATTACK_SLAM:
 			_state_timer = 0.2
@@ -208,6 +236,9 @@ func _enter_state(new_state: State) -> void:
 				_fire_radial_burst(6)
 		State.TELEGRAPH_CHARGE:
 			_state_timer = 0.55 if phase == 2 else 0.7
+			if _telegraph_overlay != null and _telegraph_overlay.has_method("show_lane"):
+				_telegraph_overlay.rotation = _attack_dir.angle()
+				_telegraph_overlay.show_lane(96.0, 26.0, accent_color)
 			CombatVfx.spawn_ring(get_parent(), global_position, accent_color, 6.0, 26.0, 0.2)
 		State.ATTACK_CHARGE:
 			_state_timer = 0.42
@@ -260,7 +291,22 @@ func _find_nearest_target() -> Node2D:
 	return best
 
 
+func _is_entry_grace_active() -> bool:
+	var world := get_parent()
+	if world == null:
+		return false
+	var drm := world.get_node_or_null("DungeonRunManager")
+	if drm != null and drm.has_method("is_room_entry_grace_active"):
+		return bool(drm.is_room_entry_grace_active())
+	return false
+
+
 func _on_hurt(amount: int, knockback: Vector2, _source: Node2D) -> void:
+	var world := get_parent()
+	if world != null:
+		var drm := world.get_node_or_null("DungeonRunManager")
+		if drm != null and drm.has_method("end_room_entry_grace"):
+			drm.end_room_entry_grace()
 	_knockback_velocity = knockback * 0.25
 	_hit_flash_timer = 0.1
 	var col := Color(1.0, 0.85, 0.3, 1.0) if amount >= 35 else Color.WHITE

@@ -61,10 +61,12 @@ func _ensure_app_defaults(d: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
-	_preview_t += delta * 5.0
-	if _atlas_tex != null:
+	_preview_t += delta * 3.6
+	if _atlas_tex != null and _preview_tex != null:
+		var fw: float = maxf(1.0, float(_preview_tex.get_width()) / 4.0)
+		var fh: float = maxf(1.0, float(_preview_tex.get_height()) / 3.0)
 		var frame_idx: int = int(floor(_preview_t)) % 4
-		_atlas_tex.region = Rect2(frame_idx * 28, _preview_dir * 28, 28, 28)
+		_atlas_tex.region = Rect2(float(frame_idx) * fw, float(_preview_dir) * fh, fw, fh)
 
 
 func _build_ui() -> void:
@@ -75,10 +77,10 @@ func _build_ui() -> void:
 
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.offset_left = -188.0
-	panel.offset_top = -104.0
-	panel.offset_right = 188.0
-	panel.offset_bottom = 104.0
+	panel.offset_left = -212.0
+	panel.offset_top = -138.0
+	panel.offset_right = 212.0
+	panel.offset_bottom = 138.0
 	UiTheme.apply_to_control(panel)
 	panel.add_theme_stylebox_override("panel", UiTheme.get_tome_cover_style())
 	add_child(panel)
@@ -88,7 +90,7 @@ func _build_ui() -> void:
 	panel.add_child(page)
 
 	var root_v := VBoxContainer.new()
-	root_v.add_theme_constant_override("separation", 4)
+	root_v.add_theme_constant_override("separation", 6)
 	page.add_child(root_v)
 
 	# Header
@@ -97,32 +99,32 @@ func _build_ui() -> void:
 	var title := Label.new()
 	title.text = "HERO FORGE"
 	title.add_theme_font_size_override("font_size", 7)
-	title.add_theme_color_override("font_color", Color(0.98, 0.86, 0.44, 1.0))
+	title.add_theme_color_override("font_color", Color(0.32, 0.13, 0.05, 1.0))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr.add_child(title)
 
 	var sub := Label.new()
 	sub.text = "THE CONTINENT"
 	sub.add_theme_font_size_override("font_size", 5)
-	sub.add_theme_color_override("font_color", Color(0.84, 0.76, 0.62, 0.92))
+	sub.add_theme_color_override("font_color", Color(0.36, 0.24, 0.14, 0.96))
 	hdr.add_child(sub)
 
 	# Main Split: Left Preview | Right Controls
 	var split := HBoxContainer.new()
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	split.add_theme_constant_override("separation", 8)
+	split.add_theme_constant_override("separation", 12)
 	root_v.add_child(split)
 
 	# Preview Card
 	var prev_box := VBoxContainer.new()
 	prev_box.custom_minimum_size = Vector2(114, 0)
 	prev_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	prev_box.add_theme_constant_override("separation", 4)
+	prev_box.add_theme_constant_override("separation", 5)
 	split.add_child(prev_box)
 
 	var frame_panel := PanelContainer.new()
 	frame_panel.custom_minimum_size = Vector2(102, 102)
-	frame_panel.add_theme_stylebox_override("panel", UiTheme.get_parchment_dialog_style())
+	frame_panel.add_theme_stylebox_override("panel", UiTheme.get_stat_pill_style())
 	prev_box.add_child(frame_panel)
 
 	var center_c := CenterContainer.new()
@@ -132,6 +134,7 @@ func _build_ui() -> void:
 	_preview_sprite = TextureRect.new()
 	_preview_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_preview_sprite.custom_minimum_size = Vector2(84, 84)
+	_preview_sprite.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_preview_sprite.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_preview_sprite.texture = _atlas_tex
 	center_c.add_child(_preview_sprite)
@@ -148,21 +151,23 @@ func _build_ui() -> void:
 	_dir_lbl = Label.new()
 	_dir_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_dir_lbl.add_theme_font_size_override("font_size", 5)
-	_dir_lbl.add_theme_color_override("font_color", Color(0.86, 0.78, 0.64, 0.92))
+	_dir_lbl.add_theme_color_override("font_color", Color(0.28, 0.18, 0.10, 1.0))
 	prev_box.add_child(_dir_lbl)
 
 	# Right Options Column
 	var opts := VBoxContainer.new()
 	opts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	opts.add_theme_constant_override("separation", 3)
+	opts.add_theme_constant_override("separation", 4)
 	split.add_child(opts)
 
 	var name_row := HBoxContainer.new()
-	name_row.add_theme_constant_override("separation", 4)
+	name_row.add_theme_constant_override("separation", 6)
 	opts.add_child(name_row)
 	var name_lbl := Label.new()
 	name_lbl.text = "NAME"
-	name_lbl.custom_minimum_size = Vector2(56, 0)
+	name_lbl.custom_minimum_size = Vector2(54, 0)
+	name_lbl.add_theme_font_size_override("font_size", 5)
+	name_lbl.add_theme_color_override("font_color", Color(0.32, 0.16, 0.07, 1.0))
 	name_row.add_child(name_lbl)
 	_name_input = LineEdit.new()
 	_name_input.max_length = 14
@@ -176,7 +181,6 @@ func _build_ui() -> void:
 	_add_cycle_row(opts, "hair_color", "COLOR")
 	_add_cycle_row(opts, "tunic_color", "TUNIC")
 	_add_cycle_row(opts, "pants_color", "PANTS")
-	_add_cycle_row(opts, "starting_weapon", "WEAPON")
 
 	# Footer
 	var foot := HBoxContainer.new()
@@ -209,12 +213,14 @@ func _build_ui() -> void:
 
 func _add_cycle_row(parent: VBoxContainer, key: String, title_txt: String) -> void:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
+	row.add_theme_constant_override("separation", 6)
 	parent.add_child(row)
 
 	var lbl := Label.new()
 	lbl.text = title_txt
-	lbl.custom_minimum_size = Vector2(56, 0)
+	lbl.custom_minimum_size = Vector2(54, 0)
+	lbl.add_theme_font_size_override("font_size", 5)
+	lbl.add_theme_color_override("font_color", Color(0.32, 0.16, 0.07, 1.0))
 	row.add_child(lbl)
 
 	var prev_b := Button.new()
@@ -223,10 +229,17 @@ func _add_cycle_row(parent: VBoxContainer, key: String, title_txt: String) -> vo
 	prev_b.pressed.connect(_step_option.bind(key, -1))
 	row.add_child(prev_b)
 
+	var val_pill := PanelContainer.new()
+	val_pill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	val_pill.add_theme_stylebox_override("panel", UiTheme.get_stat_pill_style())
+	row.add_child(val_pill)
+
 	var val_lbl := Label.new()
 	val_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	row.add_child(val_lbl)
+	val_lbl.add_theme_font_size_override("font_size", 5)
+	val_lbl.add_theme_color_override("font_color", Color(0.16, 0.10, 0.06, 1.0))
+	val_pill.add_child(val_lbl)
 	_val_labels[key] = val_lbl
 
 	var next_b := Button.new()
@@ -242,32 +255,22 @@ func _on_name_changed(new_txt: String) -> void:
 
 
 func _step_option(key: String, delta: int) -> void:
-	if key == "starting_weapon":
-		var cur_id := String(_hero_app.get("starting_weapon", "iron_longsword"))
-		var cur_idx: int = 0
-		for i in range(AppearanceData.STARTER_WEAPONS.size()):
-			if String(AppearanceData.STARTER_WEAPONS[i]["id"]) == cur_id:
-				cur_idx = i
-				break
-		var next_idx: int = (cur_idx + delta + AppearanceData.STARTER_WEAPONS.size()) % AppearanceData.STARTER_WEAPONS.size()
-		_hero_app["starting_weapon"] = String(AppearanceData.STARTER_WEAPONS[next_idx]["id"])
-	else:
-		var count: int = 6
-		match key:
-			"gender":
-				count = AppearanceData.GENDER_STYLES.size()
-			"skin":
-				count = AppearanceData.SKIN_TONES.size()
-			"hair_style":
-				count = AppearanceData.HAIR_STYLES.size()
-			"hair_color":
-				count = AppearanceData.HAIR_COLORS.size()
-			"tunic_color":
-				count = AppearanceData.TUNIC_COLORS.size()
-			"pants_color":
-				count = AppearanceData.PANTS_COLORS.size()
-		var cur: int = int(_hero_app.get(key, 0))
-		_hero_app[key] = (cur + delta + count) % count
+	var count: int = 6
+	match key:
+		"gender":
+			count = AppearanceData.GENDER_STYLES.size()
+		"skin":
+			count = AppearanceData.SKIN_TONES.size()
+		"hair_style":
+			count = AppearanceData.HAIR_STYLES.size()
+		"hair_color":
+			count = AppearanceData.HAIR_COLORS.size()
+		"tunic_color":
+			count = AppearanceData.TUNIC_COLORS.size()
+		"pants_color":
+			count = AppearanceData.PANTS_COLORS.size()
+	var cur: int = int(_hero_app.get(key, 0))
+	_hero_app[key] = (cur + delta + count) % count
 
 	SfxPlayer.play(self, "click", 0.02)
 	_refresh_all()
@@ -293,17 +296,13 @@ func _refresh_all() -> void:
 	(_val_labels["tunic_color"] as Label).text = String(AppearanceData.TUNIC_COLORS[int(_hero_app["tunic_color"])]["name"])
 	(_val_labels["pants_color"] as Label).text = String(AppearanceData.PANTS_COLORS[int(_hero_app["pants_color"])]["name"])
 
-	var wid := String(_hero_app.get("starting_weapon", "iron_longsword"))
-	var wlabel := "SWORD & SHIELD"
-	for sw in AppearanceData.STARTER_WEAPONS:
-		if String(sw["id"]) == wid:
-			wlabel = String(sw["name"])
-			break
-	(_val_labels["starting_weapon"] as Label).text = wlabel
+
 
 	_preview_tex = AppearanceData.build_character_sheet(_hero_app)
 	_atlas_tex.atlas = _preview_tex
-	_atlas_tex.region = Rect2(0, _preview_dir * 28, 28, 28)
+	var fw: float = maxf(1.0, float(_preview_tex.get_width()) / 4.0)
+	var fh: float = maxf(1.0, float(_preview_tex.get_height()) / 3.0)
+	_atlas_tex.region = Rect2(0.0, float(_preview_dir) * fh, fw, fh)
 	_refresh_dir_label()
 
 
@@ -317,10 +316,7 @@ func _on_confirm_pressed() -> void:
 	SaveManager.current_data["hero_name"] = _hero_name
 	SaveManager.current_data["hero_appearance"] = _hero_app.duplicate(true)
 
-	var h_wid := String(_hero_app.get("starting_weapon", "iron_longsword"))
-	if typeof(SaveManager.current_data.get("progression", {})) == TYPE_DICTIONARY:
-		var pr: Dictionary = SaveManager.current_data["progression"]
-		pr["equipped_weapon_id"] = h_wid
+
 
 	SaveManager.write_current_data()
 	customization_applied.emit()

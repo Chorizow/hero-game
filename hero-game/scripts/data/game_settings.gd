@@ -11,7 +11,7 @@ static var master_volume: float = 0.7
 static var minimap_size: int = 1 # 0=Small, 1=Medium, 2=Large
 static var show_hints: bool = false
 static var hide_headgear: bool = false
-static var fullscreen: bool = false
+static var fullscreen: bool = true
 static var _loaded: bool = false
 
 const ZOOM_MIN: float = 1.40
@@ -53,6 +53,7 @@ static func ensure_loaded() -> void:
 	_loaded = true
 	_init_default_binds()
 	load_settings()
+	apply_fullscreen()
 	_apply_all_binds_to_input_map()
 
 
@@ -220,7 +221,9 @@ static func toggle_fullscreen() -> void:
 
 
 static func apply_fullscreen() -> void:
-	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	var target_mode := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
+	if DisplayServer.window_get_mode() != target_mode:
+		DisplayServer.window_set_mode(target_mode)
 
 
 static func reset_defaults() -> void:
@@ -233,7 +236,7 @@ static func reset_defaults() -> void:
 	minimap_size = 1
 	show_hints = false
 	hide_headgear = false
-	fullscreen = false
+	fullscreen = true
 	apply_fullscreen()
 	_init_default_binds()
 	_apply_all_binds_to_input_map()
@@ -251,6 +254,7 @@ static func save_settings() -> void:
 	cfg.set_value("game", "minimap_size", minimap_size)
 	cfg.set_value("game", "show_hints", show_hints)
 	cfg.set_value("game", "hide_headgear", hide_headgear)
+	cfg.set_value("game", "fullscreen_v2", fullscreen)
 	cfg.set_value("game", "fullscreen", fullscreen)
 	for entry in REBINDABLE_ACTIONS:
 		var act := String(entry["action"])
@@ -276,7 +280,10 @@ static func load_settings() -> void:
 	minimap_size = int(cfg.get_value("game", "minimap_size", minimap_size))
 	show_hints = bool(cfg.get_value("game", "show_hints", show_hints))
 	hide_headgear = bool(cfg.get_value("game", "hide_headgear", hide_headgear))
-	fullscreen = bool(cfg.get_value("game", "fullscreen", fullscreen))
+	if cfg.has_section_key("game", "fullscreen_v2"):
+		fullscreen = bool(cfg.get_value("game", "fullscreen_v2", true))
+	else:
+		fullscreen = true
 	apply_fullscreen()
 	for entry in REBINDABLE_ACTIONS:
 		var act := String(entry["action"])

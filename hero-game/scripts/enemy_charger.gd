@@ -5,6 +5,7 @@ const CombatVfx = preload("res://scripts/vfx/combat_vfx.gd")
 const TextureLoader = preload("res://scripts/vfx/texture_loader.gd")
 const WorldShadow = preload("res://scripts/vfx/world_shadow.gd")
 const PostureScript = preload("res://scripts/components/posture_component.gd")
+const TelegraphOverlayScript = preload("res://scripts/vfx/telegraph_overlay.gd")
 
 enum State {
 	IDLE,
@@ -41,6 +42,7 @@ var _dust_timer: float = 0.0
 var _charge_direction: Vector2 = Vector2.LEFT
 var _knockback_velocity: Vector2 = Vector2.ZERO
 var _hit_flash_timer: float = 0.0
+var _lane_fx = null
 
 @onready var _visual: Sprite2D = $Visual
 @onready var _hp_bar_bg: ColorRect = $HpBarBg
@@ -58,6 +60,8 @@ func _ready() -> void:
 	TextureLoader.ensure_texture(_visual, "res://assets/textures/enemy_charger.png")
 	TextureLoader.ensure_texture(_weapon_visual, "res://assets/textures/enemy_lance.png")
 	_charge_lane.visible = false
+	_lane_fx = TelegraphOverlayScript.new()
+	_charge_pivot.add_child(_lane_fx)
 	_charge_hitbox.owner_node = self
 	_hurtbox.hurt.connect(_on_hurt)
 	_health.health_changed.connect(_on_health_changed)
@@ -79,7 +83,17 @@ func is_telegraphing() -> bool:
 
 
 func is_parryable_now() -> bool:
-	return (state == State.TELEGRAPH and _state_timer <= 0.42) or state == State.CHARGE
+	return (state == State.TELEGRAPH and _state_timer <= 0.34) or state == State.CHARGE
+
+
+func will_hit_point(world_pos: Vector2) -> bool:
+	if state != State.TELEGRAPH and state != State.CHARGE:
+		return false
+	var rel: Vector2 = world_pos - global_position
+	var dir_n: Vector2 = _charge_direction.normalized()
+	var along: float = rel.dot(dir_n)
+	var perp: float = absf(rel.cross(dir_n))
+	return along >= -6.0 and along <= (charge_speed * charge_duration + 12.0) and perp <= 16.0
 
 
 func get_telegraph_direction() -> Vector2:
@@ -118,10 +132,12 @@ func _physics_process(delta: float) -> void:
 	_knockback_velocity = _knockback_velocity.move_toward(Vector2.ZERO, knockback_decay * delta)
 	var target := _find_nearest_target()
 
+	var grace_active: bool = _is_entry_grace_active()
+
 	match state:
 		State.IDLE:
 			velocity = _knockback_velocity
-			if target != null and global_position.distance_to(target.global_position) <= aggro_range:
+			if not grace_active and target != null and global_position.distance_to(target.global_position) <= aggro_range:
 				_enter_state(State.CHASE)
 
 		State.CHASE:
@@ -181,6 +197,8 @@ func _physics_process(delta: float) -> void:
 func _enter_state(new_state: State) -> void:
 	if state == State.TELEGRAPH:
 		_charge_lane.visible = false
+		if _lane_fx != null:
+			_lane_fx.hide_telegraph()
 	elif state == State.CHARGE:
 		_charge_hitbox.deactivate()
 
@@ -190,7 +208,9 @@ func _enter_state(new_state: State) -> void:
 		State.TELEGRAPH:
 			_state_timer = telegraph_duration
 			_charge_pivot.rotation = _charge_direction.angle()
-			_charge_lane.visible = true
+			_charge_lane.visible = false
+			if _lane_fx != null:
+				_lane_fx.show_lane(charge_speed * charge_duration, 20.0, Color(1.0, 0.36, 0.18, 1.0))
 			_update_charge_lane()
 		State.CHARGE:
 			_state_timer = charge_duration
@@ -200,6 +220,8 @@ func _enter_state(new_state: State) -> void:
 			_state_timer = recover_duration
 		State.DEAD:
 			_charge_lane.visible = false
+			if _lane_fx != null:
+				_lane_fx.hide_telegraph()
 			_charge_hitbox.deactivate()
 
 
@@ -223,11 +245,21 @@ func _find_nearest_target() -> Node2D:
 	return nearest
 
 
+func _is_entry_grace_active() -> bool:
+	var root: Node = get_tree().current_scene if get_tree() != null else null
+	var drm: Node = root.get_node_or_null("DungeonRunManager") if root != null else null
+	return drm != null and drm.has_method("is_room_entry_grace_active") and bool(drm.is_room_entry_grace_active())
+
+
 func _on_hurt(amount: int, knockback: Vector2, _source: Node2D) -> void:
 	_knockback_velocity = knockback * 0.45
 	_hit_flash_timer = 0.1
 	var col := Color(1.0, 0.85, 0.3, 1.0) if amount >= 35 else Color.WHITE
 	CombatVfx.spawn_popup(get_parent(), global_position, str(amount), col)
+	var root: Node = get_tree().current_scene if get_tree() != null else null
+	var drm: Node = root.get_node_or_null("DungeonRunManager") if root != null else null
+	if drm != null and drm.has_method("end_room_entry_grace"):
+		drm.end_room_entry_grace()
 	if state == State.IDLE:
 		_enter_state(State.CHASE)
 
@@ -251,7 +283,8 @@ func _update_charge_lane() -> void:
 	if telegraph_duration <= 0.0:
 		return
 	var progress := clampf(1.0 - (_state_timer / telegraph_duration), 0.0, 1.0)
-	_charge_lane.color = Color(1.0, lerpf(0.45, 0.1, progress), 0.1, lerpf(0.22, 0.65, progress))
+	if _lane_fx != null:
+		_lane_fx.update_state(progress, is_parryable_now(), false)
 
 
 func _update_visuals() -> void:

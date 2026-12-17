@@ -71,6 +71,9 @@ static func _midi_to_hz(note: int) -> float:
 
 
 static func _synthesize_track(track_id: String) -> AudioStreamWAV:
+	if track_id == "title":
+		return _synthesize_epic_title_track()
+
 	# Compact, pleasant looping 16-beat fantasy tracks per location
 	var bpm: float = 96.0
 	var lead: Array[int] = []
@@ -78,11 +81,6 @@ static func _synthesize_track(track_id: String) -> AudioStreamWAV:
 	var wave_mode: String = "pluck"
 
 	match track_id:
-		"title":
-			bpm = 78.0
-			wave_mode = "harp"
-			lead = [62, 65, 69, 72, 74, 72, 69, 65, 60, 64, 67, 72, 69, 67, 65, 64]
-			bass = [50, 0, 50, 0, 48, 0, 48, 0, 46, 0, 46, 0, 45, 0, 45, 0]
 		"haven":
 			bpm = 92.0
 			wave_mode = "pluck"
@@ -146,6 +144,124 @@ static func _synthesize_track(track_id: String) -> AudioStreamWAV:
 
 			var val: int = clampi(int(roundf(sample * 24000.0)), -32767, 32767)
 			var byte_idx: int = (st * step_samples + i) * 2
+			data[byte_idx] = val & 0xFF
+			data[byte_idx + 1] = (val >> 8) & 0xFF
+
+	var wav := AudioStreamWAV.new()
+	wav.data = data
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SAMPLE_RATE
+	wav.stereo = false
+	wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	wav.loop_begin = 0
+	wav.loop_end = total_samples
+	return wav
+
+
+static func _synthesize_epic_title_track() -> AudioStreamWAV:
+	# Epic Dark Souls / Dragon's Dogma style D-minor orchestral & choral opening theme
+	# 32-beat solemn progression: Dm -> Bb -> C -> Am -> Dm -> F -> Gm -> A7
+	var bpm: float = 68.0
+	var beat_sec: float = 60.0 / bpm
+	var total_beats: int = 32
+	var beat_samples: int = int(roundf(beat_sec * float(SAMPLE_RATE)))
+	var total_samples: int = beat_samples * total_beats
+
+	# Chord roots (D2=38, Bb1=34, C2=36, A1=33, F2=41, G2=43, A2=45) — 4 beats per chord
+	var chord_roots: Array[int] = [38, 34, 36, 33, 38, 41, 43, 33]
+	var chord_thirds: Array[int] = [53, 50, 52, 48, 53, 57, 58, 49]
+	var chord_fifths: Array[int] = [57, 53, 55, 52, 57, 60, 62, 52]
+
+	# Soaring tragic-heroic brass/choir melody (1 note per beat, 0 = sustain/rest)
+	var melody: Array[int] = [
+		62, 0, 65, 69,   70, 0, 69, 65,
+		67, 0, 64, 60,   64, 0, 62, 61,
+		62, 0, 69, 74,   72, 0, 69, 65,
+		67, 70, 69, 67,  64, 0, 61, 0,
+	]
+
+	var data := PackedByteArray()
+	data.resize(total_samples * 2)
+
+	var rev_delay: int = int(roundf(0.18 * float(SAMPLE_RATE)))
+	var ring := PackedFloat32Array()
+	ring.resize(rev_delay)
+	var r_idx: int = 0
+
+	var phase_sub: float = 0.0
+	var phase_r: float = 0.0
+	var phase_3: float = 0.0
+	var phase_5: float = 0.0
+	var phase_m1: float = 0.0
+	var phase_m2: float = 0.0
+	var cur_mel_hz: float = _midi_to_hz(62)
+	var mel_age: float = 0.0
+	var dt: float = 1.0 / float(SAMPLE_RATE)
+
+	for b in range(total_beats):
+		var c_idx: int = (b / 4) % chord_roots.size()
+		var root_hz: float = _midi_to_hz(chord_roots[c_idx])
+		var third_hz: float = _midi_to_hz(chord_thirds[c_idx])
+		var fifth_hz: float = _midi_to_hz(chord_fifths[c_idx])
+		var m_note: int = melody[b]
+		if m_note > 0:
+			cur_mel_hz = _midi_to_hz(m_note)
+			mel_age = 0.0
+		var is_downbeat: bool = (b % 4 == 0)
+		var is_war_pulse: bool = (b % 4 == 2) or (b == 15) or (b == 31)
+		var chord_beat: int = b % 4
+
+		for i in range(beat_samples):
+			var u: float = float(i) / float(maxi(1, beat_samples))
+			var chord_u: float = (float(chord_beat) + u) / 4.0
+			mel_age += dt
+
+			# Slow orchestral swell across each 4-beat bar
+			var pad_env: float = sin(clampf(chord_u, 0.0, 1.0) * PI * 0.92 + 0.08)
+			pad_env = 0.52 + 0.48 * pad_env
+
+			phase_sub += TAU * root_hz * dt
+			phase_r += TAU * (root_hz * 2.0) * dt
+			phase_3 += TAU * third_hz * dt
+			phase_5 += TAU * fifth_hz * dt
+
+			# Bowed contrabass + low brass drone
+			var drone: float = sin(phase_sub) * 0.58 + sin(phase_r) * 0.28 + clampf(sin(phase_r) * 1.4, -0.7, 0.7) * 0.18
+			# Gothic choir / string pad (detuned harmonics for lush cathedral width)
+			var choir: float = (
+				sin(phase_3) * 0.42 + sin(phase_3 * 2.0) * 0.16 +
+				sin(phase_5) * 0.38 + sin(phase_5 * 2.0) * 0.14 +
+				sin(phase_r * 2.0) * 0.24
+			) * pad_env
+
+			# Soaring brass/cello lead melody with subtle expressive vibrato
+			var vib: float = 1.0 + 0.0055 * sin(mel_age * 5.2 * TAU)
+			phase_m1 += TAU * cur_mel_hz * vib * dt
+			phase_m2 += TAU * cur_mel_hz * 2.0 * vib * dt
+			var m_env: float = minf(1.0, mel_age * 5.5) * exp(-mel_age * 0.42)
+			var brass_lead: float = (
+				sin(phase_m1) * 0.62 +
+				sin(phase_m2) * 0.28 +
+				sin(phase_m1 * 3.0) * 0.12
+			) * m_env
+
+			# Deep resonant timpani / war drum on downbeats & dramatic pickups
+			var drum: float = 0.0
+			if is_downbeat or is_war_pulse:
+				var d_t: float = float(i) * dt
+				var d_env: float = exp(-d_t * (6.2 if is_downbeat else 9.5))
+				var d_freq: float = lerpf(86.0, 42.0, minf(1.0, d_t * 7.0))
+				drum = sin(TAU * d_freq * d_t) * d_env * (0.48 if is_downbeat else 0.28)
+
+			var dry: float = drone * 0.34 + choir * 0.28 + brass_lead * 0.36 + drum * 0.42
+			# Cathedral reverb feedback delay
+			var wet: float = ring[r_idx]
+			var mixed: float = dry + wet * 0.34
+			ring[r_idx] = dry * 0.65 + wet * 0.42
+			r_idx = (r_idx + 1) % rev_delay
+
+			var val: int = clampi(int(roundf(tanh(mixed * 1.15) * 26500.0)), -32767, 32767)
+			var byte_idx: int = (b * beat_samples + i) * 2
 			data[byte_idx] = val & 0xFF
 			data[byte_idx + 1] = (val >> 8) & 0xFF
 
